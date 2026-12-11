@@ -9,7 +9,7 @@ released fix. The base is tag `v0.5.5-cu129`, commit
 `05a013b29da78cf2321b9b46ec5039dde2fb0bb0`.
 
 The patch copies the PR geometry helpers and packed-4D matching rule, then
-locally adapts the new rule's `apply` method to vLLM 0.30. It is **not a verbatim
+locally adapts the new rule's `apply` method to the vLLM hybrid KV layout. It is **not a verbatim
 PR backport**. The new rule is registered after the existing rules. It preserves the original 5D attention,
 MLA and Mamba implementations; it does not backport the PR's refactoring of
 those rules. `packed4d.patch` is the complete difference against the base file.
@@ -18,15 +18,15 @@ those rules. `packed4d.patch` is the complete difference against the base file.
 installed module contents, and the runtime probe must require the patched hash.
 
 The stock rule recognizes only 5D full-attention tensors. On the observed
-vLLM 0.30 hybrid layout, a full-attention view of `(4067, 32, 1, 512)` uint8
+vLLM hybrid layout, a full-attention view of `(4067, 32, 1, 512)` uint8
 is the downstream normalized view, and contains 83 logical blocks of 1568 tokens, with 49 kernel pages per block.
 The actual registered view is `(4067, 1, 32, 512)` with hint `NHD`: vLLM
-0.30 always registers logical `[B,H,N,C]`, while the hint describes physical
+always registers logical `[B,H,N,C]`, while the hint describes physical
 strides. The unmodified PR selected the wrong raw axis and failed closed. The
 local adaptation validates the head count and content bytes against the real
 spec, then uses a metadata-only NHD permutation (or HND identity) before the
-original strict page checks. This follows `create_kv_cache_views` in fixed
-vLLM commit `ced6857afa0ea7b2e3f0846a62e1394e90f15607`.
+original strict page checks. This follows `create_kv_cache_views` in the
+pinned vLLM source.
 
 Without this edit LMCache treats the smaller kernel page as slot compression,
 and transfers only a fraction of the logical block. The patch reinterprets the
@@ -39,7 +39,7 @@ layout hint, contiguous storage, integral page ratios, and exact byte coverage;
 invalid geometry fails instead of guessing. The resulting dimensions describe
 opaque transfer pages, so content-aware transformations are not justified.
 
-Run `../tests/test_packed_kv_layout.py` with the real vLLM 0.30 / Torch CPU
+Run `../tests/test_packed_kv_layout.py` with the real vLLM / Torch CPU
 runtime and `CUDA_VISIBLE_DEVICES=''`. These tests cover the observed shape,
 all 49 kernel-page payloads, byte offsets and sibling storage, logical block
 remapping, NHD/HND, uint8/fp16/bf16, invalid layouts, and the unchanged 5D/GDN

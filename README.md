@@ -29,8 +29,6 @@ bash docker/build-034-v1.sh verify   # 镜像内自校（vllm 版本＋关键件
 
 成功标志：`build` 日志尾出现 `Successfully tagged sm75-vllm034-source-v1:latest`。
 
-不想自己编：直接用本仓 [Releases](https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases) 发布的镜像 tag。
-
 **外部源由构建者自取**（不随仓提供）：基座镜像 `docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel`、pip 依赖源（tuna/aliyun）、快路预编译 wheel（`pip download vllm==0.34.0`）。仓内提供的是构建原材料：0.34 源码 tarball、overlay、patch-series、helpers、配方。
 
 > 路线硬约束：**不要**把仓内 `vllm/third_party/` 之外的任何 overlay 叠到 0.30 基座路线上——本仓已不含 0.30 路线；0.34 代码在 tarball 里，`vllm/third_party/` 仅供构建期组装 overlay 用。

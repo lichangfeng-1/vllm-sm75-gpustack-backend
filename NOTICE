@@ -7,6 +7,11 @@
 - **VLLM-SM75**（上游基座与 SM75 适配）：https://github.com/fishensw/VLLM-SM75 ，标签 v0.1.7-beta2（上游自述预发布版），Apache License 2.0（全文见仓根 LICENSE）。上游基座 vLLM 0.30.0，commit ced6857afa0ea7b2e3f0846a62e1394e90f15607。
 - **vLLM**（0.34 源码链的 pristine 输入）：上游 vLLM 项目，v0.34.0 源码 tarball 随仓提供（`vllm-0.34.0.tar.gz`），Apache License 2.0。
 - **FlashInfer**（pcieipc PCIe-IPC allreduce 回填）：https://github.com/flashinfer-ai/flashinfer ，Apache License 2.0。
+- **FlashQLA SM75**（`vllm/third_party/flash_qla_sm75`，构建期组装 overlay 用的 CUDA GDN 实现）：vendored 自 https://github.com/1CatAI/1Cat-vLLM ，commit 187b932dbd11940f0bcf52fb3675dd47fd69f313，MIT License（全文见该目录 `LICENSE`）。
+- **vllm-turing**（`vllm_sm75/gdn_tc` 的张量核 GDN chunk 内核来源）：https://github.com/cookjohn/vllm-turing ，内核本体未修改，仅改包路径与环境变量名（见该目录 `SOURCE.md`）。
+- **LMCache**（`ultra/source/lmcache` 与 `console/lmcache_probe.py` 的集成与兼容补丁）：https://github.com/LMCache/LMCache ，基线 tag v0.5.5-cu129，Apache License 2.0；packed-KV 兼容补丁为本地 backport（非上游已发布修复，见 `ultra/source/lmcache/patches/README.md`）。
+- **SQL_LLM_benchmark**（面板 SQL 判分扩展的上游页面）：https://github.com/wangxian001/SQL_LLM_benchmark ，commit 2aa49062f411928acd02d90ac8dddffe1b77a00e（V1.2.4）；本地补丁只改判分器选查询逻辑（见 `gpustack/layers/panel/extensions/sql/UPSTREAM-*.md`）。
+- **llm_speedtest**（面板测速扩展的上游页面与后端）：https://github.com/gengchaogit/llm_speedtest ，v3.5；本地集成不改页面字节（见 `gpustack/layers/panel/extensions/speedtest/UPSTREAM.md`）。
 - 针对 SM75／T10 硬件的运行期优化（pcieipc、incple、QSA 系列等）来自上游树，不属本仓二次开发。
 - 上游作者与其第三方依赖的原始许可声明保留在各文件头部，本仓不移除、不改写。
 
@@ -17,8 +22,6 @@
 - `gpustack/`：GPUStack 对接层——构建门与作用域清单、面板 sidecar、参数／环境变量粘贴块与结构护栏、后端注册卡。
 - `docker/`：0.34 源码链构建配方（`Dockerfile.source-v2`、改造链 `patch-series-v8`、helpers、overlay 组装、对外构建入口 `build-034-v1.sh`）。
 - `vllm_sm75/`：门控优化包（只新增、不覆盖上游文件；`VLLM_SM75_OPT` 逐项开关）。
-- `ultra/source/lmcache` 与 `console/lmcache_probe.py`：LMCache 集成件。
 - `tests/`：selector 与构建期测试。
-- `vllm/third_party/flash_qla_sm75`：构建期组装 overlay 用的第三方件。
 
 构建与运行期的完整步骤见仓根 README；后端注册字段逐项说明见 `gpustack/backend-version-card-v1.md`。

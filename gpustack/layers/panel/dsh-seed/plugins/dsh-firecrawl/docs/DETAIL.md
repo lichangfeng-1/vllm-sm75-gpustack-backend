@@ -7,13 +7,13 @@
 ### 模型工具
 
 - **firecrawl_search**：关键词网页搜索，返回标题、链接和摘要；支持 `limit` 与 `timeRange`（day/week/month/year）过滤。优先调用 `/v2/search`，旧实例自动回退 `/v1/search`
-- **firecrawl_scrape**：抓取单个网页，提取 Markdown、HTML 或纯文本内容（`/v0/scrape`）
+- **firecrawl_scrape**：抓取单个网页，提取 Markdown、HTML 或纯文本内容（`/v2/scrape`）
 - **firecrawl_crawl**：爬取整个网站，支持路径包含/排除过滤。当前 Firecrawl 版本的爬取是异步任务模型（`/v2/crawl` 返回任务 id），插件会轮询任务状态并按分页收齐结果，直到完成或超时（`/v2/crawl` 不接受深度参数，故未暴露 `maxDepth`）
-- **firecrawl_map**：获取网站 URL 地图，无需抓取内容（`/v1/map` 同步返回；`/v2/map` 为异步任务模型，故不采用）
+- **firecrawl_map**：获取网站 URL 地图，无需抓取内容（`/v2/map` 同步返回链接列表）
 
-### Web 搜索提供方
+### Web 搜索与网页获取提供方
 
-插件向 `ctx.web` 注册 id 为 `firecrawl` 的 `WebSearchProvider`。本插件的 `cordis.patch.yml` 会把 `web` 行的 `searchProvider` 固定为 `firecrawl`，因此内置 `web_search` 工具直接走 Firecrawl 搜索，不再依赖 SearXNG。
+插件向 `ctx.web` 注册 id 为 `firecrawl` 的 `WebSearchProvider` 与 `WebFetchProvider`。本插件的 `cordis.patch.yml` 会把 `web` 行的 `searchProvider` 固定为 `firecrawl`，因此内置 `web_search` 工具直接走 Firecrawl 搜索，不再依赖 SearXNG；`web_fetch` 在配置了 `apiUrl` 时也可改走 Firecrawl 抓取（`/v2/scrape`）。
 
 ## 配置
 

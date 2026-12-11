@@ -29,8 +29,6 @@ bash docker/build-034-v1.sh verify   # in-image self-check (vllm version + key f
 
 Success marker: `Successfully tagged sm75-vllm034-source-v1:latest` at the tail of the build log.
 
-Prefer not to build? Use an image tag published on the repo's [Releases](https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases) page.
-
 **External sources are fetched by you** (not shipped): base image `docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel`, pip mirrors (tuna/aliyun), and the precompiled fast-path wheel (`pip download vllm==0.34.0`). The repo ships the build raw materials: the 0.34 source tarball, overlays, patch series, helpers and recipes.
 
 > Route constraint: do **not** stack any overlay other than `vllm/third_party/` onto a 0.30 base route — this repo no longer contains a 0.30 route; the 0.34 code lives in the tarball, and `vllm/third_party/` exists only so the build can assemble overlays.

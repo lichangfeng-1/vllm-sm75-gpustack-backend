@@ -111,7 +111,7 @@ curl -s -X POST "$BASE/v1/tasks" -H 'Content-Type: application/json' -d '{
 
 - **Omitting `tier` is not a cheap default**: the Router picks the first *supported* tier in the order `standard`, `basic`, `flash`, `advanced` — i.e. the highest. Pass `tier` explicitly so you do not silently burn GPU time.
 - Requesting `advanced` is rejected here. If asked for it, report that this Router serves `flash`/`basic`/`standard` and offer `standard`.
-- On Chinese scanned documents the gap is real: on a 1970 medical manual scan, `flash` produced wrong characters (「中国共产党」→「中国来员共产党」) and appended mirrored garbage at line ends, while `standard` read the same page cleanly. **Do not accept `flash` output for scans as a final answer** — it is good enough only to locate content.
+- On Chinese scanned documents the gap is real: `flash` can produce wrong characters and append mirrored garbage at line ends, while `standard` reads the same page cleanly. **Do not accept `flash` output for scans as a final answer** — it is good enough only to locate content.
 
 ### ocr_mode
 
@@ -200,7 +200,7 @@ Cancel abandoned tasks; delete ZIPs and intermediate outputs you no longer need.
 Do not dump a whole book into context when a slice answers the question.
 
 - Parse a page window, read it, then widen with the next `page_range`.
-- Cite pages when traceability matters: `(赤脚医生手册 p.312)` — use `middle_json.json` block indices when the user needs block-level precision.
+- Cite pages when traceability matters: `(document p.312)` — use `middle_json.json` block indices when the user needs block-level precision.
 - If you read only part, say the answer rests on the pages read; read further before claiming anything about unread sections.
 
 ## Error Handling
