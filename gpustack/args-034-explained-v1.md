@@ -222,19 +222,32 @@
   - **测速/验收先热身**：P8 刚被请求唤醒的头一两百毫秒频率还没拉满，**首请求会偏低**；要稳态先**发一条热身请求**唤醒并记录 P-state，再取数，别拿首请求当稳态。
   - **P8 不省显存**：它省的是功耗，不是显存——KV/权重仍占着卡。要腾显存给别的行，得停实例，不是降 P-State。
   - **LMCache 依赖它**：`LMCACHE_ENABLED` 开启时要求 `POWER_MODE=pstate`（`lmcache-launch.py` 硬校验），别关。
-  - 与 `--enable-sleep-mode`／auto-sleep **互不影响**，可同开也可只开一条。
+  - 路径 A 与路径 B 是两套独立开关，可同开；但注意**真省电（进 P8）只有路径 B 的 `exit` 档做得到**——路径 A 只降频不释放上下文，路径 B 的 cpu/reload/disk 也不释放上下文。详见路径 B 与下方踩坑。
 
 ### 路径 B · 引擎 auto-sleep（软件休眠，权重卸载/丢弃）
 
-即表一那 5 个 `--auto-sleep-*` 参数，由 `--enable-sleep-mode` 触发。它**动的是权重**，恢复比 P-State 慢得多：
+即表一那 5 个 `--auto-sleep-*` 参数。**归属**：上游 vLLM 0.34 自带 `--enable-sleep-mode` 基础设施（`sleep_mode.md`、`rust/server/sleep.rs`），但**只能靠外部 `POST /sleep`＋`POST /wake_up` 手动驱动**；「空闲自动休眠＋来请求透明唤醒」这个**控制器是 vllm-sm75 overlay（SM75 适配层）加的**（`docker/patch-series-v8/ours/v1__engine__auto_sleep.py`，文件头自述 adds the missing control plane），**区别于上游 vLLM**、也不是上游 vLLM 原生行为。
 
-| offload 档 | 休眠做什么 | 唤醒耗时 | 显存 |
+它**动的是权重**，恢复比 P-State 慢得多。**关键：四个 offload 档里只有 `exit` 能真省电进 P8**（省电的物理前提是释放 CUDA 上下文，不是「让引擎睡着」）：
+
+| offload 档 | 休眠做什么 | 唤醒耗时 | 能否进 P8（真省电） |
 |---|---|---|---|
-| `cpu` | 权重拷到 pinned 主机内存（sleep level 1） | **~1-2 s** | 释放显存里的权重 |
-| `reload` | 权重丢弃，唤醒时重跑加载管线（含量化重打包） | **~20-60 s** | 释放 |
-| `exit` | 整个 EngineCore 进程退出（连 CUDA 上下文、TP worker 一起释放，GPU  power → P8）；client 保留、下个请求透明冷启 | **~1-3 min**（算进该请求 TTFT） | 全释放 |
+| `exit` | 整个 EngineCore 进程退出，释放权重＋**CUDA 上下文**＋TP worker；client 保留、下个请求透明冷启 | **~1-3 min**（算进该请求 TTFT） | **能**（T10×4 实测 P8／3 MiB／9.97–15.31 W/卡） |
+| `cpu` | 权重拷到 pinned 主机内存（sleep level 1） | **~1-2 s** | **不保证**（CUDA 上下文留着）；2026-09-08 已明确排除用于省电 |
+| `reload` | 权重丢弃，唤醒时重跑加载管线（含量化重打包） | **~20-60 s** | **不保证**（上下文留着）⇒ 对省电无效 |
+| `disk` | 运行时权重落盘、原位恢复 | — | **已实测判死**：保存/恢复通过但仍 P0、38–43 W/卡 |
 
 - **注意事项**：
+  - **省电只认 `exit`**：凡保留 CUDA 上下文的方案（含 `cpu`/`reload`/`disk`、含锁频）都拿不到 P8 那 23–28 W/卡 的差额。要省电就用 `exit`，别在 cpu/reload 上算瓦数。
+  - **`exit` 不需要 `--enable-sleep-mode`**（三处独立来源印证：arg_utils 校验分支把 exit 排除在外／面板只为 cpu/reload/disk 补该 flag／上游文档）；但 **`cpu`/`reload`/`disk` 的 `--auto-sleep-idle-timeout` 需同开 `--enable-sleep-mode`**，否则报错。
+  - **exit 深睡要控制面活着**：透明重建靠面板/启动器；控制面挂了（或挂载源缺失）exit 档会起不来（实测 exit 4）。**省电与「面板能否重启」绑死**——上 exit 档前先确认面板/启动器健康、bind 源都在。
   - `cpu` 档要**主机内存够**（pinned 副本），不足会被 OOM killer 杀；`reload`/`exit` 唤醒要重读 20+ GB 权重，靠 page-cache 预暖（`--auto-sleep-page-cache-keep-interval`）加速，**disk-path 必须持久 bind mount、不要 tmpfs／`/dev/shm`**（重启即丢）。
-  - `--auto-sleep-idle-timeout` 需同时开 `--enable-sleep-mode`，否则报错。
-  - 想要「空闲省电但来请求秒回」→ 用**路径 A（P-State）**；想要「空闲彻底腾出显存/进程」→ 用**路径 B（auto-sleep）**，接受更慢的唤醒。
+  - 想要「空闲省电但来请求秒回」→ 用**路径 A（P-State）**；想要「空闲彻底腾出显存/进程＋真省电」→ 用**路径 B 的 `exit` 档**，接受 ~1-3 min 冷启。
+
+### 使用踩坑（实机踩过，价值在这）
+
+- **别指望「不装任何东西、等驱动自己 idle 降 P8」**：在驱动 580.178.04 这台机上四次否证——零进程持有 GPU（`lsof /dev/nvidia*` 空）＋`clocks_event_reasons.active` 全 0（无节流原因）＋静置 712 s，仍 P0、36–39 W/卡。P8 不会自己来，**必须有 exit 深睡或 pstate 监督器主动切**。
+- **1Panel／监控冷启超时**：开机后零 GPU 进程时，`nvidia-smi -q -x` 首次执行 >5 s（1Panel 硬编码 5 s 超时、无配置项）⇒ GPU 卡片一直空白、每 5 分钟重试每 5 分钟超时。**普通 `nvidia-smi --query-gpu` 查询暖不了机**；真正起作用的是 **pstate 常驻的 NVAPI/NVML 初始化**把驱动暖起来（暖态同款命令 1.27–1.30 s）。⇒ 全停＋重启后若监控空白，先把 pstate/任一 GPU 进程跑起来暖机。
+- **测速/验收必热身**：P8 刚被请求唤醒的头一两百毫秒频率没拉满，首请求偏低（实测某档 prefill 多花约 104 ms）。先发一条热身请求唤醒、记录 P-state，再取数；别拿首请求当稳态。
+- **驱动升级连带坑**：P8 低功耗档与驱动 580.178.04 配套；升 595 系须同步换 NVAPI 件，否则 `nvidia-pstated` 版本门失败、空闲功耗回约 300 W。换驱动前先备 NVAPI 件与回退包。
+- **P8 不省显存**：路径 A 省功耗不省显存（KV/权重仍占卡）；要腾显存给别的行得停实例或走 exit 档，不是降 P-State。
