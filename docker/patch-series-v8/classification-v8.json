@@ -1,0 +1,142 @@
+{
+  "schema": "sm75-patch-classification-v8",
+  "version": 8,
+  "date": "2026-11-20",
+  "authority": [
+    "裁158-theirs-equiv分类与owned重裁与2.10派单-20261120-v1.md §一§二",
+    "裁159-2.10里程碑一核收与双面表裁-20261120-v1.md §二§三（absorbed 扩 7・甲双面表・裁158§二「551 重锚」句作废）",
+    "交接-执行轨Phase2续-20261120-v5.md §3.1",
+    "任务书-Task2.10冻结表v8与门重锚-v1.md §5.2",
+    "报告-Task2.5实施/2.6实施/2.7回搬件裁决/2.8rebase与HC改名/2.9纯新增与插件-20261120-v1.md"
+  ],
+  "revision": "r2（裁159§三 扩 7 件 absorbed・entries 82→78・modify 50→46・闭合 93 不变）；r1＝a0ab4f1 初派生（git 史保留回退）",
+  "note": "本件只声明分类底料（集合与出处），不承载任何 sha。逐件 base/ours/theirs 三 sha 一律由 derive_patch_series_v2.py 从磁盘现算（pristine 0.34 提取树＋交付仓两棵 overlay 树），禁手填。未在下列集合且不在旧 manifest 的 overlay 件⇒派生器 fail-closed 拒（不静默归类）。",
+  "overlay_trees": {
+    "top": "vllm",
+    "qsa": "docker/next/overlay/vllm"
+  },
+  "pure_new": {
+    "provenance": "Task2.9 报告§一 P32（脚本-Task2.9纯新增与append-v1.py P_TOP22＋P_QSA10 逐字）・两版上游皆无・路径碰撞零",
+    "targets": [
+      "device_allocator/disk_sleep.py",
+      "device_allocator/disk_snapshot.py",
+      "distributed/device_communicators/firefly_allreduce.cu",
+      "distributed/device_communicators/firefly_allreduce.py",
+      "entrypoints/serve/instrumentator/dashboard.html",
+      "entrypoints/serve/instrumentator/monitor.py",
+      "entrypoints/serve/instrumentator/request_timing.py",
+      "envs_sm75.py",
+      "model_executor/layers/quantization/exl3/__init__.py",
+      "model_executor/layers/quantization/exl3/exl3.py",
+      "model_executor/layers/quantization/utils/firefly.cu",
+      "model_executor/layers/quantization/utils/firefly.py",
+      "model_executor/layers/quantization/utils/firefly_exl3.cu",
+      "model_executor/layers/quantization/utils/firefly_idecode.cu",
+      "model_executor/layers/quantization/utils/firefly_idecode.py",
+      "model_executor/layers/quantization/utils/firefly_nvfp4.cu",
+      "model_executor/layers/quantization/utils/firefly_nvfp4.py",
+      "model_executor/layers/quantization/utils/firefly_skillet.cu",
+      "model_executor/layers/quantization/utils/firefly_skillet.py",
+      "model_executor/model_loader/sm75_rank_shards.py",
+      "v1/core/sched/scheduler_sm75.py",
+      "v1/engine/auto_sleep.py",
+      "models/qwen4_exp/nvidia/hc_gemv_next.py",
+      "models/qwen4_exp/nvidia/ops/qsa_flashinfer_prefill.py",
+      "models/qwen4_exp/nvidia/ops/qsa_fp8_layout_audit.py",
+      "models/qwen4_exp/nvidia/ops/qsa_fp8_storage.py",
+      "models/qwen4_exp/nvidia/ops/qsa_indexer_cublas.py",
+      "models/qwen4_exp/nvidia/ops/qsa_mixed_prefill.py",
+      "models/qwen4_exp/nvidia/ops/qsa_selected_prefill.py",
+      "models/qwen4_exp/nvidia/ops/qsa_selected_prefill_fp8.py",
+      "models/qwen4_exp/nvidia/qsa_capacity_scratch.py",
+      "models/qwen4_exp/nvidia/sm75_mtp_norm.py"
+    ]
+  },
+  "upstream_absorbed": {
+    "provenance": "裁158§一＋裁159§三（扩 7 件）：resolved==pristine 0.34 逐字全等⇒status=upstream-absorbed＋theirs sha 锚留追溯・不入 patch 序列・文件留树不动（不做 git rm）",
+    "targets": [
+      "platforms/interface.py",
+      "utils/torch_utils.py",
+      "v1/attention/backends/registry.py",
+      "entrypoints/serve/utils/api_utils.py",
+      "model_executor/kernels/linear/scaled_mm/cutlass.py",
+      "models/qwen4_exp/nvidia/ngram_embedding.py",
+      "v1/kv_cache_interface.py"
+    ],
+    "provenance_map": {
+      "platforms/interface.py": "裁158§一・Task2.8 取 theirs（上游同构吸收 ultraquant dispatch）",
+      "utils/torch_utils.py": "裁158§一・Task2.8 取 theirs（ours ultraquant_4bit ∈ theirs 超集）",
+      "v1/attention/backends/registry.py": "裁158§一・Task2.8 取 theirs（ULTRAQUANT ∈ theirs 超集・TURBOQUANT 上游保留）",
+      "entrypoints/serve/utils/api_utils.py": "裁159§三・Task2.8 报告§四 ours==base 零 delta⇒resolved==theirs 纯上游",
+      "model_executor/kernels/linear/scaled_mm/cutlass.py": "裁159§三・裁153 取 theirs（backport #53376 上游吸收）・Task2.6 报告§二 sha 全等强证",
+      "models/qwen4_exp/nvidia/ngram_embedding.py": "裁159§三・Task2.5 报告§二 取 theirs（我方 fp8 view 2 行依附的上游函数 0.34 已删）",
+      "v1/kv_cache_interface.py": "裁159§三・Task2.5 报告§二 全取 theirs（我方 UQ delta 上游已吸收・回搬）"
+    }
+  },
+  "append_modify": {
+    "provenance": "Task2.9 报告§一：install_sm75_overlay.py:104-139 幂等尾注入转源码级 patch（base=0.34＋append）・提交 63d64c1",
+    "targets": [
+      "device_allocator/sleep_mode_backend.py",
+      "envs.py",
+      "model_executor/layers/quantization/__init__.py"
+    ]
+  },
+  "thin_wrapper_modify": {
+    "provenance": "Task2.5 报告§二薄封装扩展：0.34 common/qsa.py Qwen4ExpQSAMetadata 扩三字段＋Builder.build 填充（提交 92ad448）",
+    "targets": [
+      "models/qwen4_exp/common/qsa.py"
+    ]
+  },
+  "relocated": {
+    "provenance": "Task2.5 报告§二三迁路径件（提交 92ad448・旧三件 git rm 史保留）。★分类更正：任务书§5.2 写 relocate/new，但磁盘真值＝三个新名在 pristine 0.34 皆原生在位⇒按 apply_patches_v2 语义归 modify（base=theirs=0.34 新名件字节），另记 relocated_from 保留迁移出处。",
+    "map": {
+      "models/qwen4_exp/nvidia/qsa_indexer.py": "models/qwen4_exp/nvidia/indexer_qsa.py",
+      "models/qwen4_exp/common/qsa_indexer.py": "models/qwen4_exp/common/qsa_cache.py",
+      "models/qwen4_exp/nvidia/ops/qsa_prepare.py": "models/qwen4_exp/nvidia/ops/qsa_pre_indexer.py"
+    }
+  },
+  "excluded": {
+    "provenance": "非 patch 序列件（具名披露・不入 entries 亦不入 upstream_absorbed）",
+    "targets": {
+      "distributed/device_communicators/custom_all_reduce.py": "研究报告§3.3 已登记债：不在安装器 61 件清单内、任何配方均未部署（仅冻结表命中）⇒非生产 patch 面",
+      "third_party/flash_qla_sm75/LICENSE": "Task2.9 报告§四：copytree 归 Dockerfile.source 构建链（非 patch 序列・Task 2.11）",
+      "third_party/flash_qla_sm75/SOURCE.md": "同上 copytree 构建链",
+      "third_party/flash_qla_sm75/__init__.py": "同上 copytree 构建链",
+      "third_party/flash_qla_sm75/build_extension.py": "同上 copytree 构建链",
+      "third_party/flash_qla_sm75/csrc/gdn_forward.cu": "同上 copytree 构建链",
+      "third_party/flash_qla_sm75/fused_fwd.py": "同上 copytree 构建链",
+      "third_party/flash_qla_sm75/selftest.py": "同上 copytree 构建链"
+    }
+  },
+  "dropped_assert": {
+    "provenance": "Task2.7 报告§五 git rm 2 件（提交 f2924fd・ours==theirs 字节全等・上游原生提供）＋Task2.5 三迁路径旧名 git rm（92ad448）⇒五件须不在树",
+    "targets": [
+      "v1/attention/ops/ultraquant/__init__.py",
+      "v1/attention/ops/ultraquant/triton_dequant.py",
+      "models/qwen4_exp/nvidia/indexer_qsa.py",
+      "models/qwen4_exp/common/qsa_cache.py",
+      "models/qwen4_exp/nvidia/ops/qsa_pre_indexer.py"
+    ]
+  },
+  "retained_backport_expect": 7,
+  "pure_new_expect": 32,
+  "upstream_absorbed_expect": 7,
+  "retained_backport_provenance": "Task2.7 报告§二：9 回搬件 2 丢 7 保留（Turing fp16 适配族・0.34 native bf16-only 弃 Turing）⇒旧 manifest kind=relocate-pending 且仍在树者转 modify（base=0.34）",
+  "post_assertions": [
+    {
+      "file": "config/cache.py",
+      "contains": ["enable_extensible_kv_cache", "DEFAULT_BLOCK_SIZE: ClassVar[int] = 64"],
+      "provenance": "计划 Task2.1 三断言＋Task2.8 报告§四真形钉死（本轮现读 vllm/config/cache.py:186）"
+    },
+    {
+      "file": "engine/arg_utils.py",
+      "contains": ["enable_hc_sp"],
+      "provenance": "计划 Task2.1 三断言（本轮现读命中 3）"
+    },
+    {
+      "file": "platforms/cuda.py",
+      "contains": ["is_arch_support_pdl"],
+      "provenance": "计划 Task2.1 三断言（本轮现读命中 1）"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+--- a/model_executor/model_loader/ep_weight_filter.py
++++ b/model_executor/model_loader/ep_weight_filter.py
+@@ -114,6 +114,13 @@
+     # Only skip heavy weight tensors, never scale/metadata tensors.
+     # Scale tensors are tiny and some backends need them from ALL experts
+     # (e.g. FlashInfer NVFP4 computes a global max of activation scales).
+-    if not weight_name.endswith((".weight", ".weight_packed")):
++    #
++    # `.qweight`/`.qzeros` are the AutoRound/AWQ 4-bit payload: without them
++    # the filter is a no-op on such checkpoints (Flash-Next W4A16 keeps 222 720
++    # per-expert tensors named `experts.<id>.<proj>.qweight`, so every rank used
++    # to read all 512 experts: 164.6 GiB instead of 31.8 GiB per rank).
++    if not weight_name.endswith(
++        (".weight", ".weight_packed", ".qweight", ".qzeros")
++    ):
+         return False
+     return eid not in local_expert_ids

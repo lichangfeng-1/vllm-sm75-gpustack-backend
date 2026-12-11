@@ -1,0 +1,10 @@
+--- a/config/cache.py
++++ b/config/cache.py
+@@ -64,6 +64,7 @@
+     "fp8_per_token_head",
+     "nvfp4",
+     "nvfp4_4over6",
++    "ultraquant_4bit",
+ ]
+ 
+ # Mutable mirror of the CacheDType Literal. Custom dtypes registered by

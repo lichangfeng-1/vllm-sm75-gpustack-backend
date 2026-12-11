@@ -1,0 +1,10 @@
+--- a/envs.py
++++ b/envs.py
+@@ -2631,3 +2631,7 @@
+         factors[var] = normalize_value(os.getenv(var))
+ 
+     return factors
++
++# vllm-sm75 overlay: inject SM75 extension envs (idempotent).
++import vllm.envs_sm75
++vllm.envs_sm75.apply()

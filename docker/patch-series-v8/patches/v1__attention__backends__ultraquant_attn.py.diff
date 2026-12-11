@@ -1,0 +1,279 @@
+--- a/v1/attention/backends/ultraquant_attn.py
++++ b/v1/attention/backends/ultraquant_attn.py
+@@ -28,11 +28,11 @@
+ from vllm.config import get_current_vllm_config
+ from vllm.config.cache import CacheDType
+ from vllm.logger import init_logger
+-from vllm.v1.attention.backend import AttentionType
++from vllm.v1.attention.backend import AttentionType, MultipleOf
+ from vllm.v1.attention.backends.fa_utils import get_flash_attn_version
+ from vllm.v1.attention.backends.turboquant_attn import (
+     _CONTINUATION_DECODE_THRESHOLD,
+-    _HAS_FLASH_ATTN,
++    _fa2_supported,
+     TurboQuantAttentionBackend,
+     TurboQuantAttentionImpl,
+     TurboQuantMetadata,
+@@ -69,9 +69,13 @@
+     """
+ 
+     supported_kv_cache_dtypes: ClassVar[list[CacheDType]] = ["ultraquant_4bit"]
+-    # FlyDSL D=256 decode loads query as bf16; fp16 is not supported. Selection
+-    # reads this from the backend class, not from the impl.
+-    supported_dtypes: ClassVar[list[torch.dtype]] = [torch.bfloat16]
++    # sm75 无 bf16; 重写后的 Triton decode QK 用 fp16 (K dequant→fp16 + Q fp16 +
++    # tl.dot), 故放行 fp16。上游 FlyDSL D=256 decode 只认 bf16, 但 FlyDSL 仅 gfx950
++    # (sm75 自动回退 Triton, on_gfx950() False), 不冲突。Selection 读 backend class。
++    supported_dtypes: ClassVar[list[torch.dtype]] = [
++        torch.float16,
++        torch.bfloat16,
++    ]
+ 
+     @classmethod
+     def customize_spec(cls, spec: AttentionSpec) -> AttentionSpec:
+@@ -89,6 +93,21 @@
+         # FlyDSL D=256 decode geometry requires a 64-token KV block; pin it so
+         # the KV-cache manager pages stay dense and splittable into kernel blocks.
+         return 64
++
++    @staticmethod
++    def get_supported_kernel_block_sizes() -> list[int | MultipleOf]:
++        # UltraQuant 内核 (triton_store/dequant/unified) 按 block_table 逐 token 遍历,
++        # 用 kv_cache.shape[1]/stride 自适应 block 粒度, 不依赖固定 kernel block 大小
++        # (FA2 时代 [16,32,64,128] 切分约束对我们是人为的)。
++        # 混合模型 (full-attn + GDN/mamba) 的 unify_kv_cache_spec_page_size
++        # (kv_cache_utils.py:1338) 会把 FP4 组 spec.block_size 撑到 16*ratio
++        # (ratio = GDN_state_page // FP4_page, 本模型=97 → 1552), 若仍走 [16,32,64,128]
++        # 则 select_common_block_size 取 16, create_kv_cache_views 里 ratio=1552//16>1
++        # 触发 dense-page 守卫 (block_stride 按更大的 GDN page 定 != FP4 page) 崩
++        # "block stride 794624 != page 422144 ... split into 97 kernel blocks"。
++        # 报 MultipleOf(1) → select_common_block_size(1552) 直接返回 1552 (不切分),
++        # ratio=1, 守卫 (ratio>1 才触发) 跳过, 绕开矛盾。
++        return [MultipleOf(1)]
+ 
+     @staticmethod
+     def get_impl_cls() -> type["UltraQuantAttentionImpl"]:
+@@ -115,8 +134,12 @@
+     ``do_kv_cache_update`` orchestration and metadata handling are inherited.
+     """
+ 
+-    # FlyDSL D=256 decode loads query as bf16; fp16 is not supported.
+-    supported_dtypes: ClassVar[list[torch.dtype]] = [torch.bfloat16]
++    # sm75 无 bf16; Triton decode QK 重写为 fp16 (K dequant→fp16 + Q fp16 +
++    # tl.dot), 故放行 fp16。FlyDSL 仅 gfx950, sm75 自动回退 Triton, 不冲突。
++    supported_dtypes: ClassVar[list[torch.dtype]] = [
++        torch.float16,
++        torch.bfloat16,
++    ]
+ 
+     def __init__(
+         self,
+@@ -139,7 +162,14 @@
+         self.num_kv_groups = num_heads // self.num_kv_heads
+         self.kv_cache_dtype = kv_cache_dtype
+ 
+-        self.fa_version = get_flash_attn_version(head_size=head_size)
++        # sm75 门控: get_flash_attn_version() 在 cc<8.0 上会 logger.error +
++        # assert 崩 ("FA2 is only supported on devices with compute capability
++        # >= 8")。sm75 上 FA 路径全部被 _fa2_supported() 关掉 (prefill first-chunk
++        # 走 SDPA 兜底, continuation 大 chunk 同理), 置 None → _flash_attn_varlen
++        # 永不被调用。同 turboquant 同款坑。
++        self.fa_version = (
++            get_flash_attn_version(head_size=head_size) if _fa2_supported() else None
++        )
+ 
+         vllm_config = get_current_vllm_config()
+         self.max_num_kv_splits = (
+@@ -309,11 +339,18 @@
+     ) -> torch.Tensor:
+         N, Hq, D = query.shape
+ 
++        # Firefly prefill: 整批 first-chunk 的单个 FI wrapper (build 阶段已 plan,
++        # qo_indptr=kv_indptr, causal)。命中即 run 全批, 绕开 FA2 (sm75 崩) /
++        # SDPA (O(N²) 长 ctx OOM)。UltraQuant 继承 TurboQuant 的 builder, wrapper
++        # 按 model_config.dtype (sm75=fp16) plan, 与这里 raw K/V (fp16) 一致。
++        if attn_metadata.flashinfer_first_chunk_wrapper is not None:
++            return attn_metadata.flashinfer_first_chunk_wrapper.run(query, key, value)
++
+         # Fast path: flash_attn for first-chunk prefills (all K/V in batch).
+         # CK cannot serve head dims above 256, so those fall through to the
+         # per-request unified-attention path below.
+         if (
+-            _HAS_FLASH_ATTN
++            _fa2_supported()
+             and attn_metadata.max_query_len == attn_metadata.max_seq_len
+             and D <= _CK_MAX_HEAD_DIM
+         ):
+@@ -405,30 +442,40 @@
+                         v_descale=None,
+                         sinks=None,
+                     )
+-                elif _HAS_FLASH_ATTN:
+-                    self._cu_2[1:2] = q_len
+-                    cu = self._cu_2
+-                    out = self._flash_attn_varlen(
+-                        q=q_seq,
+-                        k=k_seq,
+-                        v=v_seq,
+-                        cu_seqlens_q=cu,
+-                        cu_seqlens_k=cu,
+-                        max_seqlen_q=q_len,
+-                        max_seqlen_k=q_len,
+-                    )
+                 else:
+-                    q_t = q_seq.transpose(0, 1).contiguous()
+-                    k_t = k_seq.transpose(0, 1).contiguous()
+-                    v_t = v_seq.transpose(0, 1).contiguous()
+-                    out = F.scaled_dot_product_attention(
+-                        q_t,
+-                        k_t,
+-                        v_t,
+-                        is_causal=True,
+-                        scale=self.scale,
+-                        enable_gqa=use_gqa,
+-                    ).transpose(0, 1)
++                    # Firefly prefill: per-request first-chunk wrapper (build 阶段
++                    # plan, causal) 优先, 绕开 FA2 (sm75 崩) / SDPA (O(N²) OOM)。
++                    _fi_first = (
++                        attn_metadata.flashinfer_first_chunk_wrappers.get(i)
++                        if attn_metadata.flashinfer_first_chunk_wrappers
++                        else None
++                    )
++                    if _fi_first is not None:
++                        out = _fi_first.run(q_seq, k_seq, v_seq)
++                    elif _fa2_supported():
++                        self._cu_2[1:2] = q_len
++                        cu = self._cu_2
++                        out = self._flash_attn_varlen(
++                            q=q_seq,
++                            k=k_seq,
++                            v=v_seq,
++                            cu_seqlens_q=cu,
++                            cu_seqlens_k=cu,
++                            max_seqlen_q=q_len,
++                            max_seqlen_k=q_len,
++                        )
++                    else:
++                        q_t = q_seq.transpose(0, 1).contiguous()
++                        k_t = k_seq.transpose(0, 1).contiguous()
++                        v_t = v_seq.transpose(0, 1).contiguous()
++                        out = F.scaled_dot_product_attention(
++                            q_t,
++                            k_t,
++                            v_t,
++                            is_causal=True,
++                            scale=self.scale,
++                            enable_gqa=use_gqa,
++                        ).transpose(0, 1)
+                 output[q_start:q_end] = out.to(query.dtype)
+             else:
+                 # Continuation chunk: prefix already stored (Hadamard-rotated
+@@ -453,11 +500,20 @@
+                         sliding_window=self.sliding_window,
+                     )
+                 else:
++                    # Firefly prefill: per-request continuation wrapper (build
++                    # 阶段 plan, kv_indptr=[0,seq_len] 右对齐 causal), 在 dequant+
++                    # 旋转后直接 run, 绕开 FA2 (sm75 崩) / SDPA (O(N²) OOM)。
++                    _fi_cont = (
++                        attn_metadata.flashinfer_continuation_wrappers.get(i)
++                        if attn_metadata.flashinfer_continuation_wrappers
++                        else None
++                    )
+                     out = self._ultraquant_continuation_prefill(
+                         layer=layer,
+                         query=q_seq,
+                         key_chunk=k_seq,
+                         val_chunk=v_seq,
++                        flashinfer_wrapper=_fi_cont,
+                         kv_cache=kv_cache,
+                         block_table=attn_metadata.block_table[i : i + 1],
+                         cached_len=cached_len,
+@@ -475,6 +531,7 @@
+         query: torch.Tensor,  # (q_len, Hq, D) unrotated
+         key_chunk: torch.Tensor,  # (q_len, Hk, D) unrotated
+         val_chunk: torch.Tensor,  # (q_len, Hk, D)
++        flashinfer_wrapper: Any | None = None,
+         kv_cache: torch.Tensor,  # (num_blocks, block_size, Hk, slot_size)
+         block_table: torch.Tensor,  # (1, max_num_blocks)
+         cached_len: int,
+@@ -498,12 +555,24 @@
+         block_size = kv_cache.shape[1]
+         alloc_len = math.ceil(cached_len / block_size) * block_size
+ 
+-        # Dequant target, shared across layers by the workspace manager so long
+-        # context does not pay one allocation per layer.
+-        buf_shape = (1, Hk, alloc_len, D)
+-        k_buf, v_buf = current_workspace_manager().get_simultaneous(
+-            (buf_shape, qdtype),
+-            (buf_shape, qdtype),
++        # 四个 scratch buffer 全部走 workspace manager (跨 16 层共享一个分配,
++        # 请求间释放), 不按 layer 属性常驻。
++        #
++        # 早期把 k_full/v_full 缓存在 layer 属性上并按 seq_len 惰性增长: 服务跑
++        # 一段时间见过长序列后, 16 层各自驻留 seq_len×Hk×D×2B 永不释放, 在 2080Ti
++        # 的紧显存预算里累积到 ~2GiB, 最终连 32MiB 的 embedding 分配都 OOM。
++        # 改走 workspace 后峰值=单次最长请求的 4 块 scratch (dequant + concat),
++        # 不再随历史最长序列累积。
++        #
++        # (cap 不能再用 block_table.shape[1]*block_size: FP4 混合模型
++        #  unify_kv_cache_spec_page_size 把 block_size 撑到 1552, 乘积远超 seq_len。)
++        full_shape = (seq_len, Hk, D)
++        deq_shape = (1, Hk, alloc_len, D)
++        k_buf, v_buf, k_full, v_full = current_workspace_manager().get_simultaneous(
++            (deq_shape, qdtype),
++            (deq_shape, qdtype),
++            (full_shape, qdtype),
++            (full_shape, qdtype),
+         )
+         ultraquant_full_dequant_kv(
+             kv_cache=kv_cache,
+@@ -513,32 +582,18 @@
+             alloc_len=alloc_len,
+         )
+ 
+-        # Layer-cached prefix+chunk concatenation, grown once to worst case.
+-        cap = block_table.shape[1] * block_size
+-        k_full_buf = getattr(layer, "_uq_kfull_buf", None)
+-        if (
+-            k_full_buf is None
+-            or k_full_buf.shape[0] < cap
+-            or k_full_buf.dtype != qdtype
+-        ):
+-            k_full_buf = torch.empty(cap, Hk, D, dtype=qdtype, device=device)
+-            layer._uq_kfull_buf = k_full_buf
+-        v_full_buf = getattr(layer, "_uq_vfull_buf", None)
+-        if (
+-            v_full_buf is None
+-            or v_full_buf.shape[0] < cap
+-            or v_full_buf.dtype != qdtype
+-        ):
+-            v_full_buf = torch.empty(cap, Hk, D, dtype=qdtype, device=device)
+-            layer._uq_vfull_buf = v_full_buf
+-        k_full = k_full_buf[:seq_len]
+-        v_full = v_full_buf[:seq_len]
+-
+         k_full[:cached_len] = k_buf[0, :, :cached_len, :].transpose(0, 1)
+         v_full[:cached_len] = v_buf[0, :, :cached_len, :].transpose(0, 1)
+         k_full[cached_len:] = (key_chunk.to(torch.float32) @ PiT).to(qdtype)
+         v_full[cached_len:] = val_chunk
+         q_rot = (query.to(torch.float32) @ PiT).to(qdtype)
++
++        # Firefly prefill: FI wrapper (build 阶段 plan, kv_indptr=[0,seq_len] 右对齐
++        # causal) 直接 run 旋转空间里的 q_rot/k_full/v_full, 绕开 FA2 (sm75 崩) /
++        # SDPA (O(N²) OOM)。K 在 cache 里已预旋转, 故须在旋转后的 q_rot/k_full 上跑
++        # (同 FA2/SDPA 的输入), 不能用原始 query (与 turboquant 不同, 那里 K 未旋转)。
++        if flashinfer_wrapper is not None:
++            return flashinfer_wrapper.run(q_rot, k_full, v_full)
+ 
+         # Unequal q/k lengths with causal=True gives lower-right alignment:
+         # query i (absolute position cached_len + i) sees keys 0..cached_len+i.
+@@ -581,7 +636,7 @@
+                 sinks=self.sinks,
+             )
+             return out.to(qdtype)
+-        if _HAS_FLASH_ATTN:
++        if _fa2_supported():
+             cu_q = torch.tensor([0, q_len], dtype=torch.int32, device=device)
+             cu_k = torch.tensor([0, seq_len], dtype=torch.int32, device=device)
+             return self._flash_attn_varlen(

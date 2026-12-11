@@ -1,0 +1,39 @@
+--- a/models/qwen4_exp/nvidia/hyperconnection.py
++++ b/models/qwen4_exp/nvidia/hyperconnection.py
+@@ -37,6 +37,8 @@
+     GroupedGemmaRMSNorm,
+     HyperConnectionConfig,
+ )
++from .hc_fusion import enabled_for as hc_fusion_enabled, try_fused_down
++from .hc_up_fusion import try_fused_up
+ from .ops.cute_dsl.hc_down_silu import MAX_FUSED_M, hc_down_silu
+ from .ops.hc import (
+     MIN_FUSED_UP_M,
+@@ -140,10 +142,17 @@
+             hc_up_gate_mix_supported(self.input_mix_weight_up.weight, self.hc_count)
+         )
+ 
++        from .hc_gemv_next import install_hc_candidate
++        install_hc_candidate(self)
++        self._use_hc_fusion = hc_fusion_enabled(self)
++
+     def _down_and_inject(
+         self, xn: torch.Tensor
+     ) -> tuple[torch.Tensor, torch.Tensor | None]:
+         """Down projection + SiLU; also returns injection logits if combined."""
++        fused = try_fused_down(self, xn)
++        if fused is not None:
++            return fused
+         if not self.use_combine:
+             return hc_silu(self.input_mix_weight_down(xn), self.hc_count), None
+ 
+@@ -166,6 +175,9 @@
+ 
+     def _up_gate_mix(self, lowrank: torch.Tensor, xn: torch.Tensor) -> torch.Tensor:
+         """Up projection, sigmoid gate and gated mean over the HC streams."""
++        fused = try_fused_up(self, lowrank, xn)
++        if fused is not None:
++            return fused
+         if (
+             self._use_hc_up_gate_mix
+             and xn.shape[0] >= MIN_FUSED_UP_M

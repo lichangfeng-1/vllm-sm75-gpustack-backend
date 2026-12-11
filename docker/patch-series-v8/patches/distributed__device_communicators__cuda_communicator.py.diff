@@ -1,0 +1,102 @@
+--- a/distributed/device_communicators/cuda_communicator.py
++++ b/distributed/device_communicators/cuda_communicator.py
+@@ -61,6 +61,7 @@
+             use_flashinfer_allreduce = False
+             use_flashinfer_pcie_ipc_allreduce = False
+             use_aiter_allreduce = False
++            use_firefly_ar = False
+         else:
+             from vllm.distributed.parallel_state import _ENABLE_CUSTOM_ALL_REDUCE
+ 
+@@ -79,6 +80,14 @@
+                 use_custom_allreduce
+                 and not envs.VLLM_BATCH_INVARIANT
+                 and bool(rocm_aiter_ops.is_custom_all_reduce_enabled())
++            )
++            from .firefly_allreduce import (
++                firefly_ar_active,
++                firefly_ar_world_ok,
++            )
++
++            use_firefly_ar = firefly_ar_active() and firefly_ar_world_ok(
++                self.world_size
+             )
+ 
+         self.use_custom_allreduce = use_custom_allreduce
+@@ -118,6 +127,7 @@
+         self.fi_ar_comm: FlashInferAllReduce | None = None
+         self.fi_pcie_ipc_ar_comm: FlashInferPcieIpcAllReduce | None = None
+         self.aiter_ar_comm: AiterCustomAllreduce | None = None
++        self.firefly_ar_comm = None  # FireflyAllReduce | None (lazy import)
+         self.use_aiter_ag_rs: bool = False
+         self.use_aiter_tp_all_gather: bool = False
+ 
+@@ -206,6 +216,25 @@
+             # On ROCm, 'use_custom_allreduce==True' means it must currently be
+             # an MI300 series.
+             self.qr_comm = QuickAllReduce(group=self.cpu_group, device=self.device)
++
++        if use_firefly_ar:
++            # FireflyAllReduce: fp8 allreduce, 任意 2 的幂 world (2/4/8/16/...)。
++            # 2 卡走 SHM(无 P2P 如 T10)/P2P; N>=4 走 P2P butterfly (IPC 显存,
++            # 需全互联)。VLLM_FIREFLY_AR auto 跟随 VLLM_FIREFLY; 只 fp16 +
++            # <= max_size。backend/disabled 在类内判定, 不适用时 disabled=True
++            # 自动回退 NCCL。
++            from .firefly_allreduce import FireflyAllReduce
++
++            shm_name = "firefly_ar_" + "_".join(
++                str(r) for r in sorted(self.ranks)
++            )
++            self.firefly_ar_comm = FireflyAllReduce(
++                rank_in_group=self.rank_in_group,
++                world_size=self.world_size,
++                device=self.device,
++                shm_name=shm_name,
++                group=self.cpu_group,
++            )
+ 
+         if self.world_size > 1:
+             self._log_all_reduce_backend_selection()
+@@ -327,6 +356,7 @@
+             "QUICK_REDUCE",
+             "AITER_CUSTOM",
+             "CUSTOM",
++            "FIREFLY_AR",
+             "SYMM_MEM",
+             "PYNCCL",
+         ]
+@@ -372,6 +402,8 @@
+             enabled_ar_backends.append("AITER_CUSTOM")
+         if self.ca_comm is not None and not self.ca_comm.disabled:
+             enabled_ar_backends.append("CUSTOM")
++        if self.firefly_ar_comm is not None and not self.firefly_ar_comm.disabled:
++            enabled_ar_backends.append("FIREFLY_AR")
+         if self.symm_mem_comm is not None and not self.symm_mem_comm.disabled:
+             enabled_ar_backends.append("SYMM_MEM")
+         if self.pynccl_comm is not None and not self.pynccl_comm.disabled:
+@@ -438,6 +470,15 @@
+             and ca_comm.should_custom_ar(input_)
+         ):
+             out = ca_comm.custom_all_reduce(input_)
++            assert out is not None
++            return out
++        firefly_ar_comm = self.firefly_ar_comm
++        if (
++            firefly_ar_comm is not None
++            and not firefly_ar_comm.disabled
++            and firefly_ar_comm.should_firefly_ar(input_)
++        ):
++            out = firefly_ar_comm.all_reduce(input_)
+             assert out is not None
+             return out
+         if (
+@@ -865,6 +906,9 @@
+             self.pynccl_comm = None
+         if self.ca_comm is not None:
+             self.ca_comm = None
++        if self.firefly_ar_comm is not None:
++            self.firefly_ar_comm.destroy()
++            self.firefly_ar_comm = None
+         if self.aiter_ar_comm is not None:
+             self.aiter_ar_comm.close()
+             self.aiter_ar_comm = None

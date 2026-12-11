@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SearXNG 搜索",
+    "description": "把 web_search 从内置的 DeepSeek 搜索切换为自托管的 SearXNG 实例"
+  }
+}

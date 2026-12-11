@@ -1,0 +1,29 @@
+{
+  "name": "@local/dsh-web-search-searxng",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SearXNG provider for the dsh web seam: routes the web_search tool to a self-hosted SearXNG instance",
+  "icon": "./icon.svg",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "icon.svg",
+    "cordis.patch.yml",
+    "locale/*.json"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-web": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

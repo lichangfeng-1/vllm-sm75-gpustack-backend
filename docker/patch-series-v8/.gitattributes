@@ -1,0 +1,5 @@
+# patch 序列 v8 blob/diff 存储区＝sha 锚定字节面，禁任何行尾归一。
+# 根 .gitattributes 属上游冻结面（236 表内）不改；本件只作用于本目录（git 嵌套属性优先）。
+# -text ⇒ 提交与检出皆原字节，防 Windows core.autocrlf=true 把 .cu/.diff 转 CRLF 致 sha 假红。
+# 消费方仍须走 LF 口径（apply_patches_v2.lf 已如此），本件是字节稳定性的第二道保障。
+* -text

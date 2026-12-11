@@ -1,0 +1,25 @@
+--- a/model_executor/model_loader/default_loader.py
++++ b/model_executor/model_loader/default_loader.py
+@@ -161,6 +161,22 @@
+             maybe_download_from_modelscope(model_name_or_path, revision)
+             or model_name_or_path
+         )
++
++        # SM75 opt-in: per-rank shard files prepared offline. Returns None (and
++        # keeps the stock glob below) unless the switch is on and the shard set
++        # matches this model; see sm75_rank_shards.py.
++        if subfolder is None and allow_patterns_overrides is None:
++            select_rank_files = None
++            try:
++                from vllm.model_executor.model_loader.sm75_rank_shards import (
++                    select_rank_files,
++                )
++            except ImportError:
++                pass
++            if select_rank_files is not None:
++                selected = select_rank_files(model_name_or_path)
++                if selected is not None:
++                    return selected[0], selected[1], True
+ 
+         is_local = os.path.isdir(model_name_or_path)
+         load_format = self.load_config.load_format

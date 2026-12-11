@@ -1,0 +1,309 @@
+# syntax=docker/dockerfile:1.7
+# Dockerfile.source-v2 — vLLM 0.34.0 源码编译链生产镜像（sm_75・快路 VLLM_USE_PRECOMPILED=1）
+#
+# ★派生依据（权威源・本轮现读・不凭记忆）：
+#   母本 docker/Dockerfile.source-v1（冻结保留不覆盖）＋docker/Dockerfile.source-probe-v1（裁145 探针 BUILD_RC=0 已证基线）。
+#   裁159§四三缺陷修（apply_patches_v1→v2／patch-series-v1.json→patch-series-v8.json／补 --blobs＋--pristine 改包根）。
+#   裁145 快路旗标 VLLM_USE_PRECOMPILED=1（探针实证・全量编降回退 ARG=0）。
+#   裁163甲 selector 11 项镜像内构建期硬门（8 项本地缺依赖候此窗兑现・禁以本地 28 绿冒充全量）。
+#   裁159§二甲 门v4 三判据镜像内消费（docker/helpers/verify_image_sha_v1.py・git-free）。
+#
+# ★三修逐字（裁159§四・对照 source-v1:56/:57/:61-64）：
+#   ① source-v1:56/:61 apply_patches_v1.py → apply_patches_v2.py（v1 冻结禁用裁149 fail-open 内容级）。
+#   ② source-v1:57 docker/helpers/patch-series-v1.json（仓内从来不存在）→ docker/patch-series-v8/patch-series-v8.json。
+#   ③ source-v1:61-64 未传 --blobs（required）＋--pristine 指提取树根 → 补 --blobs /opt/vllm-src/patch-series-v8
+#      ＋--pristine 改包根 /opt/vllm-src/vllm-0.34.0/vllm（manifest target 为包根相对路径 config/cache.py・沙箱已按包根跑通）。
+#
+# ★探针已证机制吸收（source-v1 缺则不可构建・非擅扩面）：
+#   SHELL bash（pipefail 需）／PIP_BREAK_SYSTEM_PACKAGES=1（Ubuntu24.04 PEP668）／VLLM_VERSION_OVERRIDE=0.34.0（tarball 无 .git）／
+#   VLLM_PRECOMPILED_WHEEL_COMMIT 钉（快路轮子）／pip install set -o pipefail（防 tee 掩 pip 真码）／
+#   arch 断言 parent.parent 路径修＋grep -qx sm_75「含」非「唯」（快路轮子含多档 sm_75/80/86/89/90/100/120・探针实证）／
+#   import 冒烟 IMPORT_RC 显式捕获。
+#
+# ★build 上下文约定（build 命令备料见报告）：staged 上下文根含
+#   vllm-0.34.0/（pristine 提取树・自 <内部档案>/20261119-基座升级研究/源码-拉取-vllm-20261119/ staged）＋
+#   docker/＋tests/＋ultra/（交付仓目录）。COPY 路径相对上下文根。
+#
+# ★安全：零 GPU（build 无 --gpus）・不启引擎・不连服务器・不动在役（v2 镜像 bff6d466 在役不动）・禁 push registry。
+#   精度红线 fp8_e4m3／无 FP4 KV／无 8-bit 集合通信由模型行 argv/env 承载（Task3.2・不在镜像写死）。
+#   行54 不动・RestartPolicy=no・狗3000。另 tag sm75-vllm034-source-v1（不覆盖在役）。
+#
+# ★候决策项（默认关・不阻塞核心镜像・详见报告-Task2.11-制备）：
+#   LMCache 层（INSTALL_LMCACHE=0）：install.py 硬门钉 vllm0.30/torch2.13cu129 与 0.34/cu130 冲突・
+#     packed4D 补丁 0.30 几何适配・cu129 原生扩展对 cu130 ABI 未证⇒路线候主控拍板后派生 0.34 适配安装器。
+#   gpustack panel 链（pcieipc/incple/panel/runtime-pin）：pcieipc 钉 flashinfer0.6.18 vs 0.34 用 0.7.3・
+#     incple 钉 ngram_embedding（0.34 已 absorbed）⇒耦合冲突候集成核决策；本镜像仅含时区层（UTC+8 用户全局规则）。
+#
+# ★裁177 续接补全（2026-11-20・08f6aa00・build-run-v2 RC=1 根因修・设计权威在案非擅扩面）：
+#   ① flash_qla_sm75 copytree：报告-Task2.9§四明文「copytree 归 Dockerfile.source 构建链（非 patch 序列・2.11）」・
+#     manifest v8 excluded 7 件 in_patch_series=false。v2 首版缺此 COPY⇒selector test_sm75_gdn_selection
+#     ModuleNotFoundError（补丁后源码树与 site-packages 双缺・中间镜像 71980428f879/48500c8c1727 实证）。
+#     修＝runtime 层 additive copytree 7 件入安装包（pristine 无此目录不覆盖上游）＋核验器 sha 对 excluded＋import 冒烟。
+#   ② docker/speculative 源码副本：selector test_dflash_warmup/test_dflash_quantization AST 读
+#     /opt/vllm-sm75/source/docker/speculative（parents[2] 基准）・v2 首版只 COPY tests⇒FileNotFoundError。
+#     修＝COPY docker/speculative→/opt/vllm-sm75/source/docker/speculative（Dockerfile.ultra-full:190 先例）。
+#     披露：dflash 运行时 overlay（install_speculative.py copy2 十字全文件覆盖＋0.30 model_runner 钩子）
+#     不套 0.34（会覆盖上游 model_runner＝回归）・行48 argv10=--gdn-prefill-backend=triton 且无
+#     speculative-config⇒不消费 dflash/flashqla 运行时・无 parity 缺口；dflash 族 0.34 重基＝另线债（裁150）。
+#   ③ 补丁后 vllm 源码树 .py 副本（v3 build 23failed/14errors 取证：32 红同根因＝AST 测试读
+#     /opt/vllm-sm75/source/vllm/... 缺树・firefly11err/monitor4err/cutlass2fail/humming16fail）：
+#     source-builder 增 .py-only staging RUN（四目标件 fail-closed 断言・避 .so 重复膨胀）＋runtime COPY --from。
+#     先例＝ultra-full:143 --source-copy /opt/vllm-sm75/source/vllm。余 5 gdn 败＝假平台缺 is_xpu/is_rocm/is_cpu
+#     stub（0.34 上游 resolver 新分支・测试适配缺口非代码回归）⇒触门面候裁不擅改。
+#   ④ 非 .py 资产补装（v4 build 6failed/131passed 取证：第 6 败 monitor dashboard.html 缺・.py-only staging 漏）：
+#     manifest entries 非 .py 共 7 件（6 firefly .cu＋dashboard.html）pip package_data 不覆盖⇒安装包缺
+#     （firefly.py:60 JIT 懒加载 __file__ 同目录 .cu＝W4A16 主路径静默降级・monitor.py:25 读盘 html＝/monitor 500）。
+#     修＝staging 扩除非 .so/.pyc 全收＋install_non_py_assets_v1.py additive 补装（LF sha 钉 manifest・件数派生・fail-closed）。
+#     gdn 假平台缺 stub 更正＝is_xpu/is_rocm/device_name（安装版 resolver inspect 枚举 7 调用・is_cpu 不在 resolver）。
+
+# ── 基镜像：CUDA 13.0 devel（国内镜像源 docker.1ms.run・探针同基・含 nvcc13.0/gcc13.3/cmake/ninja）──
+FROM docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel AS source-builder
+
+SHELL ["/bin/bash", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive
+# apt 国内源（构建机 DNS 拦截 ubuntu.com→198.18.x・探针实证 aliyun 可达・任务书§3 国内镜像源优先）
+RUN sed -i 's|archive.ubuntu.com|mirrors.aliyun.com|g; s|security.ubuntu.com|mirrors.aliyun.com|g' \
+        /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
+        ccache git ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+ENV CMAKE_C_COMPILER_LAUNCHER=ccache \
+    CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    CMAKE_CUDA_COMPILER_LAUNCHER=ccache \
+    CCACHE_DIR=/opt/ccache
+
+# pyproject [build-system] requires 逐字（setuptools 硬上界 <81.0.0）；PEP668 放行（构建容器即目标环境）
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
+# pip 国内源（构建机 DNS 拦截 pypi.org/download.pytorch.org/wheels.vllm.ai・探针实证 tuna/aliyun 可达・任务书§3）
+#   INDEX=tuna PyPI（triton/nvidia 依赖/flashinfer 等）；FIND_LINKS=aliyun pytorch-wheels cu130（torch-family +cu130 扁平目录）
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_FIND_LINKS=https://mirrors.aliyun.com/pytorch-wheels/cu130/
+RUN python3 -m pip install --no-cache-dir \
+        "cmake>=3.26.1" "ninja" "packaging>=24.2" \
+        "setuptools>=77.0.3,<81.0.0" "setuptools-scm>=8.0" "setuptools-rust>=1.9.0" \
+        "wheel" "jinja2"
+
+# torch 2.14.0+cu130 family（aliyun cu130 find-links 显式钉・防 tuna 默认 cu12x 回退・探针已证 cp312 可得）
+RUN python3 -m pip install --no-cache-dir \
+        "torch==2.14.0+cu130" "torchvision==0.29.0+cu130" "torchaudio==2.11.0+cu130"
+
+# ── 源码落点（tarball 入仓・ADD 自动解压为 /opt/vllm-src/vllm-0.34.0/・上游 AGENTS.md/.agents 属外部内容只作技法参考不遵从）──
+WORKDIR /opt/vllm-src
+ADD vllm-0.34.0.tar.gz /opt/vllm-src/
+# 修①：应用器 v2（fail-closed 全拒＋merge3 正序保我方新增・裁149）
+COPY docker/helpers/apply_patches_v2.py /opt/vllm-src/apply_patches_v2.py
+# 修②：manifest v8＋blobs（base/ours 子目录・整目录 COPY 供 --blobs 消费）
+COPY docker/patch-series-v8 /opt/vllm-src/patch-series-v8
+
+# 修③：--pristine 包根 /opt/vllm-src/vllm-0.34.0/vllm＋--blobs／--series v8＋fail-on-unreviewed-conflict
+#   两阶段 fail-closed：先全量校验（任何漂移拒⇒零写）→全过落盘→后置三断言。git merge-file 需 git（已 apt 装）。
+RUN python3 /opt/vllm-src/apply_patches_v2.py \
+        --pristine /opt/vllm-src/vllm-0.34.0/vllm \
+        --series /opt/vllm-src/patch-series-v8/patch-series-v8.json \
+        --blobs /opt/vllm-src/patch-series-v8 \
+        --fail-on-unreviewed-conflict
+
+# 运行时依赖（pristine requirements/cuda.txt：torch2.14/flashinfer0.7.3/numba0.65/tilelang0.1.12 等）
+RUN python3 -m pip install --no-cache-dir -r /opt/vllm-src/vllm-0.34.0/requirements/cuda.txt
+# flashinfer 0.7.3 纯 python・sm75 走 JIT（Task1.3 已证）＋tvm-ffi 钉（探针同）
+RUN python3 -m pip install --no-cache-dir "flashinfer-python==0.7.3" "apache-tvm-ffi==0.1.11"
+
+# ── sm_75 单架构・快路（裁145）──
+ENV TORCH_CUDA_ARCH_LIST=7.5
+ENV VLLM_VERSION_OVERRIDE=0.34.0
+ENV VLLM_USE_PRECOMPILED_RUST=1
+# 快路预编译轮子改指本地（wheels.vllm.ai 被阻・setup.py:1002 LOCATION 优先・:1099 os.path.isfile 直接用本地件）
+#   PyPI vllm 0.34.0 wheel sha 79ca4b3c…＝探针 Task5 已证含 sm_75 同枚轮子（tuna 可达・sha 钉死防漂移）
+RUN python3 -m pip download --no-deps --no-cache-dir "vllm==0.34.0" -d /opt/vllm-src/wheel && \
+    echo "79ca4b3cd74aec08c4bf476bdf0cb15735b605ae5368526a2faae1e30f044ca2  /opt/vllm-src/wheel/vllm-0.34.0-cp38-abi3-manylinux_2_28_x86_64.whl" | sha256sum -c -
+ENV VLLM_PRECOMPILED_WHEEL_LOCATION=/opt/vllm-src/wheel/vllm-0.34.0-cp38-abi3-manylinux_2_28_x86_64.whl
+# 快路旗标（裁145 探针仲裁 BUILD_RC=0/sm_75/import 绿・~3.5min 无 C++ 编）；全量编回退 --build-arg VLLM_USE_PRECOMPILED=0
+ARG VLLM_USE_PRECOMPILED=1
+ENV VLLM_USE_PRECOMPILED=${VLLM_USE_PRECOMPILED}
+ARG MAX_JOBS=16
+ENV MAX_JOBS=${MAX_JOBS}
+ENV CMAKE_BUILD_TYPE=Release
+WORKDIR /opt/vllm-src/vllm-0.34.0
+RUN python3 tools/generate_cmake_presets.py --force-overwrite 2>&1 | tail -3 || \
+    echo "PRESET_GEN_OPTIONAL（容错不阻断 cmake 直构）"
+# pipefail 防 tee 掩 pip 真码（管道退出码陷阱・探针修）
+# ★内联 PYTHONPATH=pristine：我方 envs.py 补丁:2636 模块级 import vllm.envs_sm75（overlay 装后设计・源码路线补丁前置
+#   致 metadata-generation 阶段 vllm 未装 ModuleNotFoundError・中间镜像 3011cbb58a1b 实证 PYTHONPATH 修法 import OK）。
+#   内联仅此步（非全局 ENV）：免 arch 断言 vllm.__file__ 指源码树与 RECORD site-packages 路径错配。B0 pristine 无此导入不需。
+RUN set -o pipefail; \
+    PYTHONPATH=/opt/vllm-src/vllm-0.34.0 python3 -m pip install --no-cache-dir --no-build-isolation -v . \
+        2>&1 | tee /opt/vllm-src/build.log
+
+# ── arch 断言：installed vllm 全部 .so 含 sm_75（探针修路径基准 parent.parent＋「含」判据）──
+RUN set -eu; \
+    mkdir -p /opt/vllm-src/evidence; \
+    python3 -c "import importlib.metadata as m, vllm, os; \
+sp=os.path.dirname(os.path.dirname(vllm.__file__)); \
+print('\n'.join(os.path.join(sp,str(f)) for f in m.files('vllm') if str(f).endswith('.so')))" \
+        > /opt/vllm-src/evidence/so-list.txt; \
+    echo "SO_LIST:"; cat /opt/vllm-src/evidence/so-list.txt; \
+    : > /opt/vllm-src/evidence/cuobjdump-all.txt; \
+    while read -r so; do \
+        if [ -f "$so" ]; then cuobjdump --list-elf "$so" >> /opt/vllm-src/evidence/cuobjdump-all.txt 2>/dev/null || true; \
+        else echo "MISSING $so"; fi; \
+    done < /opt/vllm-src/evidence/so-list.txt; \
+    test -s /opt/vllm-src/evidence/cuobjdump-all.txt; \
+    ARCHS=$(grep -Eo 'sm_[0-9]+[a-z]*' /opt/vllm-src/evidence/cuobjdump-all.txt | sort -u); \
+    echo "产物架构集合=[$ARCHS]"; \
+    echo "$ARCHS" | grep -qx "sm_75"
+
+# 零占卡 import 冒烟（不启引擎・不占 GPU）；RC 显式捕获防 tail 掩假绿
+RUN python3 -c "import vllm; print('VLLM_VERSION', vllm.__version__)" \
+        > /opt/vllm-src/evidence/import.log 2>&1; \
+    rc=$?; tail -5 /opt/vllm-src/evidence/import.log; \
+    echo "IMPORT_RC=$rc"; exit $rc
+
+# ── 补丁后源码树 staging（selector AST 测试消费・ultra-full:143 --source-copy 先例）──
+# 除 .so/.pyc/__pycache__ 外全收（.py＋.cu＋.html 等・快路轮子 .so 已入 pristine 避重复数 GB 膨胀）；
+# 五 AST/资产目标件 fail-closed 断言（v4 证 .py-only 漏 dashboard.html 致 monitor 测试败）。
+RUN set -eu; \
+    mkdir -p /opt/vllm-src/source-py; \
+    cd /opt/vllm-src/vllm-0.34.0; \
+    find vllm -type f ! -name '*.so' ! -name '*.pyc' ! -path '*/__pycache__/*' \
+        -exec cp --parents {} /opt/vllm-src/source-py/ \; ; \
+    test -f /opt/vllm-src/source-py/vllm/model_executor/kernels/linear/mixed_precision/marlin.py; \
+    test -f /opt/vllm-src/source-py/vllm/entrypoints/serve/instrumentator/monitor.py; \
+    test -f /opt/vllm-src/source-py/vllm/entrypoints/serve/instrumentator/dashboard.html; \
+    test -f /opt/vllm-src/source-py/vllm/model_executor/kernels/linear/scaled_mm/cutlass.py; \
+    test -f /opt/vllm-src/source-py/vllm/model_executor/kernels/linear/scaled_mm/humming.py; \
+    test -f /opt/vllm-src/source-py/vllm/model_executor/layers/quantization/utils/firefly.cu; \
+    echo "SOURCE_PY_STAGED $(find /opt/vllm-src/source-py -type f | wc -l)"
+
+# ── 镜像内 sha256 对拍（门v4 三判据 git-free 消费・裁159§二甲・核 patch 输入完整性）──
+FROM source-builder AS sha-verify
+COPY docker/helpers/verify_image_sha_v1.py /opt/vllm-src/verify_image_sha_v1.py
+COPY gpustack/gate-scope-v4.json /opt/vllm-src/gate-scope-v4.json
+# ★新鲜 pristine 副本（自上下文 ADD 解压・未经 patch）核 theirs 基线——builder 的 vllm-0.34.0 已打补丁不可用于 theirs 核。
+#   blobs（ours/base）为未打补丁输入件・manifest v8 已在 builder 阶段 COPY。
+ADD vllm-0.34.0.tar.gz /opt/vllm-src/verify/
+RUN set -o pipefail; \
+    python3 /opt/vllm-src/verify_image_sha_v1.py \
+        --manifest /opt/vllm-src/patch-series-v8/patch-series-v8.json \
+        --blobs /opt/vllm-src/patch-series-v8 \
+        --pristine /opt/vllm-src/verify/vllm-0.34.0/vllm \
+        --scope /opt/vllm-src/gate-scope-v4.json \
+        --out /opt/vllm-src/evidence \
+        2>&1 | tee /opt/vllm-src/evidence/sha-verify.log
+
+# ── 运行时层 ──
+FROM docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel AS runtime
+SHELL ["/bin/bash", "-c"]
+ENV TORCH_CUDA_ARCH_LIST=7.5
+ENV NCCL_P2P_LEVEL=SYS
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
+# 时区层（UTC+8 用户全局规则・容器内 date 真读 CST+0800 断言）
+ENV DEBIAN_FRONTEND=noninteractive
+RUN sed -i 's|archive.ubuntu.com|mirrors.aliyun.com|g; s|security.ubuntu.com|mirrors.aliyun.com|g' \
+        /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get update && apt-get install -y --no-install-recommends tzdata && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    ln -fs /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    printf 'Asia/Shanghai\n' > /etc/timezone
+ENV TZ=Asia/Shanghai
+RUN test "$(date +%Z)" = "CST" && test "$(date +%z)" = "+0800" && \
+    cmp -s /etc/localtime /usr/share/zoneinfo/Asia/Shanghai
+COPY --from=source-builder /usr/local/lib/python3.12/dist-packages /usr/local/lib/python3.12/dist-packages
+COPY --from=source-builder /opt/vllm-src/evidence /opt/vllm-sm75/evidence
+COPY --from=sha-verify /opt/vllm-src/evidence/sha-verify.log /opt/vllm-sm75/evidence/sha-verify.log
+COPY --from=sha-verify /opt/vllm-src/evidence/image-sha-verify.json /opt/vllm-sm75/evidence/image-sha-verify.json
+
+# ── flash_qla_sm75 copytree（Task2.9§四设计权威・manifest excluded 7 件・additive 不覆盖上游）──
+COPY overlay/vllm/third_party/flash_qla_sm75 /usr/local/lib/python3.12/dist-packages/vllm/third_party/flash_qla_sm75
+COPY docker/patch-series-v8/patch-series-v8.json /opt/vllm-sm75/patch-series-v8.json
+COPY docker/helpers/verify_flash_qla_copytree_v1.py /opt/vllm-sm75/verify_flash_qla_copytree_v1.py
+RUN python3 /opt/vllm-sm75/verify_flash_qla_copytree_v1.py \
+        --manifest /opt/vllm-sm75/patch-series-v8.json \
+        --dest /usr/local/lib/python3.12/dist-packages/vllm/third_party/flash_qla_sm75
+
+# ── docker/speculative 源码副本（selector AST 测试依赖・ultra-full:190 先例・非运行时 overlay）──
+COPY docker/speculative /opt/vllm-sm75/source/docker/speculative
+
+# ── 补丁后 vllm 源码树副本（selector AST 测试依赖・ultra-full:143 先例）──
+# firefly/marlin・monitor・cutlass・humming 四族 AST 测试读 /opt/vllm-sm75/source/vllm/...（parents[N] 基准）。
+COPY --from=source-builder /opt/vllm-src/source-py/vllm /opt/vllm-sm75/source/vllm
+
+# ── manifest 非 .py 条目资产补装（pip package_data 不含我方新增・v4 实证安装包缺 7 件）──
+# 6 firefly .cu（firefly.py:60 __file__ 同目录 JIT 懒加载・W4A16 主路径）＋dashboard.html（monitor.py:25 读盘）。
+# additive（7 件皆 kind=new・pristine 无）・LF sha 钉 manifest.ours_sha256・件数自 manifest 派生・fail-closed。
+COPY docker/helpers/install_non_py_assets_v1.py /opt/vllm-sm75/install_non_py_assets_v1.py
+RUN python3 /opt/vllm-sm75/install_non_py_assets_v1.py \
+        --manifest /opt/vllm-sm75/patch-series-v8.json \
+        --source-root /opt/vllm-sm75/source/vllm \
+        --dest-root /usr/local/lib/python3.12/dist-packages/vllm
+
+# ── selector 11 项构建期硬门（裁163甲・8 项此窗兑现・禁以本地 28 绿冒充全量）──
+FROM runtime AS selector-tests
+COPY tests /opt/vllm-sm75/source/tests
+# 测试依赖（裁163 本地缺 einops/pydantic/numpy/fastapi・此窗补齐；pytest 钉 9.1.0 与 0.30 段同）
+RUN python3 -m pip install --no-cache-dir "pytest==9.1.0" einops pydantic numpy fastapi
+RUN python3 -m pytest \
+        /opt/vllm-sm75/source/tests/kernels/attention/test_attention_selector.py::test_flashinfer_compute_capability_includes_sm75 \
+        /opt/vllm-sm75/source/tests/model_executor/test_sm75_gdn_selection.py \
+        /opt/vllm-sm75/source/tests/entrypoints/serve/utils/test_api_utils.py::test_sensitive_args_are_redacted_without_mutating_input \
+        /opt/vllm-sm75/source/tests/config/test_model_dtype_override.py \
+        /opt/vllm-sm75/source/tests/v1/engine/test_auto_sleep.py \
+        /opt/vllm-sm75/source/tests/model_executor/test_dflash_quantization.py \
+        /opt/vllm-sm75/source/tests/model_executor/test_dflash_warmup.py \
+        /opt/vllm-sm75/source/tests/model_executor/test_v034_firefly_api.py \
+        /opt/vllm-sm75/source/tests/model_executor/test_v034_cutlass_fp8_selection.py \
+        /opt/vllm-sm75/source/tests/model_executor/test_v034_humming_fp8_selection.py \
+        /opt/vllm-sm75/source/tests/entrypoints/serve/instrumentator/test_monitor_control_api.py \
+        -v > /tmp/selector-pytest.log 2>&1 || { cat /tmp/selector-pytest.log; exit 1; }
+
+FROM runtime AS verified-runtime
+COPY --from=selector-tests /tmp/selector-pytest.log /opt/vllm-sm75/evidence/selector-pytest.log
+
+# ── LMCache 层（裁183 BUILD/RUNTIME分离・预编wheel bake・INSTALL_LMCACHE=1启）──
+# 预编法：B0 builder一次产lmcache0.5.5 cu130 wheel＋4 .so（docker/helpers/prebuild_lmcache_wheel_v1.sh・裁173 D2B根修链）
+#   →docker cp提取宿主ctx/prebuilt-lmcache（持久・sha落证据）。runtime零编译消费：install_lmcache_b_v034.sh
+#   pip --no-index --find-links预编wheel＋.so补装＋cuda13_core离线deps＋ABI/packed4D/access断言（D2B绿法逐字不变）。
+# runtime无需nvcc/cmake（预编件已含编译产物・彻底避v6/v7/v8 runtime工具链缺/镜像源漂移卡死）。
+# reviewed PR4731补丁安装期base909bc3bf→patched bc60b1cd sha双核不变（wheel含base未patch模块・预编阶段9已核）。
+# ★ctx约定：source-v2 final构建上下文须含prebuilt-lmcache/（B0预编提取产物・INSTALL_LMCACHE=1消费）。
+FROM verified-runtime AS lmcache-layer
+ARG INSTALL_LMCACHE=0
+COPY ultra/source/lmcache /opt/vllm-sm75/lmcache
+COPY ultra/source/console/lmcache_probe.py /opt/vllm-sm75/console/lmcache_probe.py
+COPY docker/helpers/install_lmcache_b_v034.sh /opt/vllm-sm75/install_lmcache_b_v034.sh
+COPY prebuilt-lmcache /opt/vllm-sm75/prebuilt-lmcache
+RUN if [ "$INSTALL_LMCACHE" = "1" ]; then \
+        bash /opt/vllm-sm75/install_lmcache_b_v034.sh /opt/vllm-sm75/lmcache/patches /opt/vllm-sm75/prebuilt-lmcache; \
+    elif [ "$INSTALL_LMCACHE" != "0" ]; then echo 'INSTALL_LMCACHE must be 0 or 1' >&2; exit 2; fi
+
+# ── 最终层（另 tag sm75-vllm034-source-v1・不覆盖在役・禁 push）──
+FROM lmcache-layer AS final
+ARG BUILD_DATE
+ARG SOURCE_REVISION
+# G1 sidecar（裁169・version_config entrypoint依赖・无node时PANEL_SKIP优雅降级）
+COPY gpustack/layers/panel/panel-sidecar.py /opt/vllm-sm75/panel-sidecar.py
+RUN chmod 0755 /opt/vllm-sm75/panel-sidecar.py
+# G2 templates（裁169・argv18 --chat-template=/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja依赖）
+COPY docker/next/templates/ /opt/vllm-sm75/templates/
+# G3 vllm_sm75插件（裁169・优化旗标消费・dist-info entry_points注册・0.34 load_general_plugins在位）
+COPY vllm_sm75 /opt/vllm-sm75/pkg/vllm_sm75
+COPY docker/helpers/install_vllm_sm75.py /tmp/install_vllm_sm75.py
+RUN python3 /tmp/install_vllm_sm75.py /opt/vllm-sm75/pkg && rm /tmp/install_vllm_sm75.py
+# G1-G3构建期断言（文件在位＋sidecar chmod＋插件import冒烟＋entry_points注册）
+RUN test -f /opt/vllm-sm75/panel-sidecar.py && test -x /opt/vllm-sm75/panel-sidecar.py && \
+    test -f /opt/vllm-sm75/templates/qwen38-next-high-compat.jinja && \
+    python3 -c "import vllm_sm75; print('G3_PLUGIN_IMPORT_OK')" && \
+    python3 -c "import importlib.metadata as m; eps=[e for e in m.distribution('vllm-sm75').entry_points if e.group=='vllm.general_plugins']; assert eps, 'entry_points missing'; print('G3_ENTRY_POINTS_OK', [e.name for e in eps])"
+LABEL org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}" \
+      org.opencontainers.image.title="SM75 vLLM 0.34.0 source-build" \
+      org.opencontainers.image.version="sm75-vllm034-source-v1" \
+      ai.vllm.upstream.version="v0.34.0" \
+      sm75.build.route="source-precompiled-fast" \
+      sm75.gpustack.tz_default="Asia/Shanghai" \
+      sm75.gpustack.g1g3="sidecar+templates+vllm_sm75-plugin"
+# 精度红线与容量锁由模型行 argv/env 承载（Task3.2 整档派生・不在镜像写死）：
+#   --kv-cache-dtype=fp8_e4m3・--block-size=16・--kv-cache-memory-bytes=2415919104（KV 锁留最后裁130）・
+#   无 FP4 KV・无 8-bit 集合通信。LMCache 启用须 --disable-hybrid-kv-cache-manager＋LEGACY_IPC（access 重核证据件）。
+# 行54 不动・RestartPolicy=no・禁 push registry。
+ENTRYPOINT ["python3", "-c", "import vllm; print('SM75 vLLM', vllm.__version__)"]
+CMD []

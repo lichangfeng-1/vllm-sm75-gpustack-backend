@@ -1,0 +1,33 @@
+# Route the model-facing `web_search` tool to a self-hosted SearXNG instance.
+#
+# Two layers: mount the provider, then pin the seam to it. Provider selection is
+# resolved at execution time from the `web` row's config, so no registration
+# order is involved and `web_fetch` keeps its shipped anonymous HTTP provider.
+#
+# SM75 seed derivation: baseUrl is intentionally omitted so the provider resolves
+# the endpoint from $SEARXNG_URL (or $SEARXNG_BASE_URL) at runtime — see index.js
+# normalizeBaseUrl(source.baseUrl) || env('SEARXNG_URL'). Deployment sets the env
+# per environment instead of baking one instance origin into the image.
+
+- insert:
+    - id: web-search-searxng
+      name: '@local/dsh-web-search-searxng'
+      config:
+        categories: general
+        language: auto
+        safesearch: 1
+        timeoutMs: 15000
+
+# `WebRuntimeConfig` carries only the two provider pins and a patch replaces the
+# whole `config`, so `fetchProvider` is restated with the shipped value.
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: searxng
+    fetchProvider: http
+
+# The shipped DeepSeek provider stays mounted so the Settings > Web search page
+# keeps its configuration schema; the pin above means it never answers a query.
+# To drop it entirely (that page then loses its fields), uncomment:
+# - id: web-search-deepseek
+#   disabled: true

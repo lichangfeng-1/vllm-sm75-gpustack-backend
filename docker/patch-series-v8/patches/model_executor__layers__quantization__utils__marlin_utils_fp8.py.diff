@@ -1,0 +1,11 @@
+--- a/model_executor/layers/quantization/utils/marlin_utils_fp8.py
++++ b/model_executor/layers/quantization/utils/marlin_utils_fp8.py
+@@ -95,7 +95,7 @@
+     layer: torch.nn.Module,
+     size_k_first: bool = True,
+ ) -> None:
+-    logger.warning_once(
++    logger.info_once(
+         "Your GPU does not have native support for FP8 computation but "
+         "FP8 quantization is being used. Weight-only FP8 compression will "
+         "be used leveraging the Marlin kernel. This may degrade "

@@ -1,0 +1,24 @@
+# NOTICE — vllm-sm75-gpustack-backend
+
+本仓是 SM75（Turing 老卡优化版 vLLM）对接 GPUStack 自定义后端的**纯源码交付仓**。推理侧能力全部来自上游项目，本仓只做适配与打包，不重新分发模型权重。
+
+## 一、上游归属
+
+- **VLLM-SM75**（上游基座与 SM75 适配）：https://github.com/fishensw/VLLM-SM75 ，标签 v0.1.7-beta2（上游自述预发布版），Apache License 2.0（全文见仓根 LICENSE）。上游基座 vLLM 0.30.0，commit ced6857afa0ea7b2e3f0846a62e1394e90f15607。
+- **vLLM**（0.34 源码链的 pristine 输入）：上游 vLLM 项目，v0.34.0 源码 tarball 随仓提供（`vllm-0.34.0.tar.gz`），Apache License 2.0。
+- **FlashInfer**（pcieipc PCIe-IPC allreduce 回填）：https://github.com/flashinfer-ai/flashinfer ，Apache License 2.0。
+- 针对 SM75／T10 硬件的运行期优化（pcieipc、incple、QSA 系列等）来自上游树，不属本仓二次开发。
+- 上游作者与其第三方依赖的原始许可声明保留在各文件头部，本仓不移除、不改写。
+
+## 二、本仓自研范围
+
+本仓在自研作用域内做适配与打包，上游文件保持原样：
+
+- `gpustack/`：GPUStack 对接层——构建门与作用域清单、面板 sidecar、参数／环境变量粘贴块与结构护栏、后端注册卡。
+- `docker/`：0.34 源码链构建配方（`Dockerfile.source-v2`、改造链 `patch-series-v8`、helpers、overlay 组装、对外构建入口 `build-034-v1.sh`）。
+- `vllm_sm75/`：门控优化包（只新增、不覆盖上游文件；`VLLM_SM75_OPT` 逐项开关）。
+- `ultra/source/lmcache` 与 `console/lmcache_probe.py`：LMCache 集成件。
+- `tests/`：selector 与构建期测试。
+- `vllm/third_party/flash_qla_sm75`：构建期组装 overlay 用的第三方件。
+
+构建与运行期的完整步骤见仓根 README；后端注册字段逐项说明见 `gpustack/backend-version-card-v1.md`。

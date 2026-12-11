@@ -1,0 +1,16 @@
+--- a/model_executor/layers/quantization/__init__.py
++++ b/model_executor/layers/quantization/__init__.py
+@@ -206,3 +206,13 @@
+     "register_quantization_config",
+     "QUANTIZATION_METHODS",
+ ]
++
++# sm75 compat (2026-11-16): EXL3 quant method registration, gated.
++import os as _sm75_os
++if _sm75_os.getenv('VLLM_SM75_EXL3', '').strip().lower() in ('1', 'on', 'true', 'yes'):
++    try:
++        from vllm.model_executor.layers.quantization.exl3 import Exl3Config  # noqa: F401
++    except Exception as _sm75_exl3_exc:  # pragma: no cover
++        raise ImportError(
++            'SM75 EXL3 registration failed: %s' % _sm75_exl3_exc
++        ) from _sm75_exl3_exc

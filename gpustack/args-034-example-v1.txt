@@ -1,0 +1,34 @@
+# 0.34 源码链 · 后端参数最小示例（Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8）
+#
+# 用途：GPUStack 模型行「后端参数」整块粘贴的 0.34 起点示例。
+# 来源：本仓 0.34 源码链镜像的实跑配置，去掉部署特定的地址/端口/对外模型名。
+# 注意：这是**示例档**，按你的模型与显存调整——
+#   - --max-model-len / --kv-cache-memory-bytes 按显存与上下文需求改；
+#   - --tensor-parallel-size 按卡数改（示例为 8 卡）；
+#   - --engram-config 的 cpu_offload 需要主机内存充足（约 251 GiB 硬门，
+#     64 GB 机器会在加载阶段被 OOM killer 杀掉）；
+#   - 一行一条，行内不得含空格或制表；JSON 值必须 --flag={…} 紧贴等号。
+--trust-remote-code
+--hf-overrides={"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}
+--dtype=float16
+--tensor-parallel-size=8
+--enable-expert-parallel
+--gpu-memory-utilization=0.92
+--kv-cache-dtype=fp8_e4m3
+--enable-prefix-caching
+--engram-config={"cpu_offload": true, "use_thp": true}
+--block-size=16
+--scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler
+--reasoning-parser=qwen3
+--async-scheduling
+--enable-auto-tool-choice
+--tool-call-parser=qwen3_xml
+--compilation-config={"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}
+--max-num-seqs=8
+--kv-cache-memory-bytes=7100000000
+--max-num-batched-tokens=8192
+--long-prefill-token-threshold=8192
+--long-prefill-token-threshold-adaptive
+--max-model-len=1048576
+--linear-backend=marlin
+--moe-backend=marlin

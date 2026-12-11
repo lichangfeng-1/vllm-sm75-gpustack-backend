@@ -1,0 +1,12 @@
+# SM75 seed derivation: apiUrl is intentionally omitted so the provider
+# resolves it from $MINERU_URL at runtime — see index.js apply(). Each
+# deployment supplies its own MinerU instance through GPUStack model-instance
+# environment variables instead of baking one address into the image.
+# outputDir is likewise left to the plugin default so results land where the
+# running profile puts them rather than at one host's absolute path.
+- insert:
+    - id: mineru
+      name: '@local/dsh-mineru'
+      config:
+        timeout: 600000
+        requestTimeout: 60000

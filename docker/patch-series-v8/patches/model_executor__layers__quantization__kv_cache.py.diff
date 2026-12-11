@@ -1,0 +1,20 @@
+--- a/model_executor/layers/quantization/kv_cache.py
++++ b/model_executor/layers/quantization/kv_cache.py
+@@ -138,7 +138,7 @@
+                 )
+ 
+             if layer.q_scale < 0.0:
+-                logger.warning_once(
++                logger.info_once(
+                     "Checkpoint does not provide a q scaling factor. "
+                     "Setting it to k_scale. This only matters for "
+                     "FP8 Attention backends (flash-attn or flashinfer)."
+@@ -155,7 +155,7 @@
+             layer._k_scale_cpu.fill_(k_scale)
+             layer._v_scale_cpu.fill_(v_scale)
+             if k_scale == 1.0 and v_scale == 1.0 and "e5m2" not in layer.kv_cache_dtype:
+-                logger.warning_once(
++                logger.info_once(
+                     "Using KV cache scaling factor 1.0 for fp8_e4m3. "
+                     "If this is unintended, verify that k/v_scale "
+                     "scaling factors are properly set in the checkpoint."

@@ -1,0 +1,34 @@
+--- a/models/qwen4_exp/nvidia/mtp.py
++++ b/models/qwen4_exp/nvidia/mtp.py
+@@ -1,3 +1,4 @@
++from vllm.models.qwen4_exp.nvidia.sm75_mtp_norm import sm75_mtp_gemma_norm
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ """Inference-only Qwen4Exp MTP (Multi-Token Predictor) model.
+@@ -263,7 +264,7 @@
+         hc_config = HyperConnectionConfig(
+             hc_count=config.hc_count,
+             hidden_size=config.hidden_size,
+-            params_dtype=torch.bfloat16,
++            params_dtype=torch.float16,
+             hc_lowrank=config.hc_lowrank,
+             rms_norm_eps=config.rms_norm_eps,
+             hc_per_branch_norm=True,
+@@ -324,7 +325,7 @@
+                 assert input_ids is not None
+                 inputs_embeds = self.embed_input_ids(input_ids)
+             # Embedding branch: pre-norm -> fc_embedding -> [T, H].
+-            inputs_embeds = self.pre_fc_norm_embedding(inputs_embeds)
++            inputs_embeds = sm75_mtp_gemma_norm(inputs_embeds, self.pre_fc_norm_embedding)
+             inputs_embeds = self.fc_embedding(inputs_embeds)
+ 
+             # Backbone hidden is multi-stream [T, hc_count*H] (scheme A:
+@@ -333,7 +334,7 @@
+             # step's multi stream).
+             num_tokens = hidden_states.shape[0]
+             hidden_states = hidden_states.view(num_tokens, hc_count, hidden_size)
+-            hidden_states = self.pre_fc_norm_hidden(hidden_states.flatten(-2)).view(
++            hidden_states = sm75_mtp_gemma_norm(hidden_states.flatten(-2), self.pre_fc_norm_hidden).view(
+                 num_tokens, hc_count, hidden_size
+             )
+             hidden_states = self.fc_hidden(hidden_states)

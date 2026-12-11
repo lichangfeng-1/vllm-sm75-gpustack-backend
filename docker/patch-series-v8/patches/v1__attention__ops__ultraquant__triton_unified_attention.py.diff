@@ -1,0 +1,131 @@
+--- a/v1/attention/ops/ultraquant/triton_unified_attention.py
++++ b/v1/attention/ops/ultraquant/triton_unified_attention.py
+@@ -160,7 +160,7 @@
+         d_offs,
+         d_mask,
+         tile_mask,
+-        OUT_DTYPE=tl.bfloat16,
++        OUT_DTYPE=tl.float16,
+         HEAD_DIM=HEAD_DIM,
+         BLOCK_D=BLOCK_D,
+         GROUP_SIZE_C=GROUP_SIZE_C,
+@@ -170,7 +170,8 @@
+         UE8M0_BIAS_C=UE8M0_BIAS_C,
+     )
+     _ = BLOCK_M
+-    return tl.dot(P.to(tl.bfloat16), V, out_dtype=tl.float32)
++    # sm75 (T10/2080Ti) 无 bf16, P·V 统一走 fp16 tl.dot
++    return tl.dot(P.to(tl.float16), V, out_dtype=tl.float32)
+ 
+ 
+ @triton.jit
+@@ -188,30 +189,34 @@
+     N_GROUPS_C: tl.constexpr,
+     TILE_SIZE: tl.constexpr,
+     UNMASKED: tl.constexpr,
++    UE8M0_BIAS_C: tl.constexpr,
+ ):
+-    K_T_packed, K_scales = _ultraquant_load_k_packed(
++    # sm75 无 tl.dot_scaled (硬件 scaled-MFMA 仅 CDNA4) 且不支持 e4m3/fp4 类型:
++    # K 复用 V 的纯算术 LUT 解量化 (arch 无关) 解到 fp16, 与 fp16 Q 走普通 tl.dot。
++    # offs_d/d_mask 在 kernel 内构造 (BLOCK_D=HEAD_SIZE_PADDED 与调用方 offs_d 同域)。
++    d_offs = tl.arange(0, BLOCK_D)
++    d_mask = tl.where(d_offs < HEAD_DIM, 1, 0).to(tl.int1)
++    K = _ultraquant_load_v_tile(
+         KV_cache_ptr,
+         data_bases,
+         k_scales_addrs,
+-        offs_d_half,
+-        half_mask,
++        d_offs,
++        d_mask,
+         tile_mask,
++        OUT_DTYPE=tl.float16,
++        HEAD_DIM=HEAD_DIM,
+         BLOCK_D=BLOCK_D,
+-        HEAD_DIM=HEAD_DIM,
+         GROUP_SIZE_C=GROUP_SIZE_C,
+         N_GROUPS_C=N_GROUPS_C,
+         TILE_SIZE=TILE_SIZE,
+         UNMASKED=UNMASKED,
+-    )
+-    return tl.dot_scaled(
+-        Q,
+-        None,
+-        "e4m3",
+-        K_T_packed,
+-        K_scales,
+-        "e2m1",
+-        out_dtype=tl.float32,
+-    )
++        UE8M0_BIAS_C=UE8M0_BIAS_C,
++    )
++    _ = (offs_d_half, half_mask)
++    # K 形状 [TILE_SIZE, BLOCK_D] = [N_keys, D] (复用 V 的 load, N 在前 D 在后)。
++    # QK 需 S = Q @ K^T: Q=[M, D], 故对 K 转置成 [D, N_keys] 再做 dot
++    # (reduction 维 D 对齐)。PV 那侧 (line 174) V=[N, D] 不转置, 勿混。
++    return tl.dot(Q, tl.trans(K), out_dtype=tl.float32)
+ 
+ 
+ @triton.jit
+@@ -317,7 +322,7 @@
+     Q = tl.load(
+         query_ptr + query_offset,
+         mask=dim_mask[None, :] & query_mask_0[:, None] & query_mask_1[:, None],
+-        other=tl.zeros([], tl.float8e4nv),
++        other=tl.zeros([], tl.float16),
+     )
+ 
+     block_table_offset = seq_idx * block_table_stride
+@@ -399,6 +404,7 @@
+             N_GROUPS_C=N_GROUPS_C,
+             TILE_SIZE=TILE_SIZE,
+             UNMASKED=True,
++            UE8M0_BIAS_C=UE8M0_BIAS_C,
+         )
+         seq_mask = seq_offset[None, :] <= query_abs_pos
+         if SLIDING_WINDOW > 0:
+@@ -477,6 +483,7 @@
+             N_GROUPS_C=N_GROUPS_C,
+             TILE_SIZE=TILE_SIZE,
+             UNMASKED=False,
++            UE8M0_BIAS_C=UE8M0_BIAS_C,
+         )
+         seq_mask = seq_offset[None, :] <= query_abs_pos
+         if SLIDING_WINDOW > 0:
+@@ -614,7 +621,7 @@
+     Q = tl.load(
+         query_ptr + query_offset,
+         mask=dim_mask[None, :] & query_mask_0[:, None] & query_mask_1[:, None],
+-        other=tl.zeros([], tl.float8e4nv),
++        other=tl.zeros([], tl.float16),
+     )
+ 
+     block_table_offset = seq_idx * block_table_stride
+@@ -698,6 +705,7 @@
+             N_GROUPS_C=N_GROUPS_C,
+             TILE_SIZE=TILE_SIZE,
+             UNMASKED=True,
++            UE8M0_BIAS_C=UE8M0_BIAS_C,
+         )
+         seq_mask = seq_offset[None, :] <= query_abs_pos
+         if SLIDING_WINDOW > 0:
+@@ -776,6 +784,7 @@
+             N_GROUPS_C=N_GROUPS_C,
+             TILE_SIZE=TILE_SIZE,
+             UNMASKED=False,
++            UE8M0_BIAS_C=UE8M0_BIAS_C,
+         )
+         seq_mask = seq_offset[None, :] <= query_abs_pos
+         if SLIDING_WINDOW > 0:
+@@ -899,7 +908,9 @@
+         PiT = PiT.to(torch.float32).contiguous()
+ 
+     q_rot = (query.float() @ PiT).contiguous()
+-    q_for_kernel = q_rot.to(torch.float8_e4m3fn).contiguous()
++    # sm75 (T10/2080Ti) 不支持 fp8e4nv 类型: Q 保持 fp16, K 在 kernel 内解量化到
++    # fp16, QK 走普通 tl.dot (上游 e4m3×fp4 dot_scaled 仅 CDNA4 硬件路径)。
++    q_for_kernel = q_rot.to(torch.float16).contiguous()
+ 
+     if sinks is not None:
+         sinks_f32 = sinks if sinks.dtype == torch.float32 else sinks.to(torch.float32)

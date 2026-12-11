@@ -1,0 +1,22 @@
+--- a/platforms/cuda.py
++++ b/platforms/cuda.py
+@@ -162,6 +162,9 @@
+                 AttentionBackendEnum.TRITON_ATTN,
+                 AttentionBackendEnum.FLEX_ATTENTION,
+                 AttentionBackendEnum.TURBOQUANT,
++                # SM75 UQ: UltraQuant 4-bit KV dtype 的后端; validate 只放行
++                # ultraquant_4bit, 其它 dtype 自动跳过(零行为变化)。
++                AttentionBackendEnum.ULTRAQUANT,
+             ]
+         else:
+             return [
+@@ -175,6 +178,9 @@
+                 AttentionBackendEnum.TRITON_ATTN,
+                 AttentionBackendEnum.FLEX_ATTENTION,
+                 AttentionBackendEnum.TURBOQUANT,
++                # SM75 UQ: UltraQuant 4-bit KV dtype 的后端; validate 只放行
++                # ultraquant_4bit, 其它 dtype 自动跳过(零行为变化)。
++                AttentionBackendEnum.ULTRAQUANT,
+             ]
+ 
+ 

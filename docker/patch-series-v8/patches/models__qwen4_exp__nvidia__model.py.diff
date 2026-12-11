@@ -1,0 +1,31 @@
+--- a/models/qwen4_exp/nvidia/model.py
++++ b/models/qwen4_exp/nvidia/model.py
+@@ -272,7 +272,7 @@
+         hc_config = HyperConnectionConfig(
+             hc_count=config.hc_count,
+             hidden_size=config.hidden_size,
+-            params_dtype=torch.bfloat16,
++            params_dtype=torch.float16,
+             hc_lowrank=config.hc_lowrank,
+             rms_norm_eps=config.rms_norm_eps,
+             hc_per_branch_norm=True,
+@@ -465,6 +465,10 @@
+         self.start_layer, self.end_layer, self.layers = make_layers(
+             config.num_hidden_layers, get_layer, prefix=f"{prefix}.layers"
+         )
++        # Opt-in candidate: target-layer scratch lifetime ends at each QSA
++        # attention return. Draft/MTP owns a separate model and private buffers.
++        from .qsa_capacity_scratch import share_target_qsa_scratch
++        share_target_qsa_scratch(self, vllm_config)
+         self.fused_shared_expert_layers = get_fused_shared_expert_layers(
+             self,
+             Qwen4ExpSparseMoeBlock,
+@@ -480,7 +484,7 @@
+             hc_config = HyperConnectionConfig(
+                 hc_count=config.hc_count,
+                 hidden_size=config.hidden_size,
+-                params_dtype=torch.bfloat16,
++                params_dtype=torch.float16,
+                 hc_lowrank=config.hc_lowrank,
+                 rms_norm_eps=config.rms_norm_eps,
+                 hc_per_branch_norm=True,

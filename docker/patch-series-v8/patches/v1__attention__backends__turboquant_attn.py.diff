@@ -1,0 +1,409 @@
+--- a/v1/attention/backends/turboquant_attn.py
++++ b/v1/attention/backends/turboquant_attn.py
+@@ -16,6 +16,7 @@
+   For turboquant_k3v4_nc head_dim=256: [100 bytes key | 512 bytes value] = 612
+ """
+ 
++import collections
+ import contextlib
+ import functools
+ import math
+@@ -76,6 +77,93 @@
+ if _HAS_FLASH_ATTN:
+     from vllm.v1.attention.backends.fa_utils import flash_attn_varlen_func
+ 
++
++# FA2 C++ (mha_varlen_fwd) 只支持 Ampere+ (cc>=8.0); sm75 (T10/2080Ti) 上调用必崩
++# "FlashAttention only supports Ampere GPUs or newer"。import 可用 ≠ 当前卡能跑,
++# _HAS_FLASH_ATTN 只查 import, 这里按当前 GPU 的 compute capability 门控。
++# 懒计算 (首次前向时): 避免模块 import 期建 CUDA context; 结果缓存。
++# sm75 上 FA2 全关 → prefill 走 Firefly TQ FI wrapper (O(N)), 兜底 SDPA。
++_fa2_ok: bool | None = None  # 缓存; 勿与函数同名 (def 会覆盖模块属性)
++
++
++def _fa2_supported() -> bool:
++    """FA2 varlen 在当前 GPU 可用: import 成功且 compute capability >= 8.0。"""
++    global _fa2_ok
++    if _fa2_ok is None:
++        _fa2_ok = False
++        if _HAS_FLASH_ATTN and torch.cuda.is_available():
++            _fa2_ok = torch.cuda.get_device_capability()[0] >= 8
++    return _fa2_ok
++
++# ---------------------------------------------------------------------------
++# Firefly TQ prefill: sm75 (T10, cc7.5) 上 tq KV 的 prefill 走 FlashInfer ragged
++# wrapper (O(N) 显存), 替代 FA2 C++ kernel (mha_varlen_fwd 需 Ampere+, sm75 必崩,
++# 且 _HAS_FLASH_ATTN 只查 import 不查 cc → 误判 True) 与 SDPA 回退 (O(N²), 16G 卡
++# 长 context OOM)。VLLM_FIREFLY_TQ 本镜像默认关(兼容件门), 1 = 开 SM75 快路径,
++# 未设/0 = 保持上游 FA2/SDPA 原样(= final-v1 行为)。
++#
++# 纪律: plan() 全在 TurboQuantMetadataBuilder.build 阶段 (host 侧, cudagraph 外),
++# forward 只 launch 已 plan 的 kernel → 不泄漏 Python/JIT 进 compiled model / 图捕获。
++# wrapper 按 (plan 形状) 缓存复用, 同 prompt 长度命中缓存不再 re-plan (JIT 一次)。
++# 数值与 FA2/SDPA 一致 (同一 flashinfer fa2 kernel)。sm75 上 0.7.0 ragged prefill
++# 已验证 JIT 可用且与 SDPA 对 cos>0.999 (P0 smoke)。
++# ---------------------------------------------------------------------------
++try:
++    from flashinfer import BatchPrefillWithRaggedKVCacheWrapper
++except ImportError:  # flashinfer 不可用 → FI prefill 关闭, 回退上游
++    BatchPrefillWithRaggedKVCacheWrapper = None  # type: ignore[assignment]
++
++# plan 缓存: key=(Hq,Hk,D,dtype,shape...,causal 语义标签) → wrapper (已 plan)。
++# 上限 64 个, 超限 LRU 逐出 (每个 wrapper 持一块 workspace, 防长 context 吃满显存)。
++_TQ_FI_PREFILL_WRAPPERS: "collections.OrderedDict[tuple, object]" = collections.OrderedDict()
++_TQ_FI_PREFILL_PLAN_CACHE_MAX = 64
++_TQ_FI_PREFILL_WORKSPACES: dict = {}
++
++
++def _tq_fi_prefill_enabled() -> bool:
++    """VLLM_FIREFLY_TQ(本镜像默认关) 且 flashinfer ragged wrapper 可 import 且 CUDA 平台。"""
++    if BatchPrefillWithRaggedKVCacheWrapper is None:
++        return False
++    try:
++        from vllm import envs
++        from vllm.platforms import current_platform
++    except Exception:
++        return False
++    if not envs.VLLM_FIREFLY_TQ:
++        return False
++    return current_platform.is_cuda()
++
++
++def _tq_fi_shared_workspace(device: torch.device) -> torch.Tensor:
++    """按 device 复用的 FI workspace (0.7.0 wrapper 构造必需)。"""
++    from vllm import envs
++    key = str(torch.device(device))
++    ws = _TQ_FI_PREFILL_WORKSPACES.get(key)
++    if ws is None:
++        ws = torch.zeros(
++            envs.VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE,
++            dtype=torch.uint8,
++            device=torch.device(device),
++        )
++        _TQ_FI_PREFILL_WORKSPACES[key] = ws
++    return ws
++
++
++def _tq_fi_plan_wrapper(plan_key: tuple, device: torch.device, plan_kwargs: dict):
++    """按 plan_key 取缓存 wrapper; 未命中则构造 + plan (host 侧, 图外)。LRU 逐出。"""
++    wrapper = _TQ_FI_PREFILL_WRAPPERS.get(plan_key)
++    if wrapper is not None:
++        _TQ_FI_PREFILL_WRAPPERS.move_to_end(plan_key)
++        return wrapper
++    if len(_TQ_FI_PREFILL_WRAPPERS) >= _TQ_FI_PREFILL_PLAN_CACHE_MAX:
++        _TQ_FI_PREFILL_WRAPPERS.popitem(last=False)
++    wrapper = BatchPrefillWithRaggedKVCacheWrapper(
++        _tq_fi_shared_workspace(device), "NHD"
++    )
++    wrapper.plan(**plan_kwargs)
++    _TQ_FI_PREFILL_WRAPPERS[plan_key] = wrapper
++    return wrapper
++
+ # Continuation prefill: for small continuation chunks (q_len ≤ threshold),
+ # use the TQ decode kernel directly instead of full-dequant + flash_attn.
+ # do_kv_cache_update already stored all tokens to TQ cache, so the decode
+@@ -211,6 +299,17 @@
+     # without per-step D2H syncs.
+     query_start_loc_cpu: torch.Tensor | None = None
+     seq_lens_cpu: torch.Tensor | None = None
++    # Firefly TQ prefill: builder 在 host 侧 plan 的 FlashInfer wrapper。
++    # flashinfer_first_chunk_wrapper = 整批都是 first-chunk 时的单个 ragged wrapper
++    #   (qo_indptr=kv_indptr, causal); forward 直接 run 全批, 不再 per-request 循环。
++    # flashinfer_first_chunk_wrappers = 混合批 (decode+prefill) 里各 prefill 请求
++    #   的 per-request wrapper, key=该请求在 prefill 子批内的下标 (num_decodes 已减)。
++    # flashinfer_continuation_wrappers = continuation 请求 (q_len<seq_len) 的
++    #   per-request wrapper, kv_indptr=[0,seq_len] (右对齐 causal), key 同上。
++    # plan 全在 build 阶段 (图外), forward 只 run → 不进 cudagraph。
++    flashinfer_first_chunk_wrapper: Any | None = None
++    flashinfer_first_chunk_wrappers: dict[int, Any] | None = None
++    flashinfer_continuation_wrappers: dict[int, Any] | None = None
+ 
+ 
+ class TurboQuantMetadataBuilder(AttentionMetadataBuilder[TurboQuantMetadata]):
+@@ -222,6 +321,18 @@
+     def __init__(self, kv_cache_spec, layer_names, vllm_config, device):
+         super().__init__(kv_cache_spec, layer_names, vllm_config, device)
+         self._init_reorder_batch_threshold(1, supports_spec_as_decode=False)
++        self._device = torch.device(device)
++        # Firefly TQ prefill: FI plan 需要的模型真实几何 (tq spec.head_size 是
++        # padded_slot//2 而非真实 head_dim, 必须用 model_config 的真实值)。
++        self._fi_enabled = _tq_fi_prefill_enabled()
++        if self._fi_enabled:
++            mc = vllm_config.model_config
++            pc = vllm_config.parallel_config
++            self._fi_hq = mc.get_num_attention_heads(pc)
++            self._fi_hk = mc.get_num_kv_heads(pc)
++            self._fi_head_dim = mc.get_head_size()
++            self._fi_dtype = mc.dtype
++            self._fi_scale = self._fi_head_dim ** -0.5
+         self._reserve_workspace()
+ 
+     def _reserve_workspace(self) -> None:
+@@ -282,6 +393,18 @@
+             cam, decode_threshold=self.reorder_batch_threshold
+         )
+ 
++        fi_first_batch = None
++        fi_first_dict = None
++        fi_cont_dict = None
++        if (
++            self._fi_enabled
++            and cam.query_start_loc_cpu is not None
++            and cam.seq_lens_cpu_upper_bound is not None
++            and cam.max_query_len > 0
++        ):
++            fi_first_batch, fi_first_dict, fi_cont_dict = (
++                self._plan_tq_fi_wrappers(cam, num_decodes)
++            )
+         return TurboQuantMetadata(
+             seq_lens=cam.seq_lens,
+             slot_mapping=cam.slot_mapping,
+@@ -295,7 +418,101 @@
+             num_decode_tokens=num_decode_tokens,
+             query_start_loc_cpu=cam.query_start_loc_cpu,
+             seq_lens_cpu=cam.seq_lens_cpu_upper_bound,
+-        )
++            flashinfer_first_chunk_wrapper=fi_first_batch,
++            flashinfer_first_chunk_wrappers=fi_first_dict,
++            flashinfer_continuation_wrappers=fi_cont_dict,
++        )
++
++    def _plan_tq_fi_wrappers(self, cam, num_decodes):
++        """host 侧 plan 所有 prefill 请求的 FI wrapper (图外)。
++
++        返回 (first_batch_wrapper, first_dict, cont_dict):
++        - 纯 prefill 且全是 first-chunk → first_batch (单 ragged, 整批 run);
++        - 否则 (混合批 / 有 continuation) → per-request wrapper 填两个 dict,
++          key=请求在 prefill 子批内的下标 (i - num_decodes)。
++        first-chunk: kv_indptr=qo_indptr (全量 raw K/V, causal)。
++        continuation: kv_indptr=[0,seq_len] (右对齐 causal, 覆盖 cached+current)。
++        """
++        Hq, Hk, D = self._fi_hq, self._fi_hk, self._fi_head_dim
++        dtype = self._fi_dtype
++        dev = self._device
++        qsl = cam.query_start_loc_cpu
++        seq_lens = cam.seq_lens_cpu_upper_bound
++        q_lens = qsl[1:] - qsl[:-1]
++        num_reqs = q_lens.shape[0]
++
++        # 纯 prefill 且整批都是 first-chunk → 单个 ragged wrapper 覆盖全批
++        if num_decodes == 0 and torch.equal(q_lens, seq_lens[:num_reqs]):
++            wrapper = _tq_fi_plan_wrapper(
++                ("fc", tuple(int(x) for x in qsl.tolist()), Hq, Hk, D, str(dtype)),
++                dev,
++                {
++                    "qo_indptr": qsl,
++                    "kv_indptr": qsl,
++                    "num_qo_heads": Hq,
++                    "num_kv_heads": Hk,
++                    "head_dim_qk": D,
++                    "head_dim_vo": D,
++                    "causal": True,
++                    "sm_scale": self._fi_scale,
++                    "window_left": -1,
++                    "q_data_type": dtype,
++                    "kv_data_type": dtype,
++                },
++            )
++            return wrapper, None, None
++
++        # 混合批 / 有 continuation: per-request wrapper
++        first_dict: dict[int, Any] = {}
++        cont_dict: dict[int, Any] = {}
++        pin = dev.type == "cuda" and torch.cuda.is_available()
++        for i in range(num_decodes, num_reqs):
++            q_len = int(q_lens[i])
++            seq_len = int(seq_lens[i])
++            if q_len <= 0 or q_len > seq_len:
++                continue
++            sub_idx = i - num_decodes
++            if q_len == seq_len:
++                indptr = torch.tensor([0, q_len], dtype=torch.int32, pin_memory=pin)
++                first_dict[sub_idx] = _tq_fi_plan_wrapper(
++                    ("fc1", q_len, Hq, Hk, D, str(dtype)),
++                    dev,
++                    {
++                        "qo_indptr": indptr,
++                        "kv_indptr": indptr,
++                        "num_qo_heads": Hq,
++                        "num_kv_heads": Hk,
++                        "head_dim_qk": D,
++                        "head_dim_vo": D,
++                        "causal": True,
++                        "sm_scale": self._fi_scale,
++                        "window_left": -1,
++                        "q_data_type": dtype,
++                        "kv_data_type": dtype,
++                    },
++                )
++            else:
++                # continuation: q_len 个 query 看 seq_len 个 K/V (右对齐 causal)
++                qo = torch.tensor([0, q_len], dtype=torch.int32, pin_memory=pin)
++                kv = torch.tensor([0, seq_len], dtype=torch.int32, pin_memory=pin)
++                cont_dict[sub_idx] = _tq_fi_plan_wrapper(
++                    ("ct", q_len, seq_len, Hq, Hk, D, str(dtype)),
++                    dev,
++                    {
++                        "qo_indptr": qo,
++                        "kv_indptr": kv,
++                        "num_qo_heads": Hq,
++                        "num_kv_heads": Hk,
++                        "head_dim_qk": D,
++                        "head_dim_vo": D,
++                        "causal": True,
++                        "sm_scale": self._fi_scale,
++                        "window_left": -1,
++                        "q_data_type": dtype,
++                        "kv_data_type": dtype,
++                    },
++                )
++        return None, (first_dict or None), (cont_dict or None)
+ 
+ 
+ class TurboQuantAttentionImpl(AttentionImpl["TurboQuantMetadata"]):
+@@ -348,7 +565,15 @@
+         self._val_data_bytes = math.ceil(head_size * cfg.effective_value_quant_bits / 8)
+ 
+         # Detect flash-attn version (FA2/3/4) for prefill paths.
+-        self.fa_version = get_flash_attn_version(head_size=head_size)
++        # sm75 门控: get_flash_attn_version() 在 cc<8.0 上会 logger.error +
++        # assert 崩 ("Cannot use FA version 2 is not supported due to FA2 is
++        # only supported on devices with compute capability >= 8")。sm75 上
++        # FA 路径本来就被 _fa2_supported() 关掉 (prefill 走 Firefly FI
++        # wrapper), 置 None → _flash_attn_varlen 走不带 fa_version 的分支,
++        # 永不被调用。
++        self.fa_version = (
++            get_flash_attn_version(head_size=head_size) if _fa2_supported() else None
++        )
+ 
+         # Fixed NUM_KV_SPLITS (grid dims must be constant for cudagraph,
+         # and benchmarks show no regression vs dynamic in eager mode).
+@@ -622,8 +847,11 @@
+             # Use the CPU-resident `seq_lens` upper-bound from the metadata
+             # (populated in the builder) to compute the prefill sub-batch
+             # max without a GPU→CPU sync.
+-            if attn_metadata.seq_lens_cpu is not None:
+-                prefill_max_seq = int(attn_metadata.seq_lens_cpu[num_decodes:].max())
++            # v0.30.0: seq_lens_cpu 字段已从 CommonAttentionMetadata 移除,
++            # getattr 回退 None (走 max_seq_len 路径, 无 GPU->CPU sync)。
++            _slc = getattr(attn_metadata, "seq_lens_cpu", None)
++            if _slc is not None:
++                prefill_max_seq = int(_slc[num_decodes:].max())
+             else:
+                 prefill_max_seq = attn_metadata.max_seq_len
+             prefill_qsl = (
+@@ -644,9 +872,26 @@
+                 max_seq_len=prefill_max_seq,
+                 is_prefill=True,
+                 query_start_loc_cpu=prefill_qsl_cpu,
+-                seq_lens_cpu=attn_metadata.seq_lens_cpu[num_decodes:]
+-                if attn_metadata.seq_lens_cpu is not None
++                seq_lens_cpu=_slc[num_decodes:]
++                if _slc is not None
+                 else None,
++                # Firefly TQ prefill: build 阶段 _plan_tq_fi_wrappers 存的
++                # per-request wrapper, key 已是 prefill 子批下标 (sub_idx =
++                # i - num_decodes, i 为全批下标), 与 _prefill_attention 消费端
++                # for i in range(num_prefill) 的 .get(i) 一致 → 直接透传, 勿再减
++                # num_decodes (旧版双重减 → 最后 num_decodes 个请求取 None,
++                # continuation 掉 SDPA O(N²) 长 ctx OOM)。整批 first-chunk 单
++                # wrapper 不在此列 (它只用于纯 prefill 批, 混合批走 per-request)。
++                flashinfer_first_chunk_wrappers=(
++                    dict(attn_metadata.flashinfer_first_chunk_wrappers)
++                    if attn_metadata.flashinfer_first_chunk_wrappers
++                    else None
++                ),
++                flashinfer_continuation_wrappers=(
++                    dict(attn_metadata.flashinfer_continuation_wrappers)
++                    if attn_metadata.flashinfer_continuation_wrappers
++                    else None
++                ),
+             )
+             k = key[:N].view(N, self.num_kv_heads, self.head_size)
+             v = value[:N].view(N, self.num_kv_heads, self.head_size)
+@@ -733,10 +978,16 @@
+     ) -> torch.Tensor:
+         N, Hq, D = query.shape
+ 
++        # Firefly TQ prefill: 整批 first-chunk 的单个 FI wrapper (build 阶段已
++        # plan, qo_indptr=kv_indptr, causal)。命中即 run 全批, 绕开 FA2 (sm75
++        # 崩) / SDPA (O(N²) 长 ctx OOM)。
++        if attn_metadata.flashinfer_first_chunk_wrapper is not None:
++            return attn_metadata.flashinfer_first_chunk_wrapper.run(query, key, value)
++
+         # Fast path: use flash_attn for first-chunk prefills (all K/V in batch).
+         # max_query_len == max_seq_len means no request has prior cached KV.
+         # Both are Python ints — no GPU sync.
+-        if _HAS_FLASH_ATTN and attn_metadata.max_query_len == attn_metadata.max_seq_len:
++        if _fa2_supported() and attn_metadata.max_query_len == attn_metadata.max_seq_len:
+             return self._flash_attn_varlen(
+                 q=query,
+                 k=key,
+@@ -764,8 +1015,10 @@
+             qsl = attn_metadata.query_start_loc_cpu.tolist()
+         else:
+             qsl = query_start_loc.tolist()
+-        if attn_metadata.seq_lens_cpu is not None:
+-            seq_lens_list = attn_metadata.seq_lens_cpu.tolist()
++        # v0.30.0: seq_lens_cpu 字段已移除, getattr 回退 None -> 走 GPU seq_lens
++        _slc = getattr(attn_metadata, "seq_lens_cpu", None)
++        if _slc is not None:
++            seq_lens_list = _slc.tolist()
+         else:
+             seq_lens_list = attn_metadata.seq_lens.tolist()
+ 
+@@ -797,7 +1050,14 @@
+ 
+             if q_len == seq_len:
+                 # First-chunk prefill: all K/V are in the current batch.
+-                if _HAS_FLASH_ATTN:
++                _fi_first = (
++                    attn_metadata.flashinfer_first_chunk_wrappers.get(i)
++                    if attn_metadata.flashinfer_first_chunk_wrappers
++                    else None
++                )
++                if _fi_first is not None:
++                    out = _fi_first.run(q_seq, k_seq, v_seq)
++                elif _fa2_supported():
+                     # Assign to slice to avoid gpu/cpu sync.
+                     self._cu_2[1:2] = q_len
+                     cu = self._cu_2
+@@ -887,11 +1147,17 @@
+                 else:
+                     # Large continuation: dequant cached K/V and use
+                     # flash_attn for better throughput.
++                    _fi_cont = (
++                        attn_metadata.flashinfer_continuation_wrappers.get(i)
++                        if attn_metadata.flashinfer_continuation_wrappers
++                        else None
++                    )
+                     out = self._continuation_prefill(
+                         layer,
+                         q_seq,
+                         k_seq,
+                         v_seq,
++                        _fi_cont,
+                         kv_cache,
+                         attn_metadata.block_table[i : i + 1],
+                         cached_len,
+@@ -909,6 +1175,7 @@
+         query: torch.Tensor,  # (q_len, Hq, D)
+         key_chunk: torch.Tensor,  # (q_len, Hk, D)
+         val_chunk: torch.Tensor,  # (q_len, Hk, D)
++        flashinfer_wrapper: Any | None,
+         kv_cache: torch.Tensor,  # (num_blocks, block_size, Hk, slot_size)
+         block_table: torch.Tensor,  # (1, max_num_blocks)
+         cached_len: int,
+@@ -1055,7 +1322,11 @@
+         v_full[cached_len:] = val_chunk
+ 
+         # Attention: q_len queries attending to seq_len K/V with causal mask
+-        if _HAS_FLASH_ATTN:
++        # Firefly TQ prefill: FI wrapper (build 阶段已 plan, kv_indptr=[0,seq_len],
++        # 右对齐 causal) 直接 run 解量化后的 k_full/v_full, 绕开 FA2/SDPA。
++        if flashinfer_wrapper is not None:
++            return flashinfer_wrapper.run(query, k_full, v_full)
++        if _fa2_supported():
+             # Reuse pre-allocated cu_seqlens (avoid host→device transfer)
+             if not hasattr(self, "_cu_2_q"):
+                 self._cu_2_q = torch.zeros(2, device=device, dtype=torch.int32)

@@ -1,0 +1,10 @@
+--- a/device_allocator/sleep_mode_backend.py
++++ b/device_allocator/sleep_mode_backend.py
+@@ -207,3 +207,7 @@
+     "vllm.device_allocator.sleep_mode_backend",
+     "CuMemBackend",
+ )
++
++SleepModeBackendFactory.register_backend(
++    "disk", "vllm.device_allocator.disk_sleep", "DiskSleepBackend",
++)

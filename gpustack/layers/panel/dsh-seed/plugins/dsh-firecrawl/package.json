@@ -1,0 +1,30 @@
+{
+  "name": "@local/dsh-firecrawl",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Firecrawl provider for DSH: web search tool + web_search provider, page scraping, site crawling, and URL mapping",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.2.3-alpha.4"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+--- a/model_executor/models/qwen3_5.py
++++ b/model_executor/models/qwen3_5.py
+@@ -600,6 +600,25 @@
+         return self.language_model.compute_logits_local(hidden_states)
+ 
+     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
++        # SM75 EXL3: 仅 EXL3 checkpoint 跳过视觉塔权重。EXL3 按 MHA 存视觉塔
++        # (q/k/v_proj 分开), vllm 视觉模块用 fused qkv, 递归 loader 找不到
++        # k_proj 会 raise -> 只有 EXL3 才跳过。其它量化 (NVFP4/W4A16/AWQ/fp16)
++        # 视觉塔本就是 fused qkv, 须正常加载, 不可跳过。
++        _is_exl3 = (
++            getattr(type(self), "__name__", "")
++            == "Qwen3_5ForConditionalGeneration"
++            and getattr(getattr(self, "language_model", None), "quant_config", None)
++            is not None
++            and getattr(
++                self.language_model.quant_config, "get_name", lambda: ""
++            )()
++            == "exl3"
++        )
++        if _is_exl3:
++            weights = (
++                (n, w) for n, w in weights
++                if "visual" not in n.split(".")
++            )
+         loader = AutoWeightsLoader(self)
+         return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+ 

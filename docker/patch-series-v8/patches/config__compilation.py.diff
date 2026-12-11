@@ -1,0 +1,11 @@
+--- a/config/compilation.py
++++ b/config/compilation.py
+@@ -964,6 +964,8 @@
+             "traced_files",
+             "compilation_time",
+             "encoder_compilation_time",
++            # Runtime diagnostics differ between tracing and AOT cache loading.
++            # The requested custom_ops policy remains part of the key.
+             "enabled_custom_ops",
+             "disabled_custom_ops",
+             "static_forward_context",

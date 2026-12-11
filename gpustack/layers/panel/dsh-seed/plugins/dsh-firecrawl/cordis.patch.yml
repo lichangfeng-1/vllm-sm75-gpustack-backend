@@ -1,0 +1,22 @@
+# SM75 seed derivation: apiUrl and apiKey are intentionally left unset so the
+# provider resolves them from $FIRECRAWL_URL / $FIRECRAWL_API_KEY at runtime —
+# see index.js resolveSettings(). Each deployment supplies its own instance
+# through GPUStack model-instance environment variables instead of baking one
+# address or credential into the image.
+- insert:
+    - id: firecrawl
+      name: '@local/dsh-firecrawl'
+      config:
+        timeout: 30000
+        crawlTimeout: 120000
+
+# Pin the built-in `web_search` tool to the Firecrawl provider registered by
+# this bundle. The web row config carries only the two provider pins and a
+# patch replaces the whole config, so `fetchProvider` is restated with the
+# shipped value. This row is applied after the searxng bundle's row (bundle
+# order in the profile), so it wins; the searxng plugin should be disabled.
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: firecrawl
+    fetchProvider: http

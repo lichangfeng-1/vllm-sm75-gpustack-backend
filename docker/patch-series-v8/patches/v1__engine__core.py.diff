@@ -1,0 +1,178 @@
+--- a/v1/engine/core.py
++++ b/v1/engine/core.py
+@@ -92,6 +92,8 @@
+     UtilityOutput,
+     UtilityResult,
+ )
++# vllm-sm75 overlay: idle auto-sleep controller (no-op unless configured)
++from vllm.v1.engine.auto_sleep import AutoSleepController
+ from vllm.v1.engine.tensor_ipc import TensorIpcReceiver
+ from vllm.v1.engine.utils import (
+     EngineHandshakeMetadata,
+@@ -260,6 +262,12 @@
+ 
+         self._idle_state_callbacks: list[Callable] = []
+ 
++        # vllm-sm75 overlay: idle auto-sleep (no-op unless the
++        # --auto-sleep-* / VLLM_AUTO_SLEEP_* configuration is present).
++        self.auto_sleep = AutoSleepController(self, EngineCoreRequestType.WAKEUP)
++        if self.auto_sleep.enabled:
++            self._idle_state_callbacks.append(self.auto_sleep.on_idle)
++
+         # Mark the startup heap as static so that it's ignored by GC.
+         # Reduces pause times of oldest generation collections.
+         freeze_gc_heap()
+@@ -349,6 +357,23 @@
+         kv_cache_configs = get_kv_cache_configs(
+             vllm_config, kv_cache_specs, available_gpu_memory, global_kv_cache_groups
+         )
++        if (vllm_config.speculative_config is not None
++                and vllm_config.speculative_config.method in ("dflash", "dspark")):
++            draft_names = set().union(*self.model_executor.collective_rpc(
++                "get_draft_attn_layer_names"))
++            if vllm_config.speculative_config.method == "dspark":
++                from sm75_dspark_compat import annotate_draft_cache_groups
++                annotated = annotate_draft_cache_groups(kv_cache_configs, draft_names)
++                logger.info("Annotated %d DSpark KV groups from %d loaded draft layers",
++                            annotated, len(draft_names))
++            else:
++                if not draft_names:
++                    raise RuntimeError("DFlash cache annotation requires loaded draft layers")
++                for config in kv_cache_configs:
++                    for group in config.kv_cache_groups:
++                        group.is_eagle_group |= bool(draft_names.intersection(group.layer_names))
++                logger.info("Annotated DFlash cache groups from %d loaded draft layers", len(draft_names))
++
+         for kv_cache_config in kv_cache_configs:
+             kv_cache_config.kv_cache_layout = vllm_config.cache_config.kv_cache_layout
+ 
+@@ -572,6 +597,9 @@
+             raise TypeError(
+                 f"request_id must be a string, got {type(request.request_id)}"
+             )
++
++        # vllm-sm75 overlay: refresh auto-sleep idle clock / wake engine.
++        self.auto_sleep.on_request_arrival()
+ 
+         if pooling_params := request.pooling_params:
+             supported_pooling_tasks = [
+@@ -1087,6 +1115,30 @@
+         """Return whether the scheduler is in any pause state."""
+         return self.scheduler.pause_state != PauseState.UNPAUSED
+ 
++    # vllm-sm75 overlay: runtime speculative-decoding on/off. Reached from the
++    # frontend via the generic UTILITY channel (no dedicated core_client method).
++    # Toggling only changes whether drafting runs on subsequent steps; the draft
++    # model, CUDA graphs and draft KV cache stay resident.
++    def _spec_decode_toggle_supported(self) -> bool:
++        # 未传 --scheduler-cls(上游默认 scheduler)时这些方法不存在, 功能不可用;
++        # 此时降级为"未配置"(按钮置灰), 而不是让 /monitor 路由抛 AttributeError。
++        return hasattr(self.scheduler, "is_spec_decode_configured")
++
++    def set_speculative_decoding(self, enabled: bool) -> None:
++        if not self._spec_decode_toggle_supported():
++            return
++        self.scheduler.set_spec_decode_enabled(enabled)
++
++    def is_speculative_decoding_enabled(self) -> bool:
++        if not self._spec_decode_toggle_supported():
++            return False
++        return self.scheduler.is_spec_decode_enabled()
++
++    def is_speculative_decoding_configured(self) -> bool:
++        if not self._spec_decode_toggle_supported():
++            return False
++        return self.scheduler.is_spec_decode_configured()
++
+     def sleep(
+         self,
+         level: int = 1,
+@@ -1329,6 +1381,11 @@
+     """ZMQ-wrapper for running EngineCore in background process."""
+ 
+     ENGINE_CORE_DEAD = b"ENGINE_CORE_DEAD"
++    # vllm-sm75 overlay: deep-sleep exit sentinel. Sent on the output socket
++    # immediately before an intentional auto-sleep process exit, so the client
++    # can tell it apart from a crash and respawn the engine on the next
++    # request instead of treating it as fatal.
++    DEEP_SLEEP_EXITING = b"DEEP_SLEEP_EXITING"
+     addresses: EngineZmqAddresses
+ 
+     @instrument(span_name="EngineCoreProc init")
+@@ -1873,8 +1930,13 @@
+         return model_executed
+ 
+     def _notify_idle_state_callbacks(self) -> None:
+-        while self._idle_state_callbacks:
+-            callback = self._idle_state_callbacks.pop()
++        # Snapshot before invoking: a callback may re-register itself
++        # during the call (the auto-sleep controller does, to stay
++        # subscribed across idle periods).  Popping the live list would
++        # spin forever on such a callback; the snapshot defers any
++        # re-registration to the next idle notification.
++        callbacks, self._idle_state_callbacks = self._idle_state_callbacks, []
++        for callback in callbacks:
+             callback(self)
+ 
+     def _handle_shutdown(self) -> bool:
+@@ -1959,6 +2021,8 @@
+     ) -> None:
+         """Dispatch request from client."""
+         if request_type == EngineCoreRequestType.WAKEUP:
++            # vllm-sm75 overlay: auto-sleep timer poke (no-op unless armed).
++            self.auto_sleep.on_wakeup_poke()
+             return
+         elif request_type == EngineCoreRequestType.ADD:
+             req, request_wave = request
+@@ -2085,6 +2149,37 @@
+                 "vLLM shutdown signal from EngineCore failed "
+                 "to send. Please report this issue."
+             )
++
++    # vllm-sm75 overlay: deep-sleep exit (auto-sleep offload-target "exit").
++    def _send_deep_sleep_exiting(self):
++        """Notify the client that this process is exiting intentionally for
++        deep sleep, so it respawns the engine on the next request instead of
++        treating the exit as a crash."""
++        self.output_queue.put_nowait(EngineCoreProc.DEEP_SLEEP_EXITING)
++        # Ensure the sentinel is flushed before shutdown, mirroring
++        # _send_engine_dead.
++        self.output_thread.join(timeout=5.0)
++        if self.output_thread.is_alive():
++            logger.warning(
++                "[deep-sleep] EngineCore: DEEP_SLEEP_EXITING was not flushed "
++                "in time; the client may treat this exit as a crash."
++            )
++
++    def request_deep_sleep_exit(self) -> None:
++        """Intentionally terminate this EngineCore process to free all GPU
++        memory (weights, CUDA context, worker processes).
++
++        Called by the auto-sleep controller on the main loop thread once the
++        engine has been idle past its timeout.  Notifies the client first,
++        then requests a normal shutdown so run_busy_loop unwinds and the
++        finally block tears down the executor.  The process exits with code 0.
++        """
++        logger.info(
++            "[deep-sleep] EngineCore: idle timeout reached; exiting process. "
++            "The client will respawn the engine on the next request."
++        )
++        self._send_deep_sleep_exiting()
++        self.shutdown_state = EngineShutdownState.REQUESTED
+ 
+     def _config_hash(self) -> str | None:
+         """`hash_config()` of the initialized config, the hash part of a
+@@ -2303,7 +2398,12 @@
+ 
+             while True:
+                 output = self.output_queue.get()
+-                if output == EngineCoreProc.ENGINE_CORE_DEAD:
++                # vllm-sm75 overlay: DEEP_SLEEP_EXITING rides the same
++                # send-and-stop channel as ENGINE_CORE_DEAD.
++                if output in (
++                    EngineCoreProc.ENGINE_CORE_DEAD,
++                    EngineCoreProc.DEEP_SLEEP_EXITING,
++                ):
+                     for socket in sockets:
+                         socket.send(output)
+                     break

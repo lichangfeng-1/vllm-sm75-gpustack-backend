@@ -1,0 +1,31 @@
+--- a/model_executor/kernels/linear/scaled_mm/marlin.py
++++ b/model_executor/kernels/linear/scaled_mm/marlin.py
+@@ -1,5 +1,12 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""SM75 overlay: MarlinFP8ScaledMMLinearKernel(fp8 weight-only Marlin)。
++
++全文件拷贝自上游 v0.29.0, 与上游行为一致(fp8 恒走 weight-only Marlin)。
++firefly-fp8 prefill(大 M int8 IMMA)已移除(sm75 实测 firefly-fp8 不比 marlin 快,
++fused 慢 ~1.7x; fp8 加速走 VLLM_FIREFLY_AR), 见
++vllm/model_executor/layers/quantization/utils/firefly.py 的 firefly_active_fp8。
++"""
+ 
+ from collections.abc import Sequence
+ 
+@@ -24,7 +31,6 @@
+     FP8ScaledMMLinearKernel,
+     FP8ScaledMMLinearLayerConfig,
+ )
+-
+ 
+ class MarlinFP8ScaledMMLinearKernel(FP8ScaledMMLinearKernel):
+     """FP8 Marlin kernel for GPUs that lack FP8 hardware support.
+@@ -81,6 +87,7 @@
+         x: torch.Tensor,
+         bias: torch.Tensor | None = None,
+     ) -> torch.Tensor:
++        # fp8 恒走上游 weight-only Marlin(firefly-fp8 prefill 已移除, 见文件头)。
+         if self.block_quant:
+             weight_scale = getattr(layer, self._block_scale_name(layer))
+         else:

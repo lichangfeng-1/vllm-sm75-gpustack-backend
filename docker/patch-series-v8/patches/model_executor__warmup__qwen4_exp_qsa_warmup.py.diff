@@ -1,0 +1,33 @@
+--- a/model_executor/warmup/qwen4_exp_qsa_warmup.py
++++ b/model_executor/warmup/qwen4_exp_qsa_warmup.py
+@@ -75,3 +75,30 @@
+         "Warmed up Qwen4Exp QSA sparse attention kernels: %s.",
+         attention_profiles,
+     )
++
++    from vllm.platforms import current_platform
++    import os
++    if (current_platform.is_device_capability(75)
++            and owner.num_heads == 3 and owner.head_dim == 256
++            and owner.kv_cache_torch_dtype == torch.float16
++            and os.environ.get("VLLM_SM75_QSA_FLASHINFER_PREFILL", "1") == "1"):
++        from vllm.models.qwen4_exp.nvidia.ops.qsa_flashinfer_prefill import warmup
++        warmup()
++        logger.info("SM75 QSA exact-selection FlashInfer Prefill startup warmup complete.")
++
++    if (current_platform.is_device_capability(75)
++            and owner.num_heads == 3 and owner.head_dim == 256
++            and owner.kv_cache_torch_dtype == torch.float16
++            and os.environ.get("VLLM_SM75_QSA_SELECTED_PAGES_PREFILL", "1") == "1"):
++        from vllm.models.qwen4_exp.nvidia.ops.qsa_selected_prefill import warmup as warmup_selected
++        warmup_selected()
++        logger.info("SM75 QSA exact selected-page long Prefill startup warmup complete.")
++
++    from vllm.models.qwen4_exp.nvidia.ops.qsa_indexer_cublas import warmup_qsa_cublas_indexer
++    if warmup_qsa_cublas_indexer(k_cache.device, k_cache.shape[1]):
++        logger.info("SM75 QSA FP32-output cuBLAS indexer startup warmup complete.")
++
++    if (current_platform.is_device_capability(75) and owner.kv_cache_torch_dtype == torch.uint8 and os.environ.get("VLLM_SM75_QSA_FP8_MAIN_KV", "0") == "1"):
++        from vllm.models.qwen4_exp.nvidia.ops.qsa_selected_prefill_fp8 import warmup as warmup_fp8_selected
++        warmup_fp8_selected()
++        logger.info("SM75 QSA direct FP8 selected-page Prefill startup warmup complete.")

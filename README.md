@@ -1,0 +1,63 @@
+# vLLM-SM75 × GPUStack 自定义后端
+
+把 SM75 版 vLLM（面向 NVIDIA Turing 老卡优化）接入 GPUStack 自定义后端，让 Tesla T4 / T10 这类 Turing 卡在 GPUStack 里跑大模型。本仓是**纯源码交付仓**：推理能力来自上游 vLLM 与 VLLM-SM75 项目，本仓只做适配、打包与构建配方，不重新分发模型权重。
+
+## 你得到什么
+
+- **GPUStack 自定义后端**：在 GPUStack 模型行里跑 `vllm serve`，支持 8×T10、fp8 KV、prefix caching、expert parallel 等；现役验证模型为 Qwen4-35B-A3B-FP8。
+- **独立面板 / 工作台形态**：同一镜像可用 `panel-sidecar.py` 起控制面板、Ultra 工作台与 BenchLocal 校验器。
+- **SM75 适配层**：pcieipc（八卡 PCIe 直连 allreduce）与 incple（AutoRound / INC 量化白名单）；上游 QSA / FlashQLA / 调度器由环境变量启用。
+- **门控优化包 `vllm_sm75`**：只新增、不覆盖上游文件；`VLLM_SM75_OPT=auto` 只开已验证项，`0` 全关等于原基线。
+
+## 运行环境
+
+- 8×Tesla T10 16 GiB／卡；主机内存 ≥ 251 GiB；数据盘 ≥ 250 GB。
+- Ubuntu 24.04、NVIDIA 驱动 580.178.04（CUDA 13.0）、Docker 29.x、NVIDIA Container Toolkit 1.2x、GPUStack v2.3.1。
+- 构建宿主建议零 GPU 占用（构建不碰显卡）；`--memory`/`--cpu-quota` 封顶护生产宿主。
+
+## 构建（唯一路线：0.34 源码链）
+
+本仓只维护一条构建路线：**0.34 源码编译链**（`docker/Dockerfile.source-v2`）。它以上游 `vllm` v0.34.0 源码 tarball 为 pristine 输入（**随仓提供**，`ADD` 自动解压），叠加 SM75 改造链（`docker/patch-series-v8`）、overlay 与门控包，预编译快路 `VLLM_USE_PRECOMPILED=1`，构建约 3.5 分钟，**不依赖 vllm-openai 官方镜像**。
+
+```bash
+git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
+cd vllm-sm75-gpustack-backend
+bash docker/build-034-v1.sh stage    # 组装构建上下文（含完整性断言）
+bash docker/build-034-v1.sh build    # docker build，产出 sm75-vllm034-source-v1:latest
+bash docker/build-034-v1.sh verify   # 镜像内自校（vllm 版本＋关键件在位）
+```
+
+成功标志：`build` 日志尾出现 `Successfully tagged sm75-vllm034-source-v1:latest`。
+
+不想自己编：直接用本仓 [Releases](https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases) 发布的镜像 tag。
+
+**外部源由构建者自取**（不随仓提供）：基座镜像 `docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel`、pip 依赖源（tuna/aliyun）、快路预编译 wheel（`pip download vllm==0.34.0`）。仓内提供的是构建原材料：0.34 源码 tarball、overlay、patch-series、helpers、配方。
+
+> 路线硬约束：**不要**把仓内 `vllm/third_party/` 之外的任何 overlay 叠到 0.30 基座路线上——本仓已不含 0.30 路线；0.34 代码在 tarball 里，`vllm/third_party/` 仅供构建期组装 overlay 用。
+
+## 起 GPUStack，注册后端版本
+
+server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 控制面 :8180，worker 挂 GPU）。注册自定义后端版本时填：
+
+- **版本名**：`sm75-qwen4-dshcfg-v1-custom`（数字形态＋`-custom` 后缀，告诉平台镜像内无 Ray）
+- **镜像**：`sm75-vllm034-source-v1:latest`（或你 build 出的 tag）
+- **入口覆盖**：`python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve`（不设面板开关时行为与留空一致）
+- **框架**：CUDA
+
+逐项字段与为什么这样填，见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)。
+
+## 部署模型
+
+在 GPUStack 模型行的「后端参数」与「环境变量」里整块粘贴：
+
+- 参数：`gpustack/args-paste-v1.txt`（A 路线：保留图像、关闭视频）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。
+- 环境变量：`gpustack/env-paste-v1.txt`。**末行 `GPUSTACK_MODEL_VRAM_CLAIM` 是硬性项**，没有它平台按启发式算出超额显存需求、模型一直排队且界面不报错。
+- 要面板 / 工作台 / 校验器：再加 `gpustack/env-paste-panel-v1.txt`。
+
+粘贴块改过之后跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏（行形态／键唯一／行数／尾补参数排除等门）。
+
+> **0.34 源码链的后端参数**：上面的 `args-paste-*.txt` 是 0→1 基线块的写法示例；0.34 链的引擎参数起点见 `gpustack/args-034-example-v1.txt`（Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8 实跑配置，去掉部署特定地址/端口/对外名）。按你的模型与显存调整 `--max-model-len`、`--kv-cache-memory-bytes`、`--tensor-parallel-size`；`--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门。环境变量仍用 `env-paste-v1.txt`（末行 `GPUSTACK_MODEL_VRAM_CLAIM` 硬性项，换机器按实测重算）。
+
+## 许可与归属
+
+推理侧能力全部来自上游项目（vLLM、VLLM-SM75、FlashInfer 等），本仓只做适配与打包；上游文件保持原样、许可声明保留在文件头。详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
