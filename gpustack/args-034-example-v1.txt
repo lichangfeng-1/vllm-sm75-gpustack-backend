@@ -32,3 +32,7 @@
 --max-model-len=1048576
 --linear-backend=marlin
 --moe-backend=marlin
+# 想启用门控包 vllm_sm75 的 gdn_tc（张量核 GDN chunk 预填，实测预填 +6.5%/+12.0%/+10.1% @8K/32K/126K）：
+#   把下面这行的 flashqla_sm75 改成 triton，即 --gdn-prefill-backend=triton。
+#   本示例默认用 flashqla_sm75（另一条预填后端），故 gdn_tc 已安装但不被调用、零增益。
+#   两条后端二选一，不要同时开。详见 vllm_sm75/README.md。

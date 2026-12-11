@@ -51,6 +51,7 @@ Paste whole blocks into the model row's "Backend parameters" and "Environment va
 - Parameters: `gpustack/args-paste-v1.txt` (route A: keep images, disable video). One item per line; no spaces or tabs inside a line; values use the `=` form, JSON values must be `--flag={…}` with the brace glued to the equals sign.
 - Environment variables: `gpustack/env-paste-v1.txt`. The last line `GPUSTACK_MODEL_VRAM_CLAIM` is mandatory — without it the platform estimates an oversized VRAM demand and the model stays queued with no error shown.
 - For panel / workbench / verifiers: also paste `gpustack/env-paste-panel-v1.txt`.
+- **Per-item explanation (what each parameter / env var does, how to pick its value, what changes if you tweak it)**: see [gpustack/args-034-explained-v1.md](gpustack/args-034-explained-v1.md).
 
 After editing a paste block, run `bash gpustack/lint-paste-v1.sh` for the structural guard (line form / key uniqueness / line counts / trailing-arg exclusion gates).
 

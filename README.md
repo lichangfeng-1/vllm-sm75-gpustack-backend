@@ -51,6 +51,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 - 参数：`gpustack/args-paste-v1.txt`（A 路线：保留图像、关闭视频）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。
 - 环境变量：`gpustack/env-paste-v1.txt`。**末行 `GPUSTACK_MODEL_VRAM_CLAIM` 是硬性项**，没有它平台按启发式算出超额显存需求、模型一直排队且界面不报错。
 - 要面板 / 工作台 / 校验器：再加 `gpustack/env-paste-panel-v1.txt`。
+- **逐项说明（每个参数／环境变量是干什么的、取值怎么定、改了会怎样）**：见 [gpustack/args-034-explained-v1.md](gpustack/args-034-explained-v1.md)。
 
 粘贴块改过之后跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏（行形态／键唯一／行数／尾补参数排除等门）。
 
