@@ -11,12 +11,14 @@
 - **权威源（上游通用参数）**：0.34 引擎的参数定义在 `vllm/engine/arg_utils.py`（上游 vLLM 0.34.0 原版，约 276 个 `add_argument`）。本仓不逐个抄录（抄不完、且随上游版本变易过期）。两个快捷查法：
   - 容器内跑 `vllm serve --help`（或 `python3 -m vllm.entrypoints.cli.main serve --help`）列全当前引擎认的参数与默认值；
   - 读 tarball 内的 `vllm-0.34.0/vllm/engine/arg_utils.py`（`tar xzf vllm-0.34.0.tar.gz vllm-0.34.0/vllm/engine/arg_utils.py`）。
-- **本仓定制面（上游没有、本仓 patch-series 加的）**：见下表。这些参数上游文档查不到，只能看本仓。
-- **本仓改过的上游参数**：`docker/patch-series-v8/base/engine__arg_utils.py`（上游原版快照）与 `docker/patch-series-v8/ours/engine__arg_utils.py`（改后版）的 diff 即本仓对参数层的全部改动；两者差异很小（本仓对 arg_utils 的定制集中在下表 5 个 auto-sleep 参数）。
+- **本仓定制面（上游没有、本仓加的）**：分**命令行参数**与**环境变量开关**两类，见下面两张表。这些上游文档查不到，只能看本仓。
+- **本仓改过的上游参数**：`docker/patch-series-v8/base/engine__arg_utils.py`（上游原版快照）与 `docker/patch-series-v8/ours/engine__arg_utils.py`（改后版）的 diff 即本仓对参数层的全部改动；本仓对 arg_utils 的命令行定制集中在 auto-sleep 5 个参数（表一）。
 
 > 注意：`--gdn-prefill-backend`、`--scheduler-cls`、`--engram-config`、`--linear-backend`、`--moe-backend`、`--long-prefill-token-threshold` 等**是 0.34 上游自带参数**（在原版 tarball 里就有），不是本仓定制；它们的作用与取值见上游 vLLM 0.34 文档或 `arg_utils.py` 的 help 串。本文§一也给了本仓推荐取值。
 
-### 本仓定制参数（上游 0.34 原版没有、本仓 patch-series-v8 加的）
+### 表一 · 本仓定制的命令行参数（上游 0.34 原版没有）
+
+权威源＝`docker/patch-series-v8/ours/engine__arg_utils.py`（改后版）。本仓对参数层的定制只有 auto-sleep 一族：
 
 | 参数 | 作用 | 取值依据 | 改动代价 |
 |---|---|---|---|
@@ -25,6 +27,51 @@
 | `--auto-sleep-reload-path` | `reload` 档唤醒时重读权重的检查点路径 | 默认模型路径 | 指错路径唤醒失败 |
 | `--auto-sleep-page-cache-keep-interval` | `reload` 档休眠期间每隔多少秒重暖 page cache（让唤醒读快） | 默认 600 s；`0` 关后台保持器 | 间隔过小占 IO；过大唤醒读慢 |
 | `--auto-sleep-disk-path` | `disk` 档每 worker 运行时快照的**绝对**磁盘目录 | 用持久 bind mount，**不要 tmpfs／`/dev/shm`** | 不设或非绝对路径报错；放 tmpfs 重启丢 |
+
+### 表二 · 本仓定制的环境变量开关（上游 0.34 原版没有）
+
+这是手动调参真正要查的一张表。两个权威源：
+
+- **Firefly 族／兼容件／auto-sleep env／EP 加载**：`docker/patch-series-v8/ours/envs_sm75.py`（本仓对上游 `vllm/envs.py` 的纯增量注入模块；上游原版 envs.py 里 `VLLM_SM75_`/`SM75_` 命中＝0，下列开关全属本仓）。
+- **门控优化包**：`vllm_sm75/`（`VLLM_SM75_OPT` 总开关＋`manifest.json` 12 项登记＋逐项 `VLLM_SM75_<ITEM>` 开关；机制见 `vllm_sm75/README.md` 与 `registry.py`）。
+
+**总开关与门控包**
+
+| 变量 | 作用 | 取值依据 | 改动代价 |
+|---|---|---|---|
+| `VLLM_SM75_OPT` | 门控优化包总开关 | `auto` 只开已验证项（`gemv_m1`、`gdn_tc`）；`0` 全关等价上游基线；`1` 全开 | `auto` 最稳；`1` 会加载未充分验证项 |
+| `VLLM_SM75_GDN_TC`／`VLLM_SM75_GDN_TC_WU` | gdn_tc 项开关／其子选项 | 默认随总开关；**需 `--gdn-prefill-backend=triton` 才被调用** | 见 `vllm_sm75/README.md` |
+| `VLLM_SM75_<ITEM>`（逐项） | 门控包单项开关（`GEMV_M1`、`HC_FUSION`、`HC_TP`、`QSA_*` 等，名见 manifest） | 默认 off；逐项覆盖总开关 | 单项关＝回退该项行为 |
+
+**Firefly 族（SM75 prefill/通信加速）**
+
+| 变量 | 作用 | 取值依据 | 改动代价 |
+|---|---|---|---|
+| `VLLM_FIREFLY` | Firefly prefill 加速总开关 | 默认关（`0`）；`1`/`auto`＝开（int4 走 int8 加速） | 开＝改权重反量化路径；fp8 不走此开关 |
+| `VLLM_FIREFLY_MIN_M` | 大于多少 M 才走 int8 反量化 | 默认 1024（T10 crossover M≈854） | 调低小 batch 也走 int8、可能更慢 |
+| `VLLM_FIREFLY_DEQUANT_MODEL` | int8 反量化量化步 | `def`（默认，逐 bit 一致）／`fast`（乘倒数，省 ~30%、off-by-one ≤0.06%） | `fast` 有微小精度差 |
+| `VLLM_FIREFLY_AR` | fp8 allreduce（FireflyAllReduce） | **默认关（fail-closed）**；仅 `1`/`on`/`true`/`yes`/`fp8` 开 | 用户红线：fp8 集合通信永不默认启用 |
+| `VLLM_FIREFLY_AR_MIN_SIZE` | 大于多少字节才走 firefly AR | 默认 1 MiB；decode 小消息回退 NCCL | 调低小消息也走 firefly、固定开销可能更慢 |
+| `VLLM_FIREFLY_AR_BACKEND` | AR 传输 backend | `auto`（默认，有 P2P 选 P2P、无则 SHM）／`p2p`／`shm` | T10 无 P2P 实际走 SHM |
+| `VLLM_FIREFLY_AR_PIPE` | SHM 分块全双工流水线 | 默认关；仅 2-GPU SHM 全双工链有意义 | 多卡组无意义 |
+| `VLLM_FIREFLY_DIRECT` | 0.32 生态名总门 | 默认跟随 `VLLM_FIREFLY`；显式覆盖优先 | 与 0.32 包同名列兼容 |
+| `VLLM_FIREFLY_NVFP4`／`VLLM_FIREFLY_IDEC_NVFP4` | NVFP4 权重 firefly prefill／decode | 默认关；IDEc 需先开 NVFP4 | 改权重布局，默认与基线逐字节等价 |
+| `VLLM_FIREFLY_IDEC`／`VLLM_FIREFLY_IDEC_MAX_M` | int4 decode 自研 GEMV／batch 上限 | 默认关；MAX_M 仅 1..8 有效（默认 8） | 改 load 期权重布局 |
+| `VLLM_FIREFLY_SKILLET`／`VLLM_FIREFLY_SKILLET_SPK` | NVFP4 decode Skillet GEMM／split-K 因子 | 默认关；SPK 仅 2/4/8/16（默认 8） | 独享快照 |
+| `VLLM_FIREFLY_TQ` | TurboQuant KV prefill 快路径 | 默认关（本镜像按兼容件默认关翻转） | 开＝换 attention 后端 |
+
+**兼容件与杂项**
+
+| 变量 | 作用 | 取值依据 | 改动代价 |
+|---|---|---|---|
+| `VLLM_SM75_EXL3` | EXL3 在线解码量化法注册 | 默认关；仅加载 EXL3 模型需要 | 无关模型不需要 |
+| `VLLM_SM75_ULTRAQUANT` | UltraQuant 4bit KV | 默认关；关时 `--kv-cache-dtype ultraquant_4bit` 显式报错（fail-closed） | 开＝换 KV 量化格式 |
+| `VLLM_SM75_DFLASH2_OPT` | DFlash2 0.32 改进 | 默认关 | 开＝换投机解码核 |
+| `VLLM_MONITOR` | 单文件 HTML 监控页 | 默认开；`0`/`off` 关 HTML（控制 API 保留） | 关＝`/monitor` 不挂页 |
+| `VLLM_CUSTOM_ALLREDUCE_GRAPH_INPUT_MODE` | custom allreduce 在 cuda graph capture 时的图输入策略 | `auto`（默认）／`registered`／`staging` | sm75 图私有大 buffer 无法经 CUDA IPC 导出，piecewise/prefill 回退 staging |
+| `VLLM_AUTO_SLEEP_*`（四个 env） | auto-sleep 的 env 侧（由表一 CLI flag 填入 engine-core 进程消费） | 见表一 | 见表一 |
+| `VLLM_SM75_EP_SHARDED_LOAD` | 按 rank 只读自己那组权重文件（启动加速） | 默认 `0`＝走上游加载；`1`＝开 | 任何不匹配自动回退原路径并打 warning |
+| `VLLM_SM75_EP_SHARD_ROOT` | 离线重排产物根目录 | 默认 `~/flashnext-ep8-shards` | 仅 `EP_SHARDED_LOAD=1` 时用 |
 
 ## 一、后端参数（`args-034-example-v1.txt`）
 
