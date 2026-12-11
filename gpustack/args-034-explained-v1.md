@@ -213,6 +213,11 @@
 - **开关**：模型行 env `POWER_MODE=pstate`（＋`PSTATE_GPUS` 指定哪几张卡、`PSTATE_IDLE_TIMEOUT` 空闲秒数；面板「运行配置」的 power 段会填这三项）。
 - **机制**：`POWER_MODE=pstate` 时容器入口改走 `pstate-entrypoint.sh`，它后台拉起 `pstate-supervisor.sh`——**约 30 分钟无请求且低负载 → GPU 降到 P8 档；有请求到达 → 自动升回 P0/16**。前台 `vllm serve` 全程不动。
 - **关键特性（也是你问的那条）**：**权重与 CUDA 上下文全程留在显存**，P8→P0 只是**升频**，恢复是**百毫秒级**（实测某档 prefill 只偏低约 100 ms 量级）。不卸载、不重读、不冷启。
+- **价值对比（为什么优先走这条而不是 exit 深睡）**：实机瓦数与 exit 深睡同量级，但恢复快几个数量级、且不依赖控制面——
+  - **省电幅度**：P8 档空闲 **10.44–17.75 W/卡**（引擎权重驻留 14,280 MiB 仍降档），整夜 3h15m／40 轮全 P8 零掉档、mean **98.29 W**（八卡，省 ≈210 W ≈ 5 度/24h）；exit 深睡 9.97–15.31 W/卡，量级相当。
+  - **恢复**：P8 一条 chat 立刻拉回 P0（**百毫秒**）；exit 要 **~1-3 min 冷启**（算进该请求 TTFT）。
+  - **要不要控制面活着**：P8 **不要**——引擎/面板都在跑、监督器自己切，**服务驻留也能降档**；exit **要**——面板挂就 exit 4 起不来。
+  - **结论**：除非要**腾显存**给别的行（P8 不省显存），否则空闲省电优先走 P8；exit 只在「彻底释放显存/进程」时才必要。
 - **SM75 特性（哪层是上游、哪层是本仓）**：
   - 底层 P-State 切换是 NVIDIA GPU 通用机制，由上游件 **`nvidia-pstated`**（GPL-3.0，构建期下载重分发，见 `docker/helpers/nvidia-pstated.NOTICE`）执行；**这不是本仓原创**。
   - **本仓的定制**＝容器内监督器 `docker/helpers/pstate-supervisor.sh` ＋ 入口包装 `pstate-entrypoint.sh`：把 pstated 包成「读同容器 vLLM `/metrics` 的 token 计数 ＋ `nvidia-smi` 利用率」双判空闲——默认 **1800 s 无请求且 util<5% → 切 P8，一有活动立刻升回 P0/16**（交还驱动自动控制）。前台 `vllm serve` 全程不动，所以权重始终在显存、恢复才这么快。
@@ -222,7 +227,7 @@
   - **测速/验收先热身**：P8 刚被请求唤醒的头一两百毫秒频率还没拉满，**首请求会偏低**；要稳态先**发一条热身请求**唤醒并记录 P-state，再取数，别拿首请求当稳态。
   - **P8 不省显存**：它省的是功耗，不是显存——KV/权重仍占着卡。要腾显存给别的行，得停实例，不是降 P-State。
   - **LMCache 依赖它**：`LMCACHE_ENABLED` 开启时要求 `POWER_MODE=pstate`（`lmcache-launch.py` 硬校验），别关。
-  - 路径 A 与路径 B 是两套独立开关，可同开；但注意**真省电（进 P8）只有路径 B 的 `exit` 档做得到**——路径 A 只降频不释放上下文，路径 B 的 cpu/reload/disk 也不释放上下文。详见路径 B 与下方踩坑。
+  - 路径 A 与路径 B 是两套独立开关，可同开。**省电优先路径 A（P8）**：它空闲就降到 10–17 W/卡、恢复百毫秒、不依赖控制面；路径 B 里只有 `exit` 档能真省电（cpu/reload/disk 保留 CUDA 上下文、不保证进 P8，`disk` 已实测判死），且 exit 要控制面活着、恢复要分钟级——只在需要腾显存时才用。详见路径 B 与下方踩坑。
 
 ### 路径 B · 引擎 auto-sleep（软件休眠，权重卸载/丢弃）
 
@@ -238,7 +243,7 @@
 | `disk` | 运行时权重落盘、原位恢复 | — | **已实测判死**：保存/恢复通过但仍 P0、38–43 W/卡 |
 
 - **注意事项**：
-  - **省电只认 `exit`**：凡保留 CUDA 上下文的方案（含 `cpu`/`reload`/`disk`、含锁频）都拿不到 P8 那 23–28 W/卡 的差额。要省电就用 `exit`，别在 cpu/reload 上算瓦数。
+  - **路径 B 里省电只认 `exit`**：凡保留 CUDA 上下文的方案（含 `cpu`/`reload`/`disk`、含锁频）都拿不到 P8 那 23–28 W/卡 的差额。但**空闲省电首选其实是路径 A（P8）**——同量级瓦数、恢复百毫秒、不依赖控制面；`exit` 只在要腾显存时才用，别在 cpu/reload 上算瓦数。
   - **`exit` 不需要 `--enable-sleep-mode`**（三处独立来源印证：arg_utils 校验分支把 exit 排除在外／面板只为 cpu/reload/disk 补该 flag／上游文档）；但 **`cpu`/`reload`/`disk` 的 `--auto-sleep-idle-timeout` 需同开 `--enable-sleep-mode`**，否则报错。
   - **exit 深睡要控制面活着**：透明重建靠面板/启动器；控制面挂了（或挂载源缺失）exit 档会起不来（实测 exit 4）。**省电与「面板能否重启」绑死**——上 exit 档前先确认面板/启动器健康、bind 源都在。
   - `cpu` 档要**主机内存够**（pinned 副本），不足会被 OOM killer 杀；`reload`/`exit` 唤醒要重读 20+ GB 权重，靠 page-cache 预暖（`--auto-sleep-page-cache-keep-interval`）加速，**disk-path 必须持久 bind mount、不要 tmpfs／`/dev/shm`**（重启即丢）。
@@ -249,5 +254,6 @@
 - **别指望「不装任何东西、等驱动自己 idle 降 P8」**：在驱动 580.178.04 这台机上四次否证——零进程持有 GPU（`lsof /dev/nvidia*` 空）＋`clocks_event_reasons.active` 全 0（无节流原因）＋静置 712 s，仍 P0、36–39 W/卡。P8 不会自己来，**必须有 exit 深睡或 pstate 监督器主动切**。
 - **1Panel／监控冷启超时**：开机后零 GPU 进程时，`nvidia-smi -q -x` 首次执行 >5 s（1Panel 硬编码 5 s 超时、无配置项）⇒ GPU 卡片一直空白、每 5 分钟重试每 5 分钟超时。**普通 `nvidia-smi --query-gpu` 查询暖不了机**；真正起作用的是 **pstate 常驻的 NVAPI/NVML 初始化**把驱动暖起来（暖态同款命令 1.27–1.30 s）。⇒ 全停＋重启后若监控空白，先把 pstate/任一 GPU 进程跑起来暖机。
 - **测速/验收必热身**：P8 刚被请求唤醒的头一两百毫秒频率没拉满，首请求偏低（实测某档 prefill 多花约 104 ms）。先发一条热身请求唤醒、记录 P-state，再取数；别拿首请求当稳态。
-- **驱动升级连带坑**：P8 低功耗档与驱动 580.178.04 配套；升 595 系须同步换 NVAPI 件，否则 `nvidia-pstated` 版本门失败、空闲功耗回约 300 W。换驱动前先备 NVAPI 件与回退包。
+- **★NVAPI 私有副本静默失效（我们实撞的坑，最阴）**：P8 的执行体 `nvidia-pstated` 依赖一枚 **NVAPI 库**，launcher 把它当私有副本 bind 进容器、**不归 dpkg 管**。当宿主驱动被 `unattended-upgrade` 从 580.173.02 自动升到 580.178.04（**小版本、自动升级即触发，不用升大版本**），runtime 注入的驱动库都跟上 178.04 了，**唯独这枚私有副本还停在 173.02** ⇒ `nvidia-pstated` 每次启动 **0.1 秒内以 `NvAPI_Initialize(): NVAPI_ERROR` 退出**，没人去执行降档。**症状极阴**：`PSTATE_IDLE_TIMEOUT` 与判定逻辑全对、`/tmp/pstate-state.json` 已进 `mode=idle`、日志无错，但八卡恒 **P0／1065 MHz／37–40 W**、从未降档。**重建容器不会修好**（bind 源路径不变，新旧容器拿到的都是旧件）。修法＝从同 version-string 的 `libnvidia-gl-580` 解出 NVAPI 件覆写宿主那枚（就地 `cat >` 保 inode，运行中容器立刻看到）。**排查口诀：P8 不降档先查 `nvidia-pstated` 是不是一直在秒退、NVAPI 件版本跟不跟得上当前驱动。** 持久解法（装成套 `libnvidia-gl-580`／烘层）属宿主驱动面动作。
+- **驱动升大版本连带坑**：升 595 系须同步换 NVAPI 件，否则 `nvidia-pstated` 版本门失败、空闲功耗回约 300 W。换驱动前先备 NVAPI 件与回退包（580 回退包约 210.8 MiB）。
 - **P8 不省显存**：路径 A 省功耗不省显存（KV/权重仍占卡）；要腾显存给别的行得停实例或走 exit 档，不是降 P-State。
