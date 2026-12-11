@@ -201,5 +201,35 @@
 - **面板/校验器**：`SM75_*` 一整块已在 `env-paste-panel-v1.txt`，按需叠加。
 - **缓存路径**：现网把各类 `*_CACHE_DIR` 指到持久卷的模型专属子目录；通用占位见 `env-paste-cache-v1.txt`，换盘时同步改。
 - **内核补丁/预编扩展**：`Q4PATCH`、`FLASH_QLA_SM75_*`、`PYTHONPATH` 指向预编扩展目录——属现网特定内核装载方式，随镜像构建配置走，不宜写进通用环境变量块。
-- **功耗/P-State**：`POWER_MODE`、`PSTATE_GPUS`、`PSTATE_IDLE_TIMEOUT`——现网功耗管理件，按你的机器策略定。
+- **功耗/P-State**：`POWER_MODE`、`PSTATE_GPUS`、`PSTATE_IDLE_TIMEOUT`——现网功耗管理件，详见 §六。
 - **调试件**：`--profiler-config`（torch profiler 到临时目录）、`SM75_BENCH_VERIFIER_KEY`（校验器密钥）——仅排障/验收时用，**不进通用块、不进对外分享**。
+
+## 六、功耗管理：P-State 与 auto-sleep 是两条机制（别混）
+
+空闲时让 GPU 省电有**两条独立路径**，原理、恢复速度、显存占用都不同。先分清你要哪条：
+
+### 路径 A · GPU P-State（硬件降频，权重留显存）
+
+- **开关**：模型行 env `POWER_MODE=pstate`（＋`PSTATE_GPUS` 指定哪几张卡、`PSTATE_IDLE_TIMEOUT` 空闲秒数；面板「运行配置」的 power 段会填这三项）。
+- **机制**：`POWER_MODE=pstate` 时容器入口改走 `pstate-entrypoint.sh`，它后台拉起 `pstate-supervisor.sh`——**约 30 分钟无请求且低负载 → GPU 降到 P8 档；有请求到达 → 自动升回 P0/16**。前台 `vllm serve` 全程不动。
+- **关键特性（也是你问的那条）**：**权重与 CUDA 上下文全程留在显存**，P8→P0 只是**升频**，恢复是**百毫秒级**（实测某档 prefill 只偏低约 100 ms 量级）。不卸载、不重读、不冷启。
+- **注意事项**：
+  - **测速/验收先热身**：P8 刚被请求唤醒的头一两百毫秒频率还没拉满，**首请求会偏低**；要稳态先**发一条热身请求**唤醒并记录 P-state，再取数，别拿首请求当稳态。
+  - **P8 不省显存**：它省的是功耗，不是显存——KV/权重仍占着卡。要腾显存给别的行，得停实例，不是降 P-State。
+  - **LMCache 依赖它**：`LMCACHE_ENABLED` 开启时要求 `POWER_MODE=pstate`（`lmcache-launch.py` 硬校验），别关。
+  - 与 `--enable-sleep-mode`／auto-sleep **互不影响**，可同开也可只开一条。
+
+### 路径 B · 引擎 auto-sleep（软件休眠，权重卸载/丢弃）
+
+即表一那 5 个 `--auto-sleep-*` 参数，由 `--enable-sleep-mode` 触发。它**动的是权重**，恢复比 P-State 慢得多：
+
+| offload 档 | 休眠做什么 | 唤醒耗时 | 显存 |
+|---|---|---|---|
+| `cpu` | 权重拷到 pinned 主机内存（sleep level 1） | **~1-2 s** | 释放显存里的权重 |
+| `reload` | 权重丢弃，唤醒时重跑加载管线（含量化重打包） | **~20-60 s** | 释放 |
+| `exit` | 整个 EngineCore 进程退出（连 CUDA 上下文、TP worker 一起释放，GPU  power → P8）；client 保留、下个请求透明冷启 | **~1-3 min**（算进该请求 TTFT） | 全释放 |
+
+- **注意事项**：
+  - `cpu` 档要**主机内存够**（pinned 副本），不足会被 OOM killer 杀；`reload`/`exit` 唤醒要重读 20+ GB 权重，靠 page-cache 预暖（`--auto-sleep-page-cache-keep-interval`）加速，**disk-path 必须持久 bind mount、不要 tmpfs／`/dev/shm`**（重启即丢）。
+  - `--auto-sleep-idle-timeout` 需同时开 `--enable-sleep-mode`，否则报错。
+  - 想要「空闲省电但来请求秒回」→ 用**路径 A（P-State）**；想要「空闲彻底腾出显存/进程」→ 用**路径 B（auto-sleep）**，接受更慢的唤醒。
