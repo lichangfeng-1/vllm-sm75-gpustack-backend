@@ -12,6 +12,7 @@
 - **LMCache**（`ultra/source/lmcache` 与 `console/lmcache_probe.py` 的集成与兼容补丁）：https://github.com/LMCache/LMCache ，基线 tag v0.5.5-cu129，Apache License 2.0；packed-KV 兼容补丁为本地 backport（非上游已发布修复，见 `ultra/source/lmcache/patches/README.md`）。
 - **SQL_LLM_benchmark**（面板 SQL 判分扩展的上游页面）：https://github.com/wangxian001/SQL_LLM_benchmark ，commit 2aa49062f411928acd02d90ac8dddffe1b77a00e（V1.2.4）；本地补丁只改判分器选查询逻辑（见 `gpustack/layers/panel/extensions/sql/UPSTREAM-*.md`）。
 - **llm_speedtest**（面板测速扩展的上游页面与后端）：https://github.com/gengchaogit/llm_speedtest ，v3.5；本地集成不改页面字节（见 `gpustack/layers/panel/extensions/speedtest/UPSTREAM.md`）。
+- **nvidia-pstated**（GPU P-State 功耗守护，`POWER_MODE=pstate` 时由容器内监督器调用）：https://github.com/sasha0552/nvidia-pstated ，v1.0.9，**GPL-3.0-only**；镜像构建期下载并重分发其未修改的发布二进制（归属与许可声明见 `docker/helpers/nvidia-pstated.NOTICE`）。本仓的 `docker/helpers/pstate-supervisor.sh`／`pstate-entrypoint.sh` 是对它的容器内包装（读 vLLM `/metrics` 与 GPU util 判空闲、切 P8/升回），不修改 pstated 本体。
 - 针对 SM75／T10 硬件的运行期优化（pcieipc、incple、QSA 系列等）来自上游树，不属本仓二次开发。
 - 上游作者与其第三方依赖的原始许可声明保留在各文件头部，本仓不移除、不改写。
 

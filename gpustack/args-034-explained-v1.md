@@ -213,6 +213,11 @@
 - **开关**：模型行 env `POWER_MODE=pstate`（＋`PSTATE_GPUS` 指定哪几张卡、`PSTATE_IDLE_TIMEOUT` 空闲秒数；面板「运行配置」的 power 段会填这三项）。
 - **机制**：`POWER_MODE=pstate` 时容器入口改走 `pstate-entrypoint.sh`，它后台拉起 `pstate-supervisor.sh`——**约 30 分钟无请求且低负载 → GPU 降到 P8 档；有请求到达 → 自动升回 P0/16**。前台 `vllm serve` 全程不动。
 - **关键特性（也是你问的那条）**：**权重与 CUDA 上下文全程留在显存**，P8→P0 只是**升频**，恢复是**百毫秒级**（实测某档 prefill 只偏低约 100 ms 量级）。不卸载、不重读、不冷启。
+- **SM75 特性（哪层是上游、哪层是本仓）**：
+  - 底层 P-State 切换是 NVIDIA GPU 通用机制，由上游件 **`nvidia-pstated`**（GPL-3.0，构建期下载重分发，见 `docker/helpers/nvidia-pstated.NOTICE`）执行；**这不是本仓原创**。
+  - **本仓的定制**＝容器内监督器 `docker/helpers/pstate-supervisor.sh` ＋ 入口包装 `pstate-entrypoint.sh`：把 pstated 包成「读同容器 vLLM `/metrics` 的 token 计数 ＋ `nvidia-smi` 利用率」双判空闲——默认 **1800 s 无请求且 util<5% → 切 P8，一有活动立刻升回 P0/16**（交还驱动自动控制）。前台 `vllm serve` 全程不动，所以权重始终在显存、恢复才这么快。
+  - **T10 护卡 guard（本仓加的）**：监督器**硬拒 `-psl 0 -psh 0`**——这组合会把 T10 钉死在 ~645 MHz，脚本直接报错退出（`refusing -psl 0 -psh 0 (pins T10 at ~645MHz)`）。
+  - **T10 驱动配套（重要）**：P8 低功耗档依赖驱动 **580.178.04** 配套；若把驱动升到 595 系，**须同步换 NVAPI 件**，否则 `nvidia-pstated` 版本门失败、空闲功耗回到约 300 W（P8 省不下电）。换驱动前先看这条。
 - **注意事项**：
   - **测速/验收先热身**：P8 刚被请求唤醒的头一两百毫秒频率还没拉满，**首请求会偏低**；要稳态先**发一条热身请求**唤醒并记录 P-state，再取数，别拿首请求当稳态。
   - **P8 不省显存**：它省的是功耗，不是显存——KV/权重仍占着卡。要腾显存给别的行，得停实例，不是降 P-State。
