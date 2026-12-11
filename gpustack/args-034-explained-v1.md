@@ -4,6 +4,28 @@
 
 > 通用写法规矩（所有块共用）：一行一条；行内任何位置不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号（空格形会被平台 shlex 拆成两个 token、JSON 值当场坏且不报错）。改完跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏。
 
+## 〇、参数全集去哪查（本文只覆盖示例块用到的项）
+
+本文逐条解释的是**示例块里出现**的参数。引擎实际认的参数远多于这些——你要手动加一个块里没有的参数时，按下面查：
+
+- **权威源（上游通用参数）**：0.34 引擎的参数定义在 `vllm/engine/arg_utils.py`（上游 vLLM 0.34.0 原版，约 276 个 `add_argument`）。本仓不逐个抄录（抄不完、且随上游版本变易过期）。两个快捷查法：
+  - 容器内跑 `vllm serve --help`（或 `python3 -m vllm.entrypoints.cli.main serve --help`）列全当前引擎认的参数与默认值；
+  - 读 tarball 内的 `vllm-0.34.0/vllm/engine/arg_utils.py`（`tar xzf vllm-0.34.0.tar.gz vllm-0.34.0/vllm/engine/arg_utils.py`）。
+- **本仓定制面（上游没有、本仓 patch-series 加的）**：见下表。这些参数上游文档查不到，只能看本仓。
+- **本仓改过的上游参数**：`docker/patch-series-v8/base/engine__arg_utils.py`（上游原版快照）与 `docker/patch-series-v8/ours/engine__arg_utils.py`（改后版）的 diff 即本仓对参数层的全部改动；两者差异很小（本仓对 arg_utils 的定制集中在下表 5 个 auto-sleep 参数）。
+
+> 注意：`--gdn-prefill-backend`、`--scheduler-cls`、`--engram-config`、`--linear-backend`、`--moe-backend`、`--long-prefill-token-threshold` 等**是 0.34 上游自带参数**（在原版 tarball 里就有），不是本仓定制；它们的作用与取值见上游 vLLM 0.34 文档或 `arg_utils.py` 的 help 串。本文§一也给了本仓推荐取值。
+
+### 本仓定制参数（上游 0.34 原版没有、本仓 patch-series-v8 加的）
+
+| 参数 | 作用 | 取值依据 | 改动代价 |
+|---|---|---|---|
+| `--auto-sleep-idle-timeout` | 空闲多少分钟后引擎自动休眠；`0` 关闭 | 按你的空闲策略；**需同时开 `--enable-sleep-mode`** | 设了却不 enable sleep mode 会报错；值过小频繁休眠唤醒 overhead |
+| `--auto-sleep-offload-target` | 休眠时权重去向：`cpu`（pinned 内存，唤醒快）／`reload`（丢弃重读）／`exit`（退进程）／`disk`（存盘原位恢复） | `cpu` 要主机内存够；`disk` 要持久盘 | `cpu` 内存不足被 OOM；`reload` 唤醒慢；`disk` 需配 disk-path |
+| `--auto-sleep-reload-path` | `reload` 档唤醒时重读权重的检查点路径 | 默认模型路径 | 指错路径唤醒失败 |
+| `--auto-sleep-page-cache-keep-interval` | `reload` 档休眠期间每隔多少秒重暖 page cache（让唤醒读快） | 默认 600 s；`0` 关后台保持器 | 间隔过小占 IO；过大唤醒读慢 |
+| `--auto-sleep-disk-path` | `disk` 档每 worker 运行时快照的**绝对**磁盘目录 | 用持久 bind mount，**不要 tmpfs／`/dev/shm`** | 不设或非绝对路径报错；放 tmpfs 重启丢 |
+
 ## 一、后端参数（`args-034-example-v1.txt`）
 
 示例对应 Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8。换模型／换卡数／换显存时按各项「取值依据」调整。
