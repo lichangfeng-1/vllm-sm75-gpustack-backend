@@ -2,6 +2,12 @@
 
 Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack as a custom backend, so Turing-class cards such as the Tesla T4 / T10 can run large models inside GPUStack. This repository is a **source-only delivery repo**: inference capability comes from upstream vLLM and the VLLM-SM75 project; this repo only provides adaptation, packaging and build recipes, and does not redistribute model weights.
 
+## Why GPUStack? Why vLLM?
+
+**Why put a single 8-GPU node behind GPUStack?** Starting an engine directly is faster to get going — a day's work at most. But turning it into a service that is manageable, reproducible and rollback-able is what actually gets used long term. GPUStack's custom backend can take over any custom vLLM image; the full chain of create / start / stop / route is API-driven, so AI agents can collaborate end to end — every step is recorded, re-readable and assertable, keeping the probability of costly mis-operations very low; side-by-side configs and config history make A/B debugging painless; the unified routing gateway always exposes a single model name, so callers never notice which engine is behind it or how it was tuned. During this project's tuning period, dozens of experiments and over a dozen experimental rows were started, stopped and switched — none of it was done by hand-clicking.
+
+**Why vLLM?** Squeezing a 35B MoE into 8×16 GB cards takes tensor/expert parallelism plus custom kernels — the vLLM ecosystem (including the Turing-facing SM75 adaptation chain) is the inference stack that can carry this matrix of parallelism and custom kernels today, and every optimization in this repo lives on that chain.
+
 ## What you get
 
 - **GPUStack custom backend**: run `vllm serve` inside a GPUStack model row, with 8×T10, fp8 KV cache, prefix caching, expert parallel, etc.; validated against Qwen4-35B-A3B-FP8.
