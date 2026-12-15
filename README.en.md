@@ -13,6 +13,29 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 
 Panel speedtest readings (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request) on 8×Tesla T10 16 GB: Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 chain · TP8 + DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 7000 MHz memory OC · 150 W power cap. **Readings are bound to this configuration window and do not transfer to other hardware or parameters.**
 
+**Final configuration (production four-in-one set)**
+
+| Dimension | Configuration |
+|---|---|
+| Hardware | 8×Tesla T10 16 GB (SM75) · PCIe Gen3 · 7000 MHz memory OC · 150 W power cap |
+| Model | Qwen4-35B-A3B-FP8 (MoE, ~3B activated per token) |
+| Engine | vLLM 0.35 (SM75 custom chain: upstream VLLM-SM75 base + four-in-one optimizations) |
+| Parallelism | TP8 + DCP2 (a2a, interleave 64) + EP8 |
+| Precision | FP8 weights · FP16 activations · KV cache fp8_e4m3 |
+| Context & batching | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 8 · long-prefill threshold 2048 |
+| Memory | gpu-memory-utilization 0.96 · KV pool 1,326,291 tokens |
+| Optimization switches (all validated, env-gated) | FI PCIe-IPC tactical cache (M=1) / HC-SP shape gate / QSA mixed prefill / 1M GEMM scoring / HC BLOCK_M / GEMM fp16 intermediate |
+
+**Final metrics (same configuration window)**
+
+| Scenario | TTFT | Mean ITL | Prefill | Output |
+|---|---|---|---|---|
+| 4-way 512 | 0.34 s | 14.66 ms | 5301 tok/s | aggregate 264 tok/s |
+| 4-way 131072 | 114.5 s | 21.02 ms | 4422 tok/s | aggregate 124 tok/s |
+| Single 512 | 0.17 s | 10.91 ms | 2991 tok/s | 91.7 tok/s |
+| Single 131072 | 31.1 s | 11.68 ms | 4218 tok/s | 85.7 tok/s |
+| Single 1M request (1,024,029 tokens) | 848 s | — | ≈1207 tok/s (end-to-end effective) | — |
+
 **Starting point: first deployment (2026-12-05)**
 
 ![First deployment: Qwen4's first runnable state, HC fusion not yet effective (1-way nine tiers)](assets/perf-baseline-1c-20261205.png)

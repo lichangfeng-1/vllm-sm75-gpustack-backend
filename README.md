@@ -13,6 +13,29 @@
 
 8×Tesla T10 16 GB 上的面板测速读数（llm_speedtest，OpenAI 兼容接口、通用混合题库、每路输出 1024 tokens）：Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 链 · TP8＋DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 显存 7000 MHz（超频）· 150 W 功耗墙。**读数绑定此配置窗口，换硬件或参数不可直接套用。**
 
+**终态配置（在役四合一）**
+
+| 维度 | 配置 |
+|---|---|
+| 硬件 | 8×Tesla T10 16GB（SM75）· PCIe Gen3 · 显存 7000MHz 超频 · 150W 功耗墙 |
+| 模型 | Qwen4-35B-A3B-FP8（MoE，每 token 激活约 3B） |
+| 引擎 | vLLM 0.35（SM75 定制链：上游 VLLM-SM75 基座＋四合一优化） |
+| 并行 | TP8＋DCP2（a2a、interleave 64）＋EP8 |
+| 精度 | FP8 权重 · FP16 激活 · KV fp8_e4m3 |
+| 上下文与批 | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 8 · 长预填阈值 2048 |
+| 显存管理 | gpu-memory-utilization 0.96 · KV 池 1,326,291 tokens |
+| 优化开关（均已验证，env 可逐项回退） | FI PCIe-IPC 战术缓存（M=1）／HC-SP 形状门／QSA mixed prefill／1M GEMM 打分／HC BLOCK_M／GEMM fp16 中间体 |
+
+**终态指标（同上配置窗口）**
+
+| 场景 | TTFT | ITL 均 | 预填充 | 输出 |
+|---|---|---|---|---|
+| 4 并发 512 | 0.34 s | 14.66 ms | 5301 tok/s | 聚合 264 tok/s |
+| 4 并发 131072 | 114.5 s | 21.02 ms | 4422 tok/s | 聚合 124 tok/s |
+| 单路 512 | 0.17 s | 10.91 ms | 2991 tok/s | 91.7 tok/s |
+| 单路 131072 | 31.1 s | 11.68 ms | 4218 tok/s | 85.7 tok/s |
+| 1M 单请求（1,024,029 tokens） | 848 s | — | ≈1207 tok/s（全程有效吞吐） | — |
+
 **演进起点：初次部署（2026-12-05）**
 
 ![初次部署：Qwen4 首个可跑态，HC 未生效（1 并发九档）](assets/perf-baseline-1c-20261205.png)
