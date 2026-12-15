@@ -124,7 +124,9 @@ python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # 组装→�
 
 成功标志：日志尾出现 `GATE_SUMMARY fails=0` 与 `BUILT sha256:…`。
 
-**外部源由构建者自取**（不随仓提供）：基座镜像 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像（构建期拉取）；两件离线构建件的获取与校验见 `docker/gpustack/vendor/README.md`。
+**外部源由构建者自取**（不随仓提供）：基座镜像 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像（构建期拉取）；两件离线构建件的获取与校验见 `docker/gpustack/vendor/README.md`（harness 包在 Releases 资产里，duckdb 轮子走 PyPI）。
+
+> 网络注意：node 镜像默认指向国内镜像源（`docker.m.daocloud.io`）；**境外环境**请覆盖为官方源——`--build-arg NODE_IMAGE=docker.io/library/node@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54`（digest 已在配方里钉死，内容相同）。
 
 构建后门自动执行：镜像内自校（上游链 seal、SM75 扩展 cubin、面板与 sidecar 在位）、`SM75_VERSION` 回显、追加层数 ≤2、镜像体积 ≤40 GB、父镜像 Id 钉定。
 

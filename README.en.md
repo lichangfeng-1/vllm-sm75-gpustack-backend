@@ -133,7 +133,9 @@ python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # stage → b
 
 Success markers: `GATE_SUMMARY fails=0` and `BUILT sha256:…` at the tail of the log.
 
-**External sources are fetched by you** (not shipped): the base image `vllm/vllm-openai:v0.35.0` (36.4 GB) and the node image (pulled during the build); see `docker/gpustack/vendor/README.md` for how to obtain and verify the two offline build items.
+**External sources are fetched by you** (not shipped): the base image `vllm/vllm-openai:v0.35.0` (36.4 GB) and the node image (pulled during the build); see `docker/gpustack/vendor/README.md` for how to obtain and verify the two offline build items (the harness package ships as a Release asset; the duckdb wheel comes from PyPI).
+
+> Network note: the node image defaults to a China mirror (`docker.m.daocloud.io`); **outside mainland China** override it with `--build-arg NODE_IMAGE=docker.io/library/node@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54` (the digest is pinned in the recipe, so the content is identical).
 
 Post-build gates (automatic): in-image self-checks (upstream chain seal, SM75 extension cubins, panel and sidecar present), `SM75_VERSION` echo, appended layers ≤2, image size ≤40 GB, pinned parent Id.
 

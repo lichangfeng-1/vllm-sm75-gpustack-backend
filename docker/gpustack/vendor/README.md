@@ -8,7 +8,7 @@
 
 | 件（放置路径） | 字节 | sha256 | 获取 |
 |---|---|---|---|
-| `harness/dsh-node_modules-0.2.3-alpha.4-linux-x64.tar.gz` | 236,461,641 | `628f71e841fafd17854b0870421d939f37a1cb778a5f683a34afe43cac3542c9` | 本仓 Releases 的 `vendor-harness-0.2.3-alpha.4.tar.gz` 资产；或按 `harness/package.json`＋`harness/package-lock.json` 在 `node:24-bookworm-slim` 内 `npm ci --omit=dev` 后按 `harness/REBUILD.md` 打包 |
+| `harness/dsh-node_modules-0.2.3-alpha.4-linux-x64.tar.gz` | 236,461,641 | `628f71e841fafd17854b0870421d939f37a1cb778a5f683a34afe43cac3542c9` | **本仓 Releases 的 `vendor-harness-0.2.3-alpha.4.tar.gz` 资产**（Latest `pkg-v1.16` 起携带；此前版本在 `pkg-v1.15`）；或按 `harness/package.json`＋`harness/package-lock.json` 在 `node:24-bookworm-slim` 内 `npm ci --omit=dev` 后按 `harness/REBUILD.md` 打包 |
 | `python/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl` | 21,575,132 | `19c5e485e59613b8878d1670bcaa7a010f53c5a4da5ae8e08863e5e529ca6182` | PyPI `duckdb==1.5.6`（cp314 manylinux x86_64 轮子） |
 
 `harness/package.json` 与 `harness/package-lock.json` 随仓提供（依赖树定义，744 条 resolved）。
