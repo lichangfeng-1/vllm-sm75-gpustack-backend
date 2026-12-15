@@ -113,6 +113,8 @@
 
 本仓只维护一条构建路线：**0.34 源码编译链**（`docker/Dockerfile.source-v2`）。它以上游 `vllm` v0.34.0 源码 tarball 为 pristine 输入（**随仓提供**，`ADD` 自动解压），叠加 SM75 改造链（`docker/patch-series-v8`）、overlay 与门控包，预编译快路 `VLLM_USE_PRECOMPILED=1`，构建约 3.5 分钟，**不依赖 vllm-openai 官方镜像**。
 
+> 链口径：实测性能节的读数取自 **vLLM 0.35 SM75 定制链**（上游 VLLM-SM75 构建线＋四合一优化）；本仓随仓交付的构建配方为 0.34 源码链。两条链的 SM75 适配同源（同一上游项目），共用同一门控包与 GPUStack 对接层，构建产物均可按本文档注册为自定义后端。
+
 ```bash
 git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend

@@ -122,6 +122,8 @@ One image, several roles inside GPUStack (live screenshots: 8×T10 + GPUStack v2
 
 This repo maintains exactly one build route: the **0.34 source chain** (`docker/Dockerfile.source-v2`). It uses the upstream `vllm` v0.34.0 source tarball as pristine input (**shipped in this repo**, auto-extracted by `ADD`), layers the SM75 patch series (`docker/patch-series-v8`), overlays and the gated package on top, and uses the precompiled fast path `VLLM_USE_PRECOMPILED=1` (~3.5 minutes). It does **not** depend on the official vllm-openai image.
 
+> Chain scope: the measured-performance readings come from the **vLLM 0.35 SM75 custom chain** (upstream VLLM-SM75 build line + four-in-one optimizations); the build recipe shipped in this repo is the 0.34 source chain. Both chains share the same SM75 adaptation origin (the same upstream project), the same gated package and the same GPUStack integration layer; either build can be registered as a custom backend exactly as described in this document.
+
 ```bash
 git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
