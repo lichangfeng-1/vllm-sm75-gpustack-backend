@@ -13,6 +13,13 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 
 Panel speedtest readings (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request) on 8×Tesla T10 16 GB: Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 chain · TP8 + DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 7000 MHz memory OC · 150 W power cap. **Readings are bound to this configuration window and do not transfer to other hardware or parameters.**
 
+**Pre-optimization baseline (first deployment form, 2026-12-06)**
+
+![Pre-optimization nine-tier baseline (first deployment, concurrency 4)](assets/perf-baseline-4c-20261206.jpg)
+
+- First deployment form (hcfuse-v4 image, no DCP / long-context optimization), concurrency 4: tier 131072 TTFT 99.3 s, ITL **123.9 ms**, 4-way aggregate output only **17.0 tok/s**
+- Versus the current four-in-one form at the same tier (section below): TTFT **114.0 s**, ITL **21.0 ms**, aggregate output **124 tok/s** — long-context aggregate **7.3×**, ITL **-83%**
+
 **Concurrency 4 (4-way aggregate, nine context tiers 512→131072)**
 
 ![4-way nine-tier results](assets/perf-table-4c.png)
