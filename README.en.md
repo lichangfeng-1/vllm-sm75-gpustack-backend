@@ -88,6 +88,30 @@ The stock `vllm/vllm-openai:v0.35.0` image **cannot run Qwen4 models on Tesla T1
 
 fp16 is rejected by gate 1 and bf16 by gate 2. Model-architecture registration alone can be passed with the officially supported `--hf-overrides '{"model_type":"qwen4_exp"}'`; the twin gates below still apply. The SM75 customization chain (the upstream VLLM-SM75 adaptation layer built by this repo) exists exactly for this purpose: adapting QSA and other key paths to FP16/Turing.
 
+## A glimpse of the platform forms
+
+One image, several roles inside GPUStack (live screenshots: 8×T10 + GPUStack v2.3.1 + this repo's panel workbench):
+
+**Performance monitor** — real-time 8-GPU status: P8 at idle (645/405 MHz, ~10 W per card), back to P0 on request
+
+![Performance monitor](assets/panel-monitor.png)
+
+**Quick chat** — single-stream interaction measured at **90.9 tok/s** average generation (0.53 s to first response)
+
+![Quick chat](assets/panel-chat.png)
+
+**DSH workbench** — a model-driven agent workbench (plugins / skills / sandbox, running on Qwen4-35B-A3B-FP8)
+
+![DSH workbench](assets/panel-dsh.png)
+
+**BenchLocal capability evaluation** — a 165-question, 9-category capability radar and per-question scores (comparable side-by-side with historical models)
+
+![BenchLocal capability evaluation](assets/panel-benchlocal.png)
+
+**Hardware topology** — 8-GPU P2P fully connected, PIX within groups and PHB across groups in the NUMA view
+
+![Hardware topology](assets/panel-topology.png)
+
 ## Requirements
 
 - 8× Tesla T10 16 GiB; host RAM ≥ 251 GiB; data disk ≥ 250 GB.
