@@ -13,13 +13,17 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 
 Panel speedtest readings (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request) on 8×Tesla T10 16 GB: Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 chain · TP8 + DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 7000 MHz memory OC · 150 W power cap. **Readings are bound to this configuration window and do not transfer to other hardware or parameters.**
 
-**Starting point: first deployment (2026-12-05) and the problems it exposed**
+**Starting point: first deployment (2026-12-05)**
 
 ![First deployment: Qwen4's first runnable state, HC fusion not yet effective (1-way nine tiers)](assets/perf-baseline-1c-20261205.png)
-![Problem found at first deployment: 4-way long-context field record](assets/perf-baseline-4c-20261206.jpg)
 
-- First deployment day (12-05 00:34, concurrency 1): Qwen4's first runnable state — average output **85.5 tok/s** ("looks like it runs, HC fusion not actually active")
-- The problem found then (4-way long-context field record): tier 131072 ITL **123.9 ms**, aggregate output only **17.0 tok/s**
+- 12-05 00:34 (first deployment night, concurrency 1): Qwen4's first runnable state — average output **85.5 tok/s** ("looks like it runs, HC fusion not actually active")
+
+**Problems exposed by the first deployment (2026-12-07 field record)**
+
+![Problem found: 4-way long-context field record](assets/perf-baseline-4c-20261207.jpg)
+
+- 12-07 02:19 (concurrency 4, production form before the fast-path fix): tier 131072 ITL **123.9 ms**, aggregate output only **17.0 tok/s**
 - Versus the current four-in-one form (section below): long-context aggregate **124 tok/s (7.3×)**, ITL **21.0 ms (-83%)**; single stream 85.5 → 91.7 tok/s (+7.2%)
 
 **Concurrency 4 (4-way aggregate, nine context tiers 512→131072)**
