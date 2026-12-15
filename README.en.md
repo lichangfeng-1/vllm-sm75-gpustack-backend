@@ -11,6 +11,7 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 ## What you get
 
 - **GPUStack custom backend**: run `vllm serve` inside a GPUStack model row, with 8×T10, fp8 KV cache, prefix caching, expert parallel, etc.; validated against Qwen4-35B-A3B-FP8.
+- **0.35 official-base chain builder**: `docker/gpustack/` — official vllm-openai v0.35.0 base + SM75 adaptation + the four-in-one optimizations + panel layer in one image, producing the same terminal image the measured performance was taken on (every optimization is env-gated and individually revertible).
 - **Standalone panel / workbench form**: the same image can start the control panel, Ultra workbench and BenchLocal verifiers via `panel-sidecar.py`.
 - **SM75 adaptation layers**: pcieipc (8-card PCIe-direct allreduce) and incple (AutoRound / INC quantization whitelist); upstream QSA / FlashQLA / scheduler are enabled via environment variables.
 - **Gated optimization package `vllm_sm75`**: adds files only, never overwrites upstream; `VLLM_SM75_OPT=auto` enables validated items only, `0` disables all and equals the upstream baseline.
@@ -118,11 +119,13 @@ One image, several roles inside GPUStack (live screenshots: 8×T10 + GPUStack v2
 - Ubuntu 24.04, NVIDIA driver 580.178.04 (CUDA 13.0; 620.70.10 also verified — when P-State power management is enabled, the NVAPI piece must match the driver version, see `gpustack/args-034-explained-v1.md` §6), Docker 29.x, NVIDIA Container Toolkit 1.2x, GPUStack v2.3.1.
 - A GPU-free build host is recommended (the build never touches the GPUs); `--memory` / `--cpu-quota` caps protect a production host.
 
-## Build (single route: the 0.34 source chain)
+## Build (two routes)
 
-This repo maintains exactly one build route: the **0.34 source chain** (`docker/Dockerfile.source-v2`). It uses the upstream `vllm` v0.34.0 source tarball as pristine input (**shipped in this repo**, auto-extracted by `ADD`), layers the SM75 patch series (`docker/patch-series-v8`), overlays and the gated package on top, and uses the precompiled fast path `VLLM_USE_PRECOMPILED=1` (~3.5 minutes). It does **not** depend on the official vllm-openai image.
+### Route 1: 0.34 source chain (`docker/Dockerfile.source-v2`)
 
-> Chain scope: the measured-performance readings come from the **vLLM 0.35 SM75 custom chain** (upstream VLLM-SM75 build line + four-in-one optimizations); the build recipe shipped in this repo is the 0.34 source chain. Both chains share the same SM75 adaptation origin (the same upstream project), the same gated package and the same GPUStack integration layer; either build can be registered as a custom backend exactly as described in this document.
+Uses the upstream `vllm` v0.34.0 source tarball as pristine input (**shipped in this repo**, auto-extracted by `ADD`), layers the SM75 patch series (`docker/patch-series-v8`), overlays and the gated package on top, and uses the precompiled fast path `VLLM_USE_PRECOMPILED=1` (~3.5 minutes). It does **not** depend on the official vllm-openai image.
+
+> Chain scope: the measured-performance readings come from **Route 2** (vLLM 0.35 SM75 custom chain + four-in-one optimizations). Both routes ship in this repo and share the same gated package and GPUStack integration layer; either build can be registered as a custom backend exactly as described in this document.
 
 ```bash
 git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
@@ -137,6 +140,18 @@ Success marker: `Successfully tagged sm75-vllm034-source-v1:latest` at the tail 
 **External sources are fetched by you** (not shipped): base image `docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel`, pip mirrors (tuna/aliyun), and the precompiled fast-path wheel (`pip download vllm==0.34.0`). The repo ships the build raw materials: the 0.34 source tarball, overlays, patch series, helpers and recipes.
 
 > Route constraint: do **not** stack any overlay other than `vllm/third_party/` onto a 0.30 base route — this repo no longer contains a 0.30 route; the 0.34 code lives in the tarball, and `vllm/third_party/` exists only so the build can assemble overlays.
+
+### Route 2: 0.35 official-base chain (`docker/gpustack/` — the terminal image behind the measured performance)
+
+Starts from the official `vllm/vllm-openai:v0.35.0` base (the build script pins the parent image Id and fails closed), layers the upstream VLLM-SM75 v0.1.7 build inputs (`docker/vllm-main-sm75/`, `docker/vllm-sm75-beta7/`, verbatim), TP8 geometry gates, HC fusion, engine-lite and the gated package; step 10b bakes in the five adopted runtime optimizations (HC-SP shape gate / QSA mixed prefill / 1M GEMM scoring / HC BLOCK_M / GEMM fp16 — all env-gated, default off; byte-identical behaviour when unset); the panel layer is part of the same image (console / DSH workbench / BenchLocal verifiers / LMCache admin). **Terminal image = official base + at most 2 COPY layers.**
+
+```bash
+# Place the two required offline build items per docker/gpustack/vendor/README.md and verify their sha256
+python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx  # stage the whitelisted context only (with COPY-source assertions)
+python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # stage → build → post-build gates
+```
+
+Post-build gates (automatic): in-image self-checks (upstream chain seal, SM75 extension cubins, panel and sidecar present), `SM75_VERSION` echo, appended layers ≤2, image size ≤40 GB, pinned parent Id.
 
 ## Register the backend version in GPUStack
 

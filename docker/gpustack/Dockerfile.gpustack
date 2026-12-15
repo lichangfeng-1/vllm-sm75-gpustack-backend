@@ -1,0 +1,294 @@
+# syntax=docker/dockerfile:1.7
+#
+# Dockerfile.gpustack — vLLM-SM75 v0.1.7 + GPUStack backend additions (cn r1).
+#
+# Chain (mirrors upstream docker/v0.1.7/build.py standard, self-contained):
+#   official base -> main-sm75 (0001/0002/0006 + apply_main 16 sections)
+#   -> beta7 (0007-0011 + 3 new files + patch_flashinfer + planner)
+#   -> release.py seal check (upstream chain integrity, before our edits)
+#   -> TP8 gates -> HC fusion wiring -> engine-lite (option B) -> vllm_sm75 pkg
+#   -> /out delta (absolute-path mirror)
+# Panel stage: node + DSH harness + console (2 defect fixes) + dsh-seed +
+#   sidecar + template.
+# Final stage: FROM base + exactly 2 COPYs (our layer budget <= 2).
+#
+# Build via docker/gpustack/build-gpustack.py (whitelist context + iidfile).
+
+ARG BASE_IMAGE=vllm/vllm-openai:v0.35.0
+ARG NODE_IMAGE=docker.m.daocloud.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+
+# ============================================================================
+# Engine stage
+# ============================================================================
+FROM ${BASE_IMAGE} AS engine
+USER root
+ARG MAX_JOBS=4
+ARG FLASHINFER_VERSION=0.7.6.post1
+
+# 1. Official v0.35.0 native extensions must already carry sm_75 cubins.
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    echo "SITE=$site"; \
+    test "$(cuobjdump --list-elf "$site/vllm/_C_stable_libtorch.abi3.so" | grep -c sm_75)" -ge 1; \
+    test "$(cuobjdump --list-elf "$site/vllm/_moe_C_stable_libtorch.abi3.so" | grep -c sm_75)" -ge 1
+
+# 1b. Pristine snapshot for the /out delta (before any modification).
+RUN site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    mkdir -p /pristine-site/flashinfer; \
+    cp -a "$site/vllm" /pristine-site/vllm; \
+    cp -a "$site/flashinfer/decode.py" /pristine-site/flashinfer/decode.py; \
+    cp -a "$site/vllm_sm75_flashqla.py" /pristine-site/ 2>/dev/null || true; \
+    cp -a "$site/flash_qla_legacy_gdn.so" /pristine-site/ 2>/dev/null || true
+
+# 2. Compile FlashQLA-SM75 GDN prefill extension (PR#16 checkpoint export).
+COPY vllm-main-sm75/flashqla-sm75/ /tmp/flashqla-sm75/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS="$MAX_JOBS" python3 -c \
+      'from torch.utils.cpp_extension import load; load(name="flash_qla_legacy_gdn", sources=["/tmp/flashqla-sm75/gdn_forward.cu"], build_directory="/tmp/flashqla-sm75", extra_cuda_cflags=["-O3"], extra_cflags=["-O3"])'; \
+    cuobjdump --list-elf /tmp/flashqla-sm75/flash_qla_legacy_gdn.so > /tmp/flashqla-sm75/cuobjdump.txt; \
+    cat /tmp/flashqla-sm75/cuobjdump.txt; \
+    test "$(grep -Eo 'sm_[0-9]+' /tmp/flashqla-sm75/cuobjdump.txt | sort -u)" = "sm_75"; \
+    install -m 0644 /tmp/flashqla-sm75/flash_qla_legacy_gdn.so "$site/flash_qla_legacy_gdn.so"; \
+    install -m 0644 /tmp/flashqla-sm75/sm_legacy.py "$site/vllm_sm75_flashqla.py"; \
+    python3 -c 'from vllm_sm75_flashqla import _validate_extension; import flash_qla_legacy_gdn; _validate_extension(flash_qla_legacy_gdn)'; \
+    rm -rf /tmp/flashqla-sm75
+
+# 3. Lock FlashInfer 0.7.6.post1 & strip unused JIT cache packages.
+RUN set -eux; \
+    python3 -c "import importlib.metadata as m; \
+      fi=m.version('flashinfer-python'); fc=m.version('flashinfer-cubin'); \
+      assert fi=='${FLASHINFER_VERSION}', f'Expected flashinfer-python==${FLASHINFER_VERSION}, got {fi}'; \
+      assert fc=='${FLASHINFER_VERSION}', f'Expected flashinfer-cubin==${FLASHINFER_VERSION}, got {fc}'; \
+      print(f'[OK] FlashInfer locked: python={fi}, cubin={fc}')"; \
+    uv pip uninstall --system \
+      flashinfer-jit-cache \
+      flashinfer-jit-cache-sm80 \
+      flashinfer-jit-cache-sm89 \
+      flashinfer-jit-cache-sm90a \
+      flashinfer-jit-cache-sm100a \
+      flashinfer-jit-cache-sm103a \
+      flashinfer-jit-cache-sm120f || true; \
+    python3 -c "import flashinfer; from flashinfer import single_prefill_with_kv_cache; from flashinfer.sampling import top_k_top_p_sampling_from_probs; print('[OK] FlashInfer SM75 API contract verified:', flashinfer.__version__)"
+
+# 4. Main SM75 patches for vLLM v0.35.0.
+COPY vllm-main-sm75/patches/ /tmp/patches/
+COPY vllm-main-sm75/apply_main_sm75.py /tmp/apply_main_sm75.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    install -m 0644 /tmp/patches/qsa_dcp.py "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_dcp.py"; \
+    install -m 0644 /tmp/patches/qsa_sm75_flashinfer_prefill.py "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_sm75_flashinfer_prefill.py"; \
+    install -m 0644 /tmp/patches/gds_eviction.py "$site/vllm/v1/core/gds_eviction.py"; \
+    install -m 0644 /tmp/patches/qwen4_renderer.py "$site/vllm/renderers/qwen4.py"; \
+    patch --directory="$site" --strip=1 --batch --forward --fuzz=0 < /tmp/patches/0001-sm75-flashqla.patch; \
+    patch --directory="$site" --strip=1 --batch --forward --fuzz=0 < /tmp/patches/0002-sm75-flashinfer.patch; \
+    patch --directory="$site" --strip=1 --batch --forward --fuzz=0 < /tmp/patches/0006-qwen4-native-chat.patch; \
+    python3 /tmp/apply_main_sm75.py; \
+    python3 -m compileall -q \
+      "$site/vllm/models/qwen4_exp" \
+      "$site/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py" \
+      "$site/vllm/model_executor/models/qwen3_dflash.py" \
+      "$site/vllm/model_executor/models/qwen3_dflash2.py" \
+      "$site/vllm/model_executor/models/qwen3_dspark.py" \
+      "$site/vllm/model_executor/models/dflash2_sm75.py" \
+      "$site/vllm/model_executor/warmup/qwen4_exp_qsa_warmup.py" \
+      "$site/vllm/v1/core/gds_eviction.py" \
+      "$site/vllm/v1/core/block_pool.py" \
+      "$site/vllm/v1/worker/utils.py" \
+      "$site/vllm/v1/worker/extensible_kv_cache.py" \
+      "$site/vllm/v1/worker/gpu/spec_decode/dspark"; \
+    rm -rf /tmp/patches /tmp/apply_main_sm75.py
+
+# 5. beta7 overlay (0007-0011 + 3 new files + FlashInfer planner patch).
+COPY overlay/ /opt/sm75-release/
+COPY serve_four.py /usr/local/bin/sm75-serve-four
+COPY profiles/ /opt/vllm-sm75/legacy-profiles/
+RUN set -eu; site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    cd "$site"; src=/opt/sm75-release; \
+    sha256sum -c "$src/baseline.sha256"; \
+    for file in 0007-nvfp4.patch 0008-prefill.patch; do \
+        patch -p1 --batch --forward --fuzz=0 < "$src/$file"; \
+    done; \
+    sha256sum -c "$src/prefill.sha256"; \
+    for file in 0009-fp8-concurrency.patch 0010-four-way.patch 0011-ipc-warmup.patch; do \
+        patch -p1 --batch --forward --fuzz=0 < "$src/$file"; \
+    done; \
+    install -m 0644 "$src/qsa_nvfp4_sm75.py" "$src/qsa_prefill_sm75.py" vllm/models/qwen4_exp/nvidia/ops/; \
+    install -m 0644 "$src/sm75_kv_report.py" vllm/v1/; \
+    python3 -B "$src/patch_flashinfer.py"; \
+    python3 -B -c 'import sys; sys.path.insert(0,"/opt/sm75-release"); from install import patch_planner; from pathlib import Path; patch_planner(Path("vllm/v1/core/kv_cache_planning.py"))'
+
+# 6. Upstream chain seal check BEFORE our edits (engine.sha256 covers 16 files
+#    incl. qsa.py; our TP8 gate changes qsa.py afterwards, so verify now).
+RUN set -eu; \
+    python3 -B /opt/sm75-release/release.py standard; \
+    echo "UPSTREAM_CHAIN_SEAL_OK"
+
+# 7. TP8 geometry gates (TP4 hardcodes -> derived, fail-closed asserts).
+COPY engine/apply_tp8_gate.py /tmp/apply_tp8_gate.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/apply_tp8_gate.py "$site"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    rm -f /tmp/apply_tp8_gate.py
+
+# 8. HC fusion wiring (3 new modules + 4 string edits; defaults off).
+COPY engine/hc/ /tmp/hc/
+COPY engine/apply_hc.py /tmp/apply_hc.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/apply_hc.py "$site" /tmp/hc; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/hyperconnection.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/hc_fusion.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/hc_up_fusion.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/hc_gemv_next.py"; \
+    PYTHONPATH="$site" python3 -c 'import vllm.models.qwen4_exp.nvidia.hc_fusion, vllm.models.qwen4_exp.nvidia.hc_up_fusion, vllm.models.qwen4_exp.nvidia.hc_gemv_next; print("HC_IMPORT_OK")'; \
+    PYTHONPATH="$site" VLLM_SM75_HC_FUSION=0 python3 -c 'from vllm.models.qwen4_exp.nvidia.hc_fusion import enabled_for; print("HC_DEFAULT_OFF_NEGCTL_OK")'; \
+    rm -rf /tmp/hc /tmp/apply_hc.py
+
+# 8b. QSA v0.34 selected-pages prefill port (16K..262K; gated, default off).
+COPY engine/qsa034/ /tmp/qsa034/
+COPY engine/apply_qsa034_prefill.py /tmp/apply_qsa034_prefill.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/apply_qsa034_prefill.py "$site" /tmp/qsa034; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa_indexer.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_selected_prefill.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_selected_prefill_fp8.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_flashinfer_prefill.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_fp8_storage.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer_cublas.py"; \
+    PYTHONPATH="$site" python3 -c 'from vllm.models.qwen4_exp.nvidia.ops import qsa_selected_prefill, qsa_selected_prefill_fp8, qsa_flashinfer_prefill, qsa_fp8_storage, qsa_indexer_cublas; print("QSA034_IMPORT_OK")'; \
+    rm -rf /tmp/qsa034 /tmp/apply_qsa034_prefill.py
+
+# 9. Engine-lite option B (monitor + SM75Scheduler + engine hooks + mount).
+COPY engine/engine_lite/ /tmp/engine_lite/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/engine_lite/apply_engine_lite.py "$site" /tmp/engine_lite; \
+    PYTHONPATH="$site" python3 -c 'import vllm.v1.core.sched.scheduler_sm75; import vllm.entrypoints.serve.instrumentator.monitor; print("ENGINE_LITE_IMPORT_OK")'; \
+    rm -rf /tmp/engine_lite
+
+# 10. Gated vllm_sm75 package (entry point vllm.general_plugins; items stay off
+#     unless VLLM_SM75_OPT enables them — the first baseline runs OPT=0).
+COPY payload/ /tmp/payload/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/payload/install_vllm_sm75.py /tmp/payload; \
+    PYTHONPATH="$site" python3 -c 'import vllm_sm75; print("VLLM_SM75_PKG_OK", vllm_sm75.__file__)'; \
+    test -f "$site"/vllm_sm75-0.1.0.dist-info/entry_points.txt; \
+    grep -q "vllm.general_plugins" "$site"/vllm_sm75-0.1.0.dist-info/entry_points.txt; \
+    rm -rf /tmp/payload
+
+# 10b. Adopted runtime optimizations, baked at build time. Same scripts the
+#      12-15 experiment chain used (r20hc -> r22mixed -> r23gemm -> r24bkm ->
+#      r23fp16); order matters and mirrors the chain. Every patch is env-gated
+#      with default off = byte-identical behaviour to the previous stage step.
+COPY engine/apply_hcsp_shaped.py engine/apply_qsa_mixed.py engine/apply_qsa_gemm_logits.py engine/apply_hc_blockm.py engine/apply_qsa_gemm_fp16.py /tmp/opt/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt/apply_hcsp_shaped.py "$site"; \
+    python3 /tmp/opt/apply_qsa_mixed.py "$site"; \
+    python3 /tmp/opt/apply_qsa_gemm_logits.py "$site"; \
+    python3 /tmp/opt/apply_hc_blockm.py "$site"; \
+    python3 /tmp/opt/apply_qsa_gemm_fp16.py "$site"; \
+    python3 -m py_compile \
+      "$site/vllm/models/qwen4_exp/nvidia/model.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa_indexer.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_mixed_prefill.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/hc_fusion.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/hc_up_fusion.py"; \
+    PYTHONPATH="$site" python3 -c 'import vllm.models.qwen4_exp.nvidia.model as m; assert hasattr(m, "_HCSP_SHAPED"); from vllm.models.qwen4_exp.nvidia.ops.qsa_mixed_prefill import try_grouped_attention, try_grouped_indexer; from vllm.models.qwen4_exp.nvidia.ops.qsa_indexer import _prefill_logits_gemm, _qsa_prefill_select_gemm, _GEMM_FP16_ENV; from vllm.models.qwen4_exp.nvidia.hc_fusion import _blockm_size, _down_silu_kernel_bm; from vllm.models.qwen4_exp.nvidia.hc_up_fusion import _up_mix_kernel_bm; assert _GEMM_FP16_ENV == "VLLM_SM75_QSA_PREFILL_GEMM_FP16"; print("OPT_CHAIN_IMPORT_OK")'; \
+    rm -rf /tmp/opt
+
+# 11. Build the /out engine delta (absolute-path mirror; changed files only).
+COPY mk_out_diff.py /tmp/mk_out_diff.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/mk_out_diff.py "$site"; \
+    mkdir -p /out/usr/local/bin /out/opt/sm75-release; \
+    cp -a /usr/local/bin/sm75-serve-four /out/usr/local/bin/; \
+    cp -a /opt/sm75-release/release.py /opt/sm75-release/engine.sha256 /out/opt/sm75-release/; \
+    find /out -type f | wc -l
+
+# ============================================================================
+# Panel stage
+# ============================================================================
+FROM ${NODE_IMAGE} AS nodebin
+
+FROM ${NODE_IMAGE} AS harness
+WORKDIR /opt/harness
+# 离线 vendor（up-sync 到现役同版）：DSH 0.2.3-alpha.4 本地构建树
+# （取自现役镜像 /opt/harness/node_modules，a5c80d0）。构建期零联网，sha 钉死。
+COPY vendor/harness/dsh-node_modules-0.2.3-alpha.4-linux-x64.tar.gz /tmp/nm.tgz
+RUN --network=none set -eux; \
+    echo "628f71e841fafd17854b0870421d939f37a1cb778a5f683a34afe43cac3542c9  /tmp/nm.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/nm.tgz -C /opt/harness; \
+    rm -f /tmp/nm.tgz
+
+FROM ${BASE_IMAGE} AS panel
+USER root
+
+COPY --from=nodebin /usr/local/bin/node /out/usr/local/bin/node
+COPY --from=harness /opt/harness/node_modules /out/opt/harness/node_modules
+RUN set -eu; \
+    ln -s /opt/harness/node_modules/pnpm/bin/pnpm.mjs /out/usr/local/bin/pnpm; \
+    test -f /out/opt/harness/node_modules/@deepseek-ai/dsh/lib/bin.js; \
+    /out/usr/local/bin/node -e "const v=require('/out/opt/harness/node_modules/@deepseek-ai/dsh/package.json').version; \
+      if(v!=='0.2.3-alpha.4'){console.error('DSH '+v);process.exit(19)}; console.log('DSH_VERSION_OK',v)"
+
+COPY console/ /out/opt/sm75-workbench/console
+COPY panel-profiles/ /out/opt/sm75-workbench/profiles
+COPY panel-profiles/ /out/opt/vllm-sm75/profiles
+COPY vllm/ /out/opt/sm75-workbench/vllm
+COPY extensions/ /out/opt/sm75-workbench/extensions/
+COPY dsh-seed/ /out/opt/sm75-workbench/dsh-seed
+COPY benchlocal-native/ /out/opt/sm75-workbench/benchlocal-native
+COPY benchlocal-verifiers/ /out/opt/sm75-workbench/benchlocal-verifiers
+COPY lmcache/ /out/opt/sm75-workbench/lmcache
+COPY vendor/python/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl /tmp/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
+RUN --network=none set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    uv pip install --system --target "/out${site}" /tmp/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl; \
+    rm -f /tmp/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
+COPY panel-sidecar.py /out/opt/vllm-sm75/panel-sidecar.py
+COPY template/qwen38-next-high-compat.jinja /out/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja
+
+RUN --network=none set -eux; \
+    NODE_BIN=/out/usr/local/bin/node; \
+    "$NODE_BIN" /out/opt/sm75-workbench/console/install-native-plugins.mjs /out/opt/harness/node_modules /out/opt/sm75-workbench/console /opt/sm75-workbench/console; \
+    "$NODE_BIN" /out/opt/sm75-workbench/console/verify-client-bundles.mjs /out/opt/harness/node_modules; \
+    "$NODE_BIN" --check /out/opt/sm75-workbench/console/server.mjs; \
+    "$NODE_BIN" --check /out/opt/sm75-workbench/console/public/app.js; \
+    chmod 0755 /out/opt/vllm-sm75/panel-sidecar.py; \
+    test -f /out/opt/sm75-workbench/console/public/index.html; \
+    test -f /out/opt/sm75-workbench/vllm/entrypoints/serve/instrumentator/dashboard.html; \
+    test -f /out/opt/sm75-workbench/extensions/speedtest/manifest.json; \
+    test -f /out/opt/sm75-workbench/dsh-seed/plugins/dsh-firecrawl/index.js; \
+    test -f /out/opt/sm75-workbench/dsh-seed/plugins/dsh-mineru/index.js; \
+    test -f /out/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja; \
+    grep -q "sm75ToggleTheme" /out/opt/sm75-workbench/console/public/app.js; \
+    echo "PANEL_STAGE_OK"
+
+# ============================================================================
+# Final stage — official base + exactly two COPY layers
+# ============================================================================
+FROM ${BASE_IMAGE}
+COPY --from=engine /out/ /
+COPY --from=panel /out/ /
+
+ARG SM75_IMAGE_VERSION=v0.1.7-cn-r3
+ENV SM75_EDITION=gpustack \
+    SM75_VERSION=${SM75_IMAGE_VERSION} \
+    VLLM_SM75_QSA_FLASHINFER_PREFILL=1
+LABEL org.opencontainers.image.title="vLLM-SM75 v0.1.7 GPUStack backend (cn)" \
+      org.opencontainers.image.version="${SM75_IMAGE_VERSION}" \
+      org.opencontainers.image.description="vLLM 0.35.0 SM75 (upstream v0.1.7 chain) + TP8 gates + HC fusion (default off) + GPUStack panel" \
+      org.opencontainers.image.source="fork of https://github.com/fishensw/VLLM-SM75" \
+      io.vllm-sm75.release="0.1.7" \
+      io.sm75.gpustack.fork="gpustack-cn" \
+      io.sm75.gpustack.parent="d2e6617"
+ENTRYPOINT ["python3","/opt/vllm-sm75/panel-sidecar.py","python3","-m","vllm.entrypoints.cli.main","serve"]
