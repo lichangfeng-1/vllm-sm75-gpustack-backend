@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "SearXNG search",
-    "description": "Routes the web_search tool to a self-hosted SearXNG instance instead of the shipped DeepSeek search"
-  }
-}

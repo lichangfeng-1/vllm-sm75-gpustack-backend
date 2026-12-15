@@ -10,11 +10,10 @@
 
 ## 你得到什么
 
+- **一条可复现的构建路线**：`docker/gpustack/`——官方 vllm-openai v0.35.0 基座＋SM75 适配＋四合一优化＋面板层一体，产出与「实测性能」同款的终态镜像（官方基座＋至多 2 层 COPY；各优化 env 门控、可逐项回退）。
 - **GPUStack 自定义后端**：在 GPUStack 模型行里跑 `vllm serve`，支持 8×T10、fp8 KV、prefix caching、expert parallel 等；现役验证模型为 Qwen4-35B-A3B-FP8。
-- **0.35 官方基座链构建器**：`docker/gpustack/`——官方 vllm-openai v0.35.0 基座＋SM75 适配＋四合一优化＋面板层一体，产出与「实测性能」同款的终态镜像（各优化 env 门控、可逐项回退）。
-- **独立面板 / 工作台形态**：同一镜像可用 `panel-sidecar.py` 起控制面板、Ultra 工作台与 BenchLocal 校验器。
-- **SM75 适配层**：pcieipc（八卡 PCIe 直连 allreduce）与 incple（AutoRound / INC 量化白名单）；上游 QSA / FlashQLA / 调度器由环境变量启用。
-- **门控优化包 `vllm_sm75`**：只新增、不覆盖上游文件；`VLLM_SM75_OPT=auto` 只开已验证项，`0` 全关等于原基线。
+- **一体面板形态**：同一镜像自带控制台、DSH 工作台与 BenchLocal 校验器（`panel-sidecar.py` 按 env 拉起）。
+- **门控优化包 `vllm_sm75`**（镜像内 `payload/`）：只新增、不覆盖上游文件；`VLLM_SM75_OPT=auto` 只开已验证项，`0` 全关等于原基线。
 
 ## 实测性能（8×Tesla T10）
 
@@ -107,40 +106,25 @@
 ## 运行环境
 
 - 8×Tesla T10 16 GiB／卡；主机内存 ≥ 251 GiB；数据盘 ≥ 250 GB。
-- Ubuntu 24.04、NVIDIA 驱动 580.178.04（CUDA 13.0；实录 620.70.10 亦验证可用——启用 P-State 功耗管理时 NVAPI 件须与驱动版本对齐，见 `gpustack/args-034-explained-v1.md` §六）、Docker 29.x、NVIDIA Container Toolkit 1.2x、GPUStack v2.3.1。
+- Ubuntu 24.04、NVIDIA 驱动 580.178.04（CUDA 13.0；实录 620.70.10 亦验证可用——启用宿主级 P-State 功耗管理时 NVAPI 件须与驱动版本对齐）、Docker 29.x、NVIDIA Container Toolkit 1.2x、GPUStack v2.3.1。
 - 构建宿主建议零 GPU 占用（构建不碰显卡）；`--memory`/`--cpu-quota` 封顶护生产宿主。
 
-## 构建（两条路线）
-
-### 路线一：0.34 源码链（`docker/Dockerfile.source-v2`）
-
-以上游 `vllm` v0.34.0 源码 tarball 为 pristine 输入（**随仓提供**，`ADD` 自动解压），叠加 SM75 改造链（`docker/patch-series-v8`）、overlay 与门控包，预编译快路 `VLLM_USE_PRECOMPILED=1`，构建约 3.5 分钟，**不依赖 vllm-openai 官方镜像**。
-
-> 链口径：实测性能节的读数取自**路线二**（vLLM 0.35 SM75 定制链＋四合一优化）；两条路线均随仓交付，共用同一门控包与 GPUStack 对接层，构建产物均可按本文档注册为自定义后端。
-
-```bash
-git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
-cd vllm-sm75-gpustack-backend
-bash docker/build-034-v1.sh stage    # 组装构建上下文（含完整性断言）
-bash docker/build-034-v1.sh build    # docker build，产出 sm75-vllm034-source-v1:latest
-bash docker/build-034-v1.sh verify   # 镜像内自校（vllm 版本＋关键件在位）
-```
-
-成功标志：`build` 日志尾出现 `Successfully tagged sm75-vllm034-source-v1:latest`。
-
-**外部源由构建者自取**（不随仓提供）：基座镜像 `docker.1ms.run/pytorch/pytorch:2.11.0-cuda13.0-cudnn9-devel`、pip 依赖源（tuna/aliyun）、快路预编译 wheel（`pip download vllm==0.34.0`）。仓内提供的是构建原材料：0.34 源码 tarball、overlay、patch-series、helpers、配方。
-
-> 路线硬约束：**不要**把仓内 `vllm/third_party/` 之外的任何 overlay 叠到 0.30 基座路线上——本仓已不含 0.30 路线；0.34 代码在 tarball 里，`vllm/third_party/` 仅供构建期组装 overlay 用。
-
-### 路线二：0.35 官方基座链（`docker/gpustack/`·实测性能同款终态镜像）
+## 构建（0.35 官方基座链·实测性能同款终态镜像）
 
 以官方 `vllm/vllm-openai:v0.35.0` 为基座（构建脚本钉父镜像 Id，不符即失败），叠加上游 VLLM-SM75 v0.1.7 构建输入（`docker/vllm-main-sm75/`、`docker/vllm-sm75-beta7/`，随仓原文）、TP8 几何门、HC 融合、engine-lite 与门控包；第 10b 步吸收五项已采纳运行时优化（HC-SP 形状门／QSA mixed prefill／1M GEMM 打分／HC BLOCK_M／GEMM fp16——全部 env 门控、默认关，未设 env 时与未打补丁逐字节等价）；面板层同镜像一体（控制台／DSH 工作台／BenchLocal 校验器／LMCache 管理）。**终态镜像＝官方基座＋至多 2 层 COPY**。
 
 ```bash
-# 离线构建件两件必需，按 docker/gpustack/vendor/README.md 放置并校验 sha
+git clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
+cd vllm-sm75-gpustack-backend
+# 离线构建件两件必需，按 docker/gpustack/vendor/README.md 放置并校验 sha256
 python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx  # 仅组装白名单上下文（含 COPY 源解析断言）
 python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # 组装→构建→构建后门
+# 或产出成品 tag：--tag vllm-sm75-gpustack:v0.1.7-cn
 ```
+
+成功标志：日志尾出现 `GATE_SUMMARY fails=0` 与 `BUILT sha256:…`。
+
+**外部源由构建者自取**（不随仓提供）：基座镜像 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像（构建期拉取）；两件离线构建件的获取与校验见 `docker/gpustack/vendor/README.md`。
 
 构建后门自动执行：镜像内自校（上游链 seal、SM75 扩展 cubin、面板与 sidecar 在位）、`SM75_VERSION` 回显、追加层数 ≤2、镜像体积 ≤40 GB、父镜像 Id 钉定。
 
@@ -148,8 +132,8 @@ python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # 组装→�
 
 server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 控制面 :8180，worker 挂 GPU）。注册自定义后端版本时填：
 
-- **版本名**：`sm75-qwen4-dshcfg-v1-custom`（数字形态＋`-custom` 后缀，告诉平台镜像内无 Ray）
-- **镜像**：`sm75-vllm034-source-v1:latest`（或你 build 出的 tag）
+- **版本名**：`sm75-qwen4-v035-custom`（数字形态＋`-custom` 后缀，告诉平台镜像内无 Ray）
+- **镜像**：`vllm-sm75-gpustack:v0.1.7-cn`（或你 build 出的 tag）
 - **入口覆盖**：`python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve`（不设面板开关时行为与留空一致）
 - **框架**：CUDA
 
@@ -159,14 +143,12 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 在 GPUStack 模型行的「后端参数」与「环境变量」里整块粘贴：
 
-- 参数：`gpustack/args-paste-v1.txt`（A 路线：保留图像、关闭视频）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。
-- 环境变量：`gpustack/env-paste-v1.txt`。**末行 `GPUSTACK_MODEL_VRAM_CLAIM` 是硬性项**，没有它平台按启发式算出超额显存需求、模型一直排队且界面不报错。
-- 要面板 / 工作台 / 校验器：再加 `gpustack/env-paste-panel-v1.txt`。
-- **逐项说明（每个参数／环境变量是干什么的、取值怎么定、改了会怎样）**：见 [gpustack/args-034-explained-v1.md](gpustack/args-034-explained-v1.md)。
+- 参数：`gpustack/args-paste-v1.txt`（Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8 · DCP2 · 1M 上下文实跑配置，去掉部署特定地址/端口/对外名）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。
+- 环境变量：`gpustack/env-paste-v1.txt`（含面板键）。**`GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值是硬性项**，没有它们平台按启发式算出超额需求、模型一直排队且界面不报错；换机器按实测重算。
+- 调整点：`--max-model-len`／`--gpu-memory-utilization` 按显存与上下文需求改；`--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门；4 路长档聚合用 DCP2（`--decode-context-parallel-size=2`），1 路可设 1；不要面板时 `SM75_PANEL_AUTOSTART=0` 并删 `SM75_*CONSOLE*`／`SM75_EXTENSIONS` 组；`FIRECRAWL_URL`／`MINERU_URL` 指向你自己的搜索/解析服务（不用置空即可）。
+- 与上游语义一致的引擎参数（`--max-num-batched-tokens`、`--compilation-config` 等）以上游 vLLM 0.35 文档为准；本仓定制开关的权威源是 `docker/gpustack/engine/apply_*.py` 与 `docker/gpustack/payload/vllm_sm75/README.md`。
 
-粘贴块改过之后跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏（行形态／键唯一／行数／尾补参数排除等门）。
-
-> **0.34 源码链的后端参数**：上面的 `args-paste-*.txt` 是 0→1 基线块的写法示例；0.34 链的引擎参数起点见 `gpustack/args-034-example-v1.txt`（Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8 实跑配置，去掉部署特定地址/端口/对外名）。按你的模型与显存调整 `--max-model-len`、`--kv-cache-memory-bytes`、`--tensor-parallel-size`；`--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门。环境变量仍用 `env-paste-v1.txt`（末行 `GPUSTACK_MODEL_VRAM_CLAIM` 硬性项，换机器按实测重算）。
+粘贴块改过之后跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏（行形态／键唯一／行数／尾补参数排除／常量表逐字有序等门）。
 
 ## 许可与归属
 

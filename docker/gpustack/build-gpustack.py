@@ -30,7 +30,7 @@ BASE = "vllm/vllm-openai:v0.35.0"
 # 复核意见 R0 钉定口径：基座 config digest = sha256:626d4b15…
 # （上游 build.py 旧钉 0096fc94… 已不匹配当前 tag 所服务的镜像；补篇/复核意见以 626d4b15 为准。）
 BASE_ID = "sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56"
-TAG = "vllm-sm75-gpustack:v0.1.7-cn-r15"
+TAG = "vllm-sm75-gpustack:v0.1.7-cn"
 TEMPLATE = V017 / "ultra/runtime/templates/qwen38-next-high-compat.jinja"
 BINARY_SUFFIXES = {".png", ".ico", ".so", ".wasm", ".gz", ".tgz", ".tar", ".xz", ".zst", ".whl"}
 TEXT_SUFFIXES = {".py", ".js", ".mjs", ".json", ".html", ".css", ".jinja", ".sha256",

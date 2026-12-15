@@ -1,6 +1,6 @@
 # GPUStack 自定义后端注册卡 · vllm-sm75-gpustack
 
-在 GPUStack **v2.3.1** 上注册一枚自定义 vLLM 后端（0.34 源码链镜像），把 SM75 八卡档位带进平台。
+在 GPUStack **v2.3.1** 上注册一枚自定义 vLLM 后端（0.35 官方基座链镜像），把 SM75 八卡档位带进平台。
 **入口覆盖按形态决定**（面板形态必须覆写，不用面板可留空，见 §一），**执行命令留空**。
 
 > 本文源码行号一律取 **GPUStack v2.2.3 正式版源码**（上游正式版；本仓不含这些文件）；开发态检出行号不同，别混用。v2.3.0／v2.3.1 已实测兼容，注册字段、版本名、镜像与入口不变。
@@ -10,8 +10,8 @@
 | 字段（界面名 ／ 接口键） | 填什么 | 为什么 |
 |---|---|---|
 | 后端类型 type | 自定义（custom） | 不走内置镜像目录，镜像由这个仓构建 |
-| 版本名 backend_version | `sm75-qwen4-dshcfg-v1-custom` | 数字形态＋`-custom` 后缀。GPUStack 用版本名是否含 `-custom` 判断镜像内有无 Ray：不含一律回落 Ray，而标准镜像不带 Ray。加 `-custom` 就是把"镜像里没有 Ray"告诉平台 |
-| 镜像名称 image_name | `sm75-vllm034-source-v1:latest`（或你 build 出的 tag） | 完整 tag 写进这一个字段，不拆成"仓库＋标签"两处。镜像含面板负载与扩展模块，同一枚可承担"跑模型／起面板／起校验容器／Ultra 工作台"四种角色 |
+| 版本名 backend_version | `sm75-qwen4-v035-custom` | 数字形态＋`-custom` 后缀。GPUStack 用版本名是否含 `-custom` 判断镜像内有无 Ray：不含一律回落 Ray，而标准镜像不带 Ray。加 `-custom` 就是把"镜像里没有 Ray"告诉平台 |
+| 镜像名称 image_name | `vllm-sm75-gpustack:v0.1.7-cn`（或你 build 出的 tag） | 完整 tag 写进这一个字段，不拆成"仓库＋标签"两处。镜像含面板负载与扩展模块，同一枚可承担"跑模型／起面板／起校验容器／工作台"多种角色 |
 | 框架 custom_framework | `CUDA` | 该字段用于部署与兼容性检查 |
 | 入口覆盖 entrypoint | 推荐 `python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve` | GPUStack 用这一格**整条覆盖**镜像 ENTRYPOINT。包装只在模型行设了 `SM75_PANEL_AUTOSTART=1` 时先把面板拉到后台，其余时候原样 exec serve，所以不设开关时行为与"留空"完全一致。**留空**仍是合法形态（只有模型、没有面板） |
 | 执行命令 run_command | 留空 | 留空＝沿用 GPUStack 内置默认命令与版本门参数；填了才进替换分支，内置拼装被顶掉 |
@@ -43,9 +43,9 @@ vllm serve  <模型路径>  <GPUStack 版本门参数>  <后端参数粘贴块> 
 
 | 字段 | 填什么 |
 |---|---|
-| 后端版本 | `sm75-qwen4-dshcfg-v1-custom` |
-| 后端参数 | 0.34 链起点见 `gpustack/args-034-example-v1.txt`；0→1 基线块写法示例见 `gpustack/args-paste-v1.txt`。一行一条，**行内任何位置不得含空格或制表**；值一律等号形，JSON 值必须写成 `--flag={…}` 紧贴等号，不许写 `--flag {…}` |
-| 环境变量 | 整块粘贴 `gpustack/env-paste-v1.txt`（一行一条 `KEY=VALUE`）**末行 `GPUSTACK_MODEL_VRAM_CLAIM` 是硬性项，不许省**：没有它，平台按启发式算出超额显存需求，模型会一直排队、界面不报错也不给原因。换机器按实测重算该值 |
+| 后端版本 | `sm75-qwen4-v035-custom` |
+| 后端参数 | 整块粘贴 `gpustack/args-paste-v1.txt`（0.35 链实跑配置：Qwen4-35B-A3B-FP8·8×T10·TP8+EP8·DCP2·1M 上下文）。一行一条，**行内任何位置不得含空格或制表**；值一律等号形，JSON 值必须写成 `--flag={…}` 紧贴等号，不许写 `--flag {…}` |
+| 环境变量 | 整块粘贴 `gpustack/env-paste-v1.txt`（一行一条 `KEY=VALUE`，含 `GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值，**不许省**：没有它们，平台按启发式算出超额显存需求，模型会一直排队、界面不报错也不给原因。换机器按实测重算） |
 | 投机解码 | 不启用 |
 | 副本数／worker | 1 台 8 卡 worker，`--tensor-parallel-size=8` 已在参数块里 |
 
@@ -71,7 +71,7 @@ bash gpustack/lint-paste-v1.sh --args gpustack/args-paste-v1.txt
 
 | 门禁 | 秒级探针 | 判据 |
 |---|---|---|
-| 镜像在服务器可用 | `docker images sm75-vllm034-source-v1` | 有该 tag；否则先 build/load |
+| 镜像在服务器可用 | `docker images vllm-sm75-gpustack` | 有该 tag；否则先 build/load |
 | 容器按 GPUStack 形态起来 | GPUStack 实例页看容器状态＋`docker ps` | host 网络、特权、`--shm-size=64g`、restart 不自动拉起 |
 | shm 真值 | 容器内 `df -h /dev/shm` | 64 GiB；不是则 `GPUSTACK_MODEL_RUNTIME_SHM_SIZE_GIB` 未生效 |
 | env 真值 | 引擎进程 `/proc/<pid>/environ` | 粘贴块键值逐一在位；面板回显不算证据 |
