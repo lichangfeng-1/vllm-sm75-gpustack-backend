@@ -17,7 +17,7 @@ Panel speedtest readings (llm_speedtest, OpenAI-compatible API, general-mixed qu
 
 ![First deployment: Qwen4's first runnable state, HC fusion not yet effective (1-way nine tiers)](assets/perf-baseline-1c-20261205.png)
 
-- 12-05 00:34 (first deployment night, concurrency 1): Qwen4's first runnable state — average output **85.5 tok/s** ("looks like it runs, HC fusion not actually active")
+- 12-05 00:34 (first deployment night, concurrency 1): Qwen4's first runnable state — **reusing the existing Qwen3.8-line optimizations (vLLM 0.34 custom chain)** as-is — average output **85.5 tok/s** ("looks like it runs, HC fusion not actually active")
 
 **Problems exposed by the first deployment (2026-12-07 field record)**
 
