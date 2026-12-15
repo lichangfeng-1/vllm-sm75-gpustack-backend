@@ -9,10 +9,36 @@
 - **SM75 适配层**：pcieipc（八卡 PCIe 直连 allreduce）与 incple（AutoRound / INC 量化白名单）；上游 QSA / FlashQLA / 调度器由环境变量启用。
 - **门控优化包 `vllm_sm75`**：只新增、不覆盖上游文件；`VLLM_SM75_OPT=auto` 只开已验证项，`0` 全关等于原基线。
 
+## 实测性能（8×Tesla T10）
+
+8×Tesla T10 16 GB 上的面板测速读数（llm_speedtest，OpenAI 兼容接口、通用混合题库、每路输出 1024 tokens）：Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 链 · TP8＋DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 显存 7000 MHz（超频）· 150 W 功耗墙。**读数绑定此配置窗口，换硬件或参数不可直接套用。**
+
+**4 并发（4 路聚合，512→131072 输入九档）**
+
+![4 并发九档结果（面板测速）](assets/perf-table-4c.png)
+![4 并发首字时间对比](assets/perf-4c-ttft.png)
+![4 并发输出吞吐对比](assets/perf-4c-decode.png)
+
+- 131072 档：TTFT **114.0 s**（同口径基础链 176.5 s，**-35%**）；4 路输出聚合 **124 tok/s**（基础链 92 tok/s，**+35%**）
+- 512 档：TTFT 0.34 s；4 路聚合输出 269 tok/s
+
+**1 并发（单流）**
+
+![1 并发九档结果（面板测速）](assets/perf-table-1c.png)
+![1 并发预填充吞吐对比](assets/perf-1c-prefill.png)
+![1 并发输出吞吐对比](assets/perf-1c-decode.png)
+
+- 输出 86–92 tok/s；预填充峰值约 7.9k tok/s（12-14 初版约 5.0k tok/s）
+- 优化对单路交互零回退：四合一与基础链曲线重合
+
+**1M 上下文单请求**（prompt 1,024,029 tokens，流式直发）：预填完成 **848 s**（约 14 分钟），131072 档回归无损；未启用长上下文 GEMM 打分路径时同一请求需 >20 分钟（外推）。
+
+> 口径：对比图为**链内里程碑**对比——vLLM 0.35 SM75 初版（12-14）／基础链·四合一前（12-15）／四合一（12-15）；初版单请求输出 512 tokens、其余 1024（速度口径可比）。
+
 ## 运行环境
 
 - 8×Tesla T10 16 GiB／卡；主机内存 ≥ 251 GiB；数据盘 ≥ 250 GB。
-- Ubuntu 24.04、NVIDIA 驱动 580.178.04（CUDA 13.0）、Docker 29.x、NVIDIA Container Toolkit 1.2x、GPUStack v2.3.1。
+- Ubuntu 24.04、NVIDIA 驱动 580.178.04（CUDA 13.0；实录 620.70.10 亦验证可用——启用 P-State 功耗管理时 NVAPI 件须与驱动版本对齐，见 `gpustack/args-034-explained-v1.md` §六）、Docker 29.x、NVIDIA Container Toolkit 1.2x、GPUStack v2.3.1。
 - 构建宿主建议零 GPU 占用（构建不碰显卡）；`--memory`/`--cpu-quota` 封顶护生产宿主。
 
 ## 构建（唯一路线：0.34 源码链）

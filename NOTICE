@@ -5,6 +5,7 @@
 ## 一、上游归属
 
 - **VLLM-SM75**（上游基座与 SM75 适配）：https://github.com/fishensw/VLLM-SM75 ，标签 v0.1.7-beta2（上游自述预发布版），Apache License 2.0（全文见仓根 LICENSE）。上游基座 vLLM 0.30.0，commit ced6857afa0ea7b2e3f0846a62e1394e90f15607。
+  - 本仓另有基于该仓 **v0.1.7 / v0.1.8-beta** 构建线的镜像与实测工作：构建输入为其 `docker/vllm-main-sm75`（源码编译 FlashQLA 与补丁 0001/0002/0005/0006）、`docker/vllm-sm75-beta7` overlay（补丁 0007–0011 等）与 `docker/v0.1.7`、`docker/v0.1.8` 构建脚本，均按上游原文使用、未改写；README「实测性能」节读数即在该构建线（SM75 定制链）上测得。
 - **vLLM**（0.34 源码链的 pristine 输入）：上游 vLLM 项目，v0.34.0 源码 tarball 随仓提供（`vllm-0.34.0.tar.gz`），Apache License 2.0。
 - **FlashInfer**（pcieipc PCIe-IPC allreduce 回填）：https://github.com/flashinfer-ai/flashinfer ，Apache License 2.0。
 - **FlashQLA SM75**（`vllm/third_party/flash_qla_sm75`，构建期组装 overlay 用的 CUDA GDN 实现）：vendored 自 https://github.com/1CatAI/1Cat-vLLM ，commit 187b932dbd11940f0bcf52fb3675dd47fd69f313，MIT License（全文见该目录 `LICENSE`）。
@@ -12,6 +13,10 @@
 - **LMCache**（`ultra/source/lmcache` 与 `console/lmcache_probe.py` 的集成与兼容补丁）：https://github.com/LMCache/LMCache ，基线 tag v0.5.5-cu129，Apache License 2.0；packed-KV 兼容补丁为本地 backport（非上游已发布修复，见 `ultra/source/lmcache/patches/README.md`）。
 - **SQL_LLM_benchmark**（面板 SQL 判分扩展的上游页面）：https://github.com/wangxian001/SQL_LLM_benchmark ，commit 2aa49062f411928acd02d90ac8dddffe1b77a00e（V1.2.4）；本地补丁只改判分器选查询逻辑（见 `gpustack/layers/panel/extensions/sql/UPSTREAM-*.md`）。
 - **llm_speedtest**（面板测速扩展的上游页面与后端）：https://github.com/gengchaogit/llm_speedtest ，v3.5；本地集成不改页面字节（见 `gpustack/layers/panel/extensions/speedtest/UPSTREAM.md`）。
+- **DeepSeek DSH**（`@deepseek-ai/dsh`，面板/工作台运行时）：v0.2.3-alpha.4，**MIT License**（随包 LICENSE 声明；镜像内分发其未修改的 node_modules 构建件）。
+- **Node.js**（面板 sidecar 运行时，构建期从官方分发源获取未修改的 Linux x64 发布件）：https://nodejs.org/ ，MIT License。
+- **pnpm**（随 DSH node_modules 分发的包管理器，仅工作台内部使用）：https://pnpm.io/ ，MIT License。
+- **DuckDB**（面板 SQL 判分扩展内嵌引擎，cp314 轮子随构建上下文提供）：https://duckdb.org/ ，MIT License。
 - **nvidia-pstated**（GPU P-State 功耗守护，`POWER_MODE=pstate` 时由容器内监督器调用）：https://github.com/sasha0552/nvidia-pstated ，v1.0.9，**GPL-3.0-only**；镜像构建期下载并重分发其未修改的发布二进制（归属与许可声明见 `docker/helpers/nvidia-pstated.NOTICE`）。本仓的 `docker/helpers/pstate-supervisor.sh`／`pstate-entrypoint.sh` 是对它的容器内包装（读 vLLM `/metrics` 与 GPU util 判空闲、切 P8/升回），不修改 pstated 本体。
 - 针对 SM75／T10 硬件的运行期优化（pcieipc、incple、QSA 系列等）来自上游树，不属本仓二次开发。
 - 上游作者与其第三方依赖的原始许可声明保留在各文件头部，本仓不移除、不改写。
@@ -26,3 +31,13 @@
 - `tests/`：selector 与构建期测试。
 
 构建与运行期的完整步骤见仓根 README；后端注册字段逐项说明见 `gpustack/backend-version-card-v1.md`。
+
+## 三、致谢
+
+- **VLLM-SM75 作者（fishensw）**：其 SM75 适配链是本项目 0.35 构建线的前提；本项目在 8×T10 上完成环境探测并回传数据后，作者据此发布 v0.1.8-beta（TP8/DCP4 原生支持、Direct DCP、融合 MoE token_alpha 等），本项目完成其 8 卡验证——一次上下游协作闭环，特此致谢。
+- **llm_speedtest（gengchaogit）与 SQL_LLM_benchmark（wangxian001）**：面板测速与 SQL 判分扩展的上游实现。
+- **FlashQLA-SM75（1CatAI）、vllm-turing（cookjohn）**：GDN/张量核相关内核来源。
+- **LMCache 与 nvidia-pstated 社区**：缓存分离与 GPU P-State 功耗管理的上游实现。
+- **DeepSeek（DSH）、vLLM 项目与 FlashInfer 团队、Qwen 模型团队**：工作台运行时、推理引擎与内核库、验证模型的基础设施。
+
+上述组件的原始许可声明保留在各文件头部与随包 LICENSE 中，本仓不移除、不改写。

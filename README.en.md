@@ -9,10 +9,45 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 - **SM75 adaptation layers**: pcieipc (8-card PCIe-direct allreduce) and incple (AutoRound / INC quantization whitelist); upstream QSA / FlashQLA / scheduler are enabled via environment variables.
 - **Gated optimization package `vllm_sm75`**: adds files only, never overwrites upstream; `VLLM_SM75_OPT=auto` enables validated items only, `0` disables all and equals the upstream baseline.
 
+## Measured performance (8× Tesla T10)
+
+Panel speedtest readings (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request) on 8×Tesla T10 16 GB: Qwen4-35B-A3B-FP8 · vLLM 0.35 SM75 chain · TP8 + DCP2 · KV fp8_e4m3 · max-model-len 1,048,576 · 7000 MHz memory OC · 150 W power cap. **Readings are bound to this configuration window and do not transfer to other hardware or parameters.**
+
+**Concurrency 4 (4-way aggregate, nine context tiers 512→131072)**
+
+![4-way nine-tier results](assets/perf-table-4c.png)
+![4-way TTFT comparison](assets/perf-4c-ttft.png)
+![4-way output throughput comparison](assets/perf-4c-decode.png)
+
+- Tier 131072: TTFT **114.0 s** (same-config base chain 176.5 s, **-35%**); aggregate output **124 tok/s** (base chain 92 tok/s, **+35%**)
+- Tier 512: TTFT 0.34 s; aggregate output 269 tok/s
+
+**Concurrency 1 (single stream)**
+
+![1-way nine-tier results](assets/perf-table-1c.png)
+![1-way prefill comparison](assets/perf-1c-prefill.png)
+![1-way output comparison](assets/perf-1c-decode.png)
+
+- Output 86–92 tok/s; prefill peak ≈7.9k tok/s (12-14 first build ≈5.0k tok/s)
+- Zero regression for single-stream interaction: the four-in-one and base-chain curves overlap
+
+**Single 1M-context request** (prompt 1,024,029 tokens, streaming): prefill completes in **848 s** (~14 min); 131072-tier regression clean; without the long-context GEMM scoring path the same request needs >20 min (extrapolated).
+
+> Note: comparison charts are **in-chain milestone** comparisons (vLLM 0.35 SM75 first build 12-14 / base chain before the four-in-one set 12-15 / four-in-one 12-15); the first build used 512 output tokens, the others 1024 (rates remain comparable).
+
+## Compatibility boundary: stock vLLM × Turing
+
+The stock `vllm/vllm-openai:v0.35.0` image **cannot run Qwen4 models on Tesla T10** (SM75, compute capability 7.5) — two source-level hard gates, with no parameter or environment escape:
+
+1. Qwen4Exp's QSA attention implements only the bfloat16 activation path (`vllm/models/qwen4_exp/nvidia/qsa.py` raises `NotImplementedError` for non-bf16);
+2. vLLM's platform layer rejects bfloat16 on GPUs below CC 8.0 (`vllm/platforms/cuda.py` raises `ValueError`).
+
+fp16 is rejected by gate 1 and bf16 by gate 2. Model-architecture registration alone can be passed with the officially supported `--hf-overrides '{"model_type":"qwen4_exp"}'`; the twin gates below still apply. The SM75 customization chain (the upstream VLLM-SM75 adaptation layer built by this repo) exists exactly for this purpose: adapting QSA and other key paths to FP16/Turing.
+
 ## Requirements
 
 - 8× Tesla T10 16 GiB; host RAM ≥ 251 GiB; data disk ≥ 250 GB.
-- Ubuntu 24.04, NVIDIA driver 580.178.04 (CUDA 13.0), Docker 29.x, NVIDIA Container Toolkit 1.2x, GPUStack v2.3.1.
+- Ubuntu 24.04, NVIDIA driver 580.178.04 (CUDA 13.0; 620.70.10 also verified — when P-State power management is enabled, the NVAPI piece must match the driver version, see `gpustack/args-034-explained-v1.md` §6), Docker 29.x, NVIDIA Container Toolkit 1.2x, GPUStack v2.3.1.
 - A GPU-free build host is recommended (the build never touches the GPUs); `--memory` / `--cpu-quota` caps protect a production host.
 
 ## Build (single route: the 0.34 source chain)
