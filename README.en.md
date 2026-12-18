@@ -161,6 +161,84 @@ Paste whole blocks into the model row's "Backend parameters" and "Environment va
 
 After editing a paste block, run `bash gpustack/lint-paste-v1.sh` for the structural guard (line form / key uniqueness / line counts / trailing-arg exclusion / ordered constant-table gates).
 
+## 4-card (4×T10, TP4) start path (preserved compatibility path)
+
+For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×T10 (TP8 + DCP2, sections above). TP4 + DCP2 is the upstream VLLM-SM75 4-card recipe, kept here as a compatibility path. The values below come from the upstream 4-card config card shipped in this repo and the upstream 4-card launch script; **this repo's image has not been tested on 4 cards**. Smoke-test with `GET /v1/models` plus a short request first. The 8-card paste blocks (`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`) stay unchanged.
+
+### Model-row parameters (change only these in the 8-card block)
+
+| Field | 8-card block | For TP4 use | Basis |
+|---|---|---|---|
+| `--tensor-parallel-size` | `8` | `4` | upstream 4-card config card and launch script (`SM75_TP=4`) |
+| `--decode-context-parallel-size` | `2` | unchanged | upstream 4-card config card (`tp % dcp == 0`) |
+| `--enable-expert-parallel` | present | remove (conservative default, untested; the upstream 4-card config card omits EP, while the upstream card rules default to EP4) | upstream 4-card config card; upstream EP4 is unverified on this image |
+| `--max-num-batched-tokens` | `8192` | `4096` | upstream 4-card config card; also required by the four-way prefill gate (5120 does not trigger it) |
+| `--long-prefill-token-threshold` | `2048` + `--long-prefill-token-threshold-adaptive` | `1920` (4 concurrent; 2560 for 2, see next row) | upstream 4-card config card and launch script |
+| `--long-prefill-token-threshold-adaptive` | present | the upstream 4-card config card omits it: **drop it** to match 1920/2560; if kept, the adaptive floor is max(1920, 4096 ÷ concurrency) → still 1920 at 4 concurrent, 2048 at 2 (untested) | upstream 4-card config card omits the line; 0.35 semantics |
+| `--max-num-seqs` | `8` | `4` | upstream 4-card config card (the four-way gate requires `max_num_active_reqs == 4`) |
+| `--max-model-len` | `1048576` | `262144` | upstream 4-card config card (less VRAM per card) |
+| `--gpu-memory-utilization` | `0.96` | `0.91` | upstream 4-card config card and launch script |
+| all other lines | 8-card values | keep as on 8 cards for now | `--kv-cache-dtype=fp8_e4m3`, `--block-size=64`, `--cp-kv-cache-interleave-size=64`, `--enable-hc-sp`, `--dcp-comm-backend=a2a`, `--scheduler-cls=…SM75Scheduler`, `--enable-mamba-shared-prefix-checkpoint`, `--linear-backend=marlin`, `--moe-backend=marlin`, `--engram-config=…`, template and parser lines; all untested on TP4 |
+
+### Model-row environment variables (change only these in the 8-card block)
+
+- Add `SM75_FOUR_WAY_PREFILL=1` (absent from the 8-card block; the upstream 4-card config card sets it).
+- Set `PSTATE_GPUS=0,1,2,3` (the 8-card block has `0,1,2,3,4,5,6,7`).
+- Recompute `GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM`: the 8-card values `112000000000` / `60000000000` do not apply. Both are mandatory — without correct 4-card values the model stays queued with no visible error (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)).
+- Already present, do not add twice: `SM75_FP8_WINDOWS=1`, `VLLM_SM75_QSA_FLASHINFER_PREFILL=1`, `SM75_FIT_FP8_PER_SEQ=1` (only effective with `--max-model-len -1` auto-fit; inert with explicit `262144`), `VLLM_SM75_OPT=auto`, `VLLM_SPEC_DECODE=0`, `VLLM_SM75_QSA_CUBLAS_INDEXER=1`.
+- Drop the 8-card-only optimization switches (untested on TP4, left off by default): `VLLM_SM75_HCSP_SHAPED`, `VLLM_SM75_HC_FUSION`, `VLLM_SM75_HC_FUSION_BM`, `VLLM_SM75_HC_TP`, `VLLM_SM75_LAYERNORM_FUSED`, `VLLM_SM75_QSA_MIXED_PREFILL`, `VLLM_SM75_QSA_PREFILL_LOGITS_GEMM`, `VLLM_SM75_QSA_PREFILL_GEMM_FP16`, `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`, `VLLM_SM75_QWEN38_HC_GEMV`, `VLLM_SM75_QSA_FP8_MAIN_KV`, `VLLM_SM75_QSA_SHARED_TARGET_SCRATCH`. Note that `VLLM_SM75_QSA_MIXED_PREFILL`'s target gate itself requires TP=8 and `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`'s branch requires DCP=1, so neither fires under TP4 + DCP2 anyway.
+- Note: `gpustack/lint-paste-v1.sh` pins its constant gates to the two 8-card blocks (env 64 lines, args 29 lines, `--max-model-len=1048576`, strict order). Running it on an edited TP4 block will fail at L10 (expects `--max-model-len=1048576`), L11 (29 lines) and L13 (ordered table). Check a TP4 block against the table above, or adjust the guard table in your own fork.
+
+### Direct `docker run` (debugging)
+
+The image `ENTRYPOINT` already carries `panel-sidecar.py … serve`, so pass the model path and flags directly after the image name (do not repeat `python3 -m vllm.entrypoints.cli.main serve`):
+
+```bash
+docker run --rm -d --name vllm-qwen4-tp4 \
+  --gpus '"device=0,1,2,3"' --shm-size 32g -p 127.0.0.1:8000:8000 \
+  -e VLLM_SM75_OPT=auto \
+  -e SM75_FOUR_WAY_PREFILL=1 -e SM75_FP8_WINDOWS=1 \
+  -e VLLM_SM75_QSA_FLASHINFER_PREFILL=1 \
+  -e NCCL_P2P_LEVEL=SYS -e NCCL_IB_DISABLE=1 -e NCCL_P2P_DISABLE=0 \
+  vllm-sm75-gpustack:v0.1.7-cn \
+  /path/to/Qwen4-35B-A3B-FP8 \
+    --trust-remote-code --dtype=float16 \
+    --hf-overrides='{"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}' \
+    --tensor-parallel-size=4 --decode-context-parallel-size=2 \
+    --kv-cache-dtype=fp8_e4m3 --block-size=64 --cp-kv-cache-interleave-size=64 \
+    --gpu-memory-utilization=0.91 --max-num-seqs=4 \
+    --max-num-batched-tokens=4096 --long-prefill-token-threshold=1920 \
+    --max-model-len=262144 \
+    --engram-config='{"cpu_offload":true,"use_thp":true}' \
+    --linear-backend=marlin --moe-backend=marlin \
+    --enable-mamba-shared-prefix-checkpoint --enable-hc-sp \
+    --scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler \
+    --dcp-comm-backend=a2a \
+    --chat-template=/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja \
+    --reasoning-parser=qwen3 --async-scheduling \
+    --enable-auto-tool-choice --tool-call-parser=qwen3_xml \
+    --compilation-config='{"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}' \
+    --host 0.0.0.0 --port 8000 --served-model-name Qwen4-35B-A3B-FP8
+```
+
+(`--shm-size 32g` matches the upstream 4-card launch script; `--compilation-config` keeps this repo's 8-card `FULL_AND_PIECEWISE`, while the upstream 4-card config card uses `FULL_DECODE_ONLY` — neither has been compared on 4 cards (untested). No `--speculative-config`: this repo's production configuration has speculation off; the DFlash2-7 speculation in the upstream 4-card card is upstream-only. For cache/communication env, follow `env-paste-v1.txt`.)
+
+### Differences from the 8-card path (quick reference)
+
+1. GPUs and parallelism: TP8 → TP4; DCP stays 2; EP: 8 cards run EP8, TP4 conservatively omits EP.
+2. Batch / threshold / context / VRAM: 8192 → 4096, 2048 → 1920, seqs 8 → 4, 1M → 262144, util 0.96 → 0.91, shm 64g → 32g, claim values recomputed.
+3. Optimizations: 8-card-only switches are off by default on TP4; TP4 turns on the three upstream items (`SM75_FOUR_WAY_PREFILL=1`, `SM75_FP8_WINDOWS=1`, `VLLM_SM75_QSA_FLASHINFER_PREFILL=1`; the latter two are already on the 8-card block).
+4. The full upstream 4-card recipe (NVFP4 main KV, DFlash2-7 speculation, EP4, `--max-model-len -1`, etc.) is in `docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json` and upstream VLLM-SM75's `docker/v0.1.8/run.sh` (`SM75_TP=4`) — upstream-image terms, not guaranteed to run as-is on this repo's image.
+
+### Notes
+
+- **The four-way prefill gate has additional conditions**: besides TP4, DCP2, `--max-num-batched-tokens=4096` and `max_num_active_reqs == 4`, `docker/vllm-sm75-beta7/0010-four-way.patch` also requires `enable_chunked_prefill` (on by default in 0.35), scheduler block size `cache_config.block_size == 640`, and `num_eligible_reqs >= 3`. The block size is derived from the model's mamba/attention page alignment; this repo's 8×T10 (TP8 + DCP2, 8-card block) startup log shows `Setting attention block size to 576 tokens` (not 640), and **whether 4 cards resolve to 640 is untested** — if not, `SM75_FOUR_WAY_PREFILL=1` does not error, it simply does not activate four-way sharing. Check the startup log lines `Setting attention block size` / `kv cache group sizes`.
+- `block_size % cp_kv_cache_interleave_size == 0` (64 % 64 = 0) and `tp % dcp == 0` (4 % 2 = 0); the former is asserted for QSA DCP in `docker/vllm-main-sm75/apply_main_sm75.py`.
+- `--max-model-len` must be present in the parameter block, otherwise the platform silently injects 8192 (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)).
+- The 4-card KV pool is small (4×16GB): `262144` context and 1M context are mutually exclusive; recompute `--gpu-memory-utilization` / `--max-model-len` from your VRAM needs.
+- The upstream 4-card launch script also passes `--enable-hc-sp`; it is untested on 4 cards in this image — if a single-stream output looks wrong on first start, try removing it.
+- The TP4 combination above has **not been tested on this repo's image with 4 cards** — smoke-test `/v1/models` plus a short request first, then run the same 1c/4c nine-tier ruler as on 8 cards.
+
 ## License and attribution
 
 All inference capability comes from upstream projects (vLLM, VLLM-SM75, FlashInfer, etc.); this repo only adapts and packages. Upstream files stay verbatim and their license headers are preserved. See [NOTICE](NOTICE) and [LICENSE](LICENSE).

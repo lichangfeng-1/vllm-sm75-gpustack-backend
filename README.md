@@ -152,6 +152,84 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 粘贴块改过之后跑 `bash gpustack/lint-paste-v1.sh` 做结构护栏（行形态／键唯一／行数／尾补参数排除／常量表逐字有序等门）。
 
+## 四卡（4×T10，TP4）启动路径（保留兼容路径）
+
+适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋DCP2，见上两节）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内上游四卡配置卡与上游四卡启动脚本；**本仓镜像尚未在 4 卡上实测**，先用 `GET /v1/models`＋短请求冒烟再上量。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）本身保持不变。
+
+### 模型行参数（在 8 卡块上只改这些）
+
+| 项 | 8 卡块 | TP4 改为 | 依据 |
+|---|---|---|---|
+| `--tensor-parallel-size` | `8` | `4` | 上游四卡配置卡与上游启动脚本（`SM75_TP=4`） |
+| `--decode-context-parallel-size` | `2` | 不变 | 上游四卡配置卡（`tp % dcp == 0`） |
+| `--enable-expert-parallel` | 有 | 删掉（保守默认，未实测；上游四卡配置卡不带 EP，上游卡规则默认开 EP4） | 上游四卡配置卡；上游四卡口径 EP4 未在本镜像验证 |
+| `--max-num-batched-tokens` | `8192` | `4096` | 上游四卡配置卡；也是四路预填门的必需值（备选 5120 时四路门不生效） |
+| `--long-prefill-token-threshold` | `2048` ＋ `--long-prefill-token-threshold-adaptive` | `1920`（4 并发；2 并发 2560，见下条） | 上游四卡配置卡与上游启动脚本 |
+| `--long-prefill-token-threshold-adaptive` | 有 | 上游四卡配置卡不带：**删掉**以对齐 1920/2560；若保留，自适应下限 = max(1920, 4096÷并发)，4 并发仍 1920、2 并发变 2048（未实测） | 上游四卡配置卡不带该行；0.35 语义 |
+| `--max-num-seqs` | `8` | `4` | 上游四卡配置卡（四路预填门要求 `max_num_active_reqs == 4`） |
+| `--max-model-len` | `1048576` | `262144` | 上游四卡配置卡（4 卡显存小） |
+| `--gpu-memory-utilization` | `0.96` | `0.91` | 上游四卡配置卡与上游启动脚本 |
+| 其余行 | 8 卡原值 | 先按 8 卡原样保留 | `--kv-cache-dtype=fp8_e4m3`、`--block-size=64`、`--cp-kv-cache-interleave-size=64`、`--enable-hc-sp`、`--dcp-comm-backend=a2a`、`--scheduler-cls=…SM75Scheduler`、`--enable-mamba-shared-prefix-checkpoint`、`--linear-backend=marlin`、`--moe-backend=marlin`、`--engram-config=…`、模板与解析器行；TP4 均未实测 |
+
+### 模型行环境变量（在 8 卡块上改这几项）
+
+- 新增 `SM75_FOUR_WAY_PREFILL=1`（8 卡块没有；上游四卡配置卡带）。
+- 改为 `PSTATE_GPUS=0,1,2,3`（8 卡块是 `0,1,2,3,4,5,6,7`）。
+- 重算 `GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM`：8 卡块的 `112000000000`／`60000000000` 不适用。这两项是硬性项，缺了或不按 4 卡重算，平台会让模型一直排队且界面不报错（见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)）。
+- 已存在、无需重复添加：`SM75_FP8_WINDOWS=1`、`VLLM_SM75_QSA_FLASHINFER_PREFILL=1`、`SM75_FIT_FP8_PER_SEQ=1`（只在 `--max-model-len -1` 自动拟合时生效，固定 `262144` 时无作用）、`VLLM_SM75_OPT=auto`、`VLLM_SPEC_DECODE=0`、`VLLM_SM75_QSA_CUBLAS_INDEXER=1`。
+- 去掉 8 卡专用优化开关（TP4 未实测，不默认开）：`VLLM_SM75_HCSP_SHAPED`、`VLLM_SM75_HC_FUSION`、`VLLM_SM75_HC_FUSION_BM`、`VLLM_SM75_HC_TP`、`VLLM_SM75_LAYERNORM_FUSED`、`VLLM_SM75_QSA_MIXED_PREFILL`、`VLLM_SM75_QSA_PREFILL_LOGITS_GEMM`、`VLLM_SM75_QSA_PREFILL_GEMM_FP16`、`VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`、`VLLM_SM75_QWEN38_HC_GEMV`、`VLLM_SM75_QSA_FP8_MAIN_KV`、`VLLM_SM75_QSA_SHARED_TARGET_SCRATCH`。其中 `VLLM_SM75_QSA_MIXED_PREFILL` 的目标层门本身要求 TP=8，`VLLM_SM75_QSA_SELECTED_PAGES_PREFILL` 的分支要求 DCP=1，在 TP4＋DCP2 下本就不触发。
+- 注意：`gpustack/lint-paste-v1.sh` 的常量门钉死 8 卡两块（env 64 行、args 29 行、`--max-model-len=1048576`、逐字有序）。拿它校验改过的 TP4 块会在 L10（期望 `--max-model-len=1048576`）、L11（29 行）与 L13（逐字表）报红；TP4 块请按上表逐项核对，或按你的 fork 调整护栏常量表。
+
+### 直接 `docker run`（调试用）
+
+镜像 `ENTRYPOINT` 已含 `panel-sidecar.py … serve`，镜像名后直接给模型路径与参数（不要再写 `python3 -m vllm.entrypoints.cli.main serve`）：
+
+```bash
+docker run --rm -d --name vllm-qwen4-tp4 \
+  --gpus '"device=0,1,2,3"' --shm-size 32g -p 127.0.0.1:8000:8000 \
+  -e VLLM_SM75_OPT=auto \
+  -e SM75_FOUR_WAY_PREFILL=1 -e SM75_FP8_WINDOWS=1 \
+  -e VLLM_SM75_QSA_FLASHINFER_PREFILL=1 \
+  -e NCCL_P2P_LEVEL=SYS -e NCCL_IB_DISABLE=1 -e NCCL_P2P_DISABLE=0 \
+  vllm-sm75-gpustack:v0.1.7-cn \
+  /path/to/Qwen4-35B-A3B-FP8 \
+    --trust-remote-code --dtype=float16 \
+    --hf-overrides='{"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}' \
+    --tensor-parallel-size=4 --decode-context-parallel-size=2 \
+    --kv-cache-dtype=fp8_e4m3 --block-size=64 --cp-kv-cache-interleave-size=64 \
+    --gpu-memory-utilization=0.91 --max-num-seqs=4 \
+    --max-num-batched-tokens=4096 --long-prefill-token-threshold=1920 \
+    --max-model-len=262144 \
+    --engram-config='{"cpu_offload":true,"use_thp":true}' \
+    --linear-backend=marlin --moe-backend=marlin \
+    --enable-mamba-shared-prefix-checkpoint --enable-hc-sp \
+    --scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler \
+    --dcp-comm-backend=a2a \
+    --chat-template=/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja \
+    --reasoning-parser=qwen3 --async-scheduling \
+    --enable-auto-tool-choice --tool-call-parser=qwen3_xml \
+    --compilation-config='{"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}' \
+    --host 0.0.0.0 --port 8000 --served-model-name Qwen4-35B-A3B-FP8
+```
+
+（`--shm-size 32g` 与上游四卡启动脚本一致；`--compilation-config` 沿用本仓 8 卡块的 `FULL_AND_PIECEWISE`，上游四卡配置卡用 `FULL_DECODE_ONLY`，二者未在 4 卡对照＝未实测；不传 `--speculative-config`，本仓投产配置不开投机，上游四卡配置卡的 DFlash2-7 投机属上游口径。其余缓存目录/通信 env 照 `env-paste-v1.txt`。）
+
+### 与 8 卡路径差异（速查）
+
+1. 卡数与并行：TP8→TP4；DCP 仍 2；EP：8 卡开 EP8，TP4 保守先不带。
+2. 批/阈值/上下文/显存：8192→4096、2048→1920、seqs 8→4、1M→262144、util 0.96→0.91、shm 64g→32g、申报值重算。
+3. 优化面：8 卡专有开关在 TP4 不默认开；TP4 打开的是上游三件（`SM75_FOUR_WAY_PREFILL=1`、`SM75_FP8_WINDOWS=1`、`VLLM_SM75_QSA_FLASHINFER_PREFILL=1`，后两者 8 卡块已带）。
+4. 完整上游四卡配方（NVFP4 主 KV、DFlash2-7 投机、EP4、`--max-model-len -1` 等）见仓内 `docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json` 与上游 VLLM-SM75 的 `docker/v0.1.8/run.sh`（`SM75_TP=4`）——那是上游镜像口径，不保证在本仓库镜像原样可跑。
+
+### 注意事项
+
+- **四路预填门还有额外条件**：`docker/vllm-sm75-beta7/0010-four-way.patch` 除 TP4、DCP2、`--max-num-batched-tokens=4096`、`max_num_active_reqs == 4` 外，还要求 `enable_chunked_prefill`（0.35 默认开）、调度块大小 `cache_config.block_size == 640` 与 `num_eligible_reqs >= 3`。块大小由模型的 mamba/attention 页对齐推导；本仓 8×T10（TP8＋DCP2，8 卡块配置）启动日志显示 `Setting attention block size to 576 tokens`（不是 640），**4 卡下是否等于 640 未实测**——若不是 640，`SM75_FOUR_WAY_PREFILL=1` 不会报错、只是四路共享不生效。以启动日志的 `Setting attention block size`／`kv cache group sizes` 为准。
+- `block_size % cp_kv_cache_interleave_size == 0`（64 % 64 = 0）与 `tp % dcp == 0`（4 % 2 = 0）；前者在 `docker/vllm-main-sm75/apply_main_sm75.py` 中有 QSA DCP 断言。
+- `--max-model-len` 必须在参数块里给出，否则平台会静默注入 8192（见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)）。
+- 4 卡 KV 池小（4×16GB）：`262144` 与 1M 上下文不能兼得；`--gpu-memory-utilization`／`--max-model-len` 按显存需求实测重算。
+- `--enable-hc-sp` 在上游四卡启动脚本里同样带；本镜像 4 卡未实测，若首起 1 路输出异常可尝试去掉。
+- 上述 TP4 组合**尚未在本仓库镜像做 4 卡实测**——先 `/v1/models`＋短请求冒烟，再按 8 卡同尺做 1c/4c 九档。
+
 ## 许可与归属
 
 推理侧能力全部来自上游项目（vLLM、VLLM-SM75、FlashInfer 等），本仓只做适配与打包；上游文件保持原样、许可声明保留在文件头。详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
