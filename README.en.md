@@ -163,21 +163,21 @@ After editing a paste block, run `bash gpustack/lint-paste-v1.sh` for the struct
 
 ## 4-card (4×T10, TP4) start path (preserved compatibility path)
 
-For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×T10 (TP8 + DCP2, sections above). TP4 + DCP2 is the upstream VLLM-SM75 4-card recipe, kept here as a compatibility path. The values below come from the upstream 4-card config card shipped in this repo and the upstream 4-card launch script; **this repo's image has not been tested on 4 cards**. Smoke-test with `GET /v1/models` plus a short request first. The 8-card paste blocks (`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`) stay unchanged.
+For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×T10 (TP8 + DCP2, see above). TP4 + DCP2 is the upstream VLLM-SM75 4-card recipe, kept here as a compatibility path. The values below come from the upstream 4-card config card shipped in this repo (`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`) and the upstream VLLM-SM75 v0.1.8 launch script (`docker/v0.1.8/run.sh`, **not shipped in this repo**, available with the upstream release); **this repo's image has not been tested on 4 cards**. Smoke-test with `GET /v1/models` plus a short request first. The 8-card paste blocks (`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`) stay unchanged.
 
 ### Model-row parameters (change only these in the 8-card block)
 
 | Field | 8-card block | For TP4 use | Basis |
 |---|---|---|---|
-| `--tensor-parallel-size` | `8` | `4` | upstream 4-card config card and launch script (`SM75_TP=4`) |
+| `--tensor-parallel-size` | `8` | `4` | shipped upstream 4-card config card; upstream launch script `SM75_TP=4` |
 | `--decode-context-parallel-size` | `2` | unchanged | upstream 4-card config card (`tp % dcp == 0`) |
 | `--enable-expert-parallel` | present | remove (conservative default, untested; the upstream 4-card config card omits EP, while the upstream card rules default to EP4) | upstream 4-card config card; upstream EP4 is unverified on this image |
 | `--max-num-batched-tokens` | `8192` | `4096` | upstream 4-card config card; also required by the four-way prefill gate (5120 does not trigger it) |
-| `--long-prefill-token-threshold` | `2048` + `--long-prefill-token-threshold-adaptive` | `1920` (4 concurrent; 2560 for 2, see next row) | upstream 4-card config card and launch script |
+| `--long-prefill-token-threshold` | `2048` + `--long-prefill-token-threshold-adaptive` | `1920` (4 concurrent; 2560 for 2, see next row) | shipped upstream 4-card config card; upstream launch script uses 1920 for 4 cards |
 | `--long-prefill-token-threshold-adaptive` | present | the upstream 4-card config card omits it: **drop it** to match 1920/2560; if kept, the adaptive floor is max(1920, 4096 ÷ concurrency) → still 1920 at 4 concurrent, 2048 at 2 (untested) | upstream 4-card config card omits the line; 0.35 semantics |
 | `--max-num-seqs` | `8` | `4` | upstream 4-card config card (the four-way gate requires `max_num_active_reqs == 4`) |
 | `--max-model-len` | `1048576` | `262144` | upstream 4-card config card (less VRAM per card) |
-| `--gpu-memory-utilization` | `0.96` | `0.91` | upstream 4-card config card and launch script |
+| `--gpu-memory-utilization` | `0.96` | `0.91` | shipped upstream 4-card config card; upstream launch script same value |
 | all other lines | 8-card values | keep as on 8 cards for now | `--kv-cache-dtype=fp8_e4m3`, `--block-size=64`, `--cp-kv-cache-interleave-size=64`, `--enable-hc-sp`, `--dcp-comm-backend=a2a`, `--scheduler-cls=…SM75Scheduler`, `--enable-mamba-shared-prefix-checkpoint`, `--linear-backend=marlin`, `--moe-backend=marlin`, `--engram-config=…`, template and parser lines; all untested on TP4 |
 
 ### Model-row environment variables (change only these in the 8-card block)
@@ -221,7 +221,7 @@ docker run --rm -d --name vllm-qwen4-tp4 \
     --host 0.0.0.0 --port 8000 --served-model-name Qwen4-35B-A3B-FP8
 ```
 
-(`--shm-size 32g` matches the upstream 4-card launch script; `--compilation-config` keeps this repo's 8-card `FULL_AND_PIECEWISE`, while the upstream 4-card config card uses `FULL_DECODE_ONLY` — neither has been compared on 4 cards (untested). No `--speculative-config`: this repo's production configuration has speculation off; the DFlash2-7 speculation in the upstream 4-card card is upstream-only. For cache/communication env, follow `env-paste-v1.txt`.)
+(`--shm-size 32g` matches the upstream launch script; `--compilation-config` keeps this repo's 8-card `FULL_AND_PIECEWISE`, while the upstream 4-card config card uses `FULL_DECODE_ONLY` — neither has been compared on 4 cards (untested). No `--speculative-config`: this repo's production configuration has speculation off; the DFlash2-7 speculation in the upstream 4-card card is upstream-only. For cache/communication env, follow `env-paste-v1.txt`.)
 
 ### Differences from the 8-card path (quick reference)
 
@@ -236,7 +236,7 @@ docker run --rm -d --name vllm-qwen4-tp4 \
 - `block_size % cp_kv_cache_interleave_size == 0` (64 % 64 = 0) and `tp % dcp == 0` (4 % 2 = 0); the former is asserted for QSA DCP in `docker/vllm-main-sm75/apply_main_sm75.py`.
 - `--max-model-len` must be present in the parameter block, otherwise the platform silently injects 8192 (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)).
 - The 4-card KV pool is small (4×16GB): `262144` context and 1M context are mutually exclusive; recompute `--gpu-memory-utilization` / `--max-model-len` from your VRAM needs.
-- The upstream 4-card launch script also passes `--enable-hc-sp`; it is untested on 4 cards in this image — if a single-stream output looks wrong on first start, try removing it.
+- The upstream v0.1.8 launch script also passes `--enable-hc-sp` (the shipped upstream 4-card config card does not); it is untested on 4 cards in this image — if a single-stream output looks wrong on first start, try removing it.
 - The TP4 combination above has **not been tested on this repo's image with 4 cards** — smoke-test `/v1/models` plus a short request first, then run the same 1c/4c nine-tier ruler as on 8 cards.
 
 ## License and attribution

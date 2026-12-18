@@ -154,21 +154,21 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 ## 四卡（4×T10，TP4）启动路径（保留兼容路径）
 
-适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋DCP2，见上两节）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内上游四卡配置卡与上游四卡启动脚本；**本仓镜像尚未在 4 卡上实测**，先用 `GET /v1/models`＋短请求冒烟再上量。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）本身保持不变。
+适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋DCP2，见上文）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内随仓的上游四卡配置卡（`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`）与上游 VLLM-SM75 v0.1.8 的启动脚本（`docker/v0.1.8/run.sh`，**不在本仓**，随上游发行提供）；**本仓镜像尚未在 4 卡上实测**，先用 `GET /v1/models`＋短请求冒烟再上量。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）本身保持不变。
 
 ### 模型行参数（在 8 卡块上只改这些）
 
 | 项 | 8 卡块 | TP4 改为 | 依据 |
 |---|---|---|---|
-| `--tensor-parallel-size` | `8` | `4` | 上游四卡配置卡与上游启动脚本（`SM75_TP=4`） |
+| `--tensor-parallel-size` | `8` | `4` | 仓内上游四卡配置卡；上游启动脚本 `SM75_TP=4` |
 | `--decode-context-parallel-size` | `2` | 不变 | 上游四卡配置卡（`tp % dcp == 0`） |
 | `--enable-expert-parallel` | 有 | 删掉（保守默认，未实测；上游四卡配置卡不带 EP，上游卡规则默认开 EP4） | 上游四卡配置卡；上游四卡口径 EP4 未在本镜像验证 |
 | `--max-num-batched-tokens` | `8192` | `4096` | 上游四卡配置卡；也是四路预填门的必需值（备选 5120 时四路门不生效） |
-| `--long-prefill-token-threshold` | `2048` ＋ `--long-prefill-token-threshold-adaptive` | `1920`（4 并发；2 并发 2560，见下条） | 上游四卡配置卡与上游启动脚本 |
+| `--long-prefill-token-threshold` | `2048` ＋ `--long-prefill-token-threshold-adaptive` | `1920`（4 并发；2 并发 2560，见下条） | 仓内上游四卡配置卡；上游启动脚本四卡一律 1920 |
 | `--long-prefill-token-threshold-adaptive` | 有 | 上游四卡配置卡不带：**删掉**以对齐 1920/2560；若保留，自适应下限 = max(1920, 4096÷并发)，4 并发仍 1920、2 并发变 2048（未实测） | 上游四卡配置卡不带该行；0.35 语义 |
 | `--max-num-seqs` | `8` | `4` | 上游四卡配置卡（四路预填门要求 `max_num_active_reqs == 4`） |
 | `--max-model-len` | `1048576` | `262144` | 上游四卡配置卡（4 卡显存小） |
-| `--gpu-memory-utilization` | `0.96` | `0.91` | 上游四卡配置卡与上游启动脚本 |
+| `--gpu-memory-utilization` | `0.96` | `0.91` | 仓内上游四卡配置卡；上游启动脚本同值 |
 | 其余行 | 8 卡原值 | 先按 8 卡原样保留 | `--kv-cache-dtype=fp8_e4m3`、`--block-size=64`、`--cp-kv-cache-interleave-size=64`、`--enable-hc-sp`、`--dcp-comm-backend=a2a`、`--scheduler-cls=…SM75Scheduler`、`--enable-mamba-shared-prefix-checkpoint`、`--linear-backend=marlin`、`--moe-backend=marlin`、`--engram-config=…`、模板与解析器行；TP4 均未实测 |
 
 ### 模型行环境变量（在 8 卡块上改这几项）
@@ -212,7 +212,7 @@ docker run --rm -d --name vllm-qwen4-tp4 \
     --host 0.0.0.0 --port 8000 --served-model-name Qwen4-35B-A3B-FP8
 ```
 
-（`--shm-size 32g` 与上游四卡启动脚本一致；`--compilation-config` 沿用本仓 8 卡块的 `FULL_AND_PIECEWISE`，上游四卡配置卡用 `FULL_DECODE_ONLY`，二者未在 4 卡对照＝未实测；不传 `--speculative-config`，本仓投产配置不开投机，上游四卡配置卡的 DFlash2-7 投机属上游口径。其余缓存目录/通信 env 照 `env-paste-v1.txt`。）
+（`--shm-size 32g` 与上游启动脚本一致；`--compilation-config` 沿用本仓 8 卡块的 `FULL_AND_PIECEWISE`，上游四卡配置卡用 `FULL_DECODE_ONLY`，二者未在 4 卡对照＝未实测；不传 `--speculative-config`，本仓投产配置不开投机，上游四卡配置卡的 DFlash2-7 投机属上游口径。其余缓存目录/通信 env 照 `env-paste-v1.txt`。）
 
 ### 与 8 卡路径差异（速查）
 
@@ -227,7 +227,7 @@ docker run --rm -d --name vllm-qwen4-tp4 \
 - `block_size % cp_kv_cache_interleave_size == 0`（64 % 64 = 0）与 `tp % dcp == 0`（4 % 2 = 0）；前者在 `docker/vllm-main-sm75/apply_main_sm75.py` 中有 QSA DCP 断言。
 - `--max-model-len` 必须在参数块里给出，否则平台会静默注入 8192（见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)）。
 - 4 卡 KV 池小（4×16GB）：`262144` 与 1M 上下文不能兼得；`--gpu-memory-utilization`／`--max-model-len` 按显存需求实测重算。
-- `--enable-hc-sp` 在上游四卡启动脚本里同样带；本镜像 4 卡未实测，若首起 1 路输出异常可尝试去掉。
+- `--enable-hc-sp` 在上游 v0.1.8 启动脚本里同样带（仓内上游四卡配置卡不带）；本镜像 4 卡未实测，若首起 1 路输出异常可尝试去掉。
 - 上述 TP4 组合**尚未在本仓库镜像做 4 卡实测**——先 `/v1/models`＋短请求冒烟，再按 8 卡同尺做 1c/4c 九档。
 
 ## 许可与归属
