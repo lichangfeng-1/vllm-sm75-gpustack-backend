@@ -174,7 +174,7 @@ For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×
 | `--enable-expert-parallel` | present | remove (conservative default, untested; the upstream 4-card config card omits EP, while the upstream card rules default to EP4) | upstream 4-card config card; upstream EP4 is unverified on this image |
 | `--max-num-batched-tokens` | `8192` | `4096` | upstream 4-card config card; also required by the four-way prefill gate (5120 does not trigger it) |
 | `--long-prefill-token-threshold` | `2048` + `--long-prefill-token-threshold-adaptive` | `1920` (4 concurrent; 2560 for 2, see next row) | shipped upstream 4-card config card; upstream launch script uses 1920 for 4 cards |
-| `--long-prefill-token-threshold-adaptive` | present | the upstream 4-card config card omits it: **drop it** to match 1920/2560; if kept, the adaptive floor is max(1920, 4096 ÷ concurrency) → still 1920 at 4 concurrent, 2048 at 2 (untested) | upstream 4-card config card omits the line; 0.35 semantics |
+| `--long-prefill-token-threshold-adaptive` | present | the upstream 4-card config card omits it: **drop it** to match; if kept, the adaptive floor is max(threshold, 4096 ÷ concurrency) → equals the threshold at both 4 concurrent (1920) and 2 concurrent (2560) (equivalent, untested) | upstream 4-card config card omits the line; 0.35 semantics |
 | `--max-num-seqs` | `8` | `4` | upstream 4-card config card (the four-way gate requires `max_num_active_reqs == 4`) |
 | `--max-model-len` | `1048576` | `262144` | upstream 4-card config card (less VRAM per card) |
 | `--gpu-memory-utilization` | `0.96` | `0.91` | shipped upstream 4-card config card; upstream launch script same value |

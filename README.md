@@ -165,7 +165,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 | `--enable-expert-parallel` | 有 | 删掉（保守默认，未实测；上游四卡配置卡不带 EP，上游卡规则默认开 EP4） | 上游四卡配置卡；上游四卡口径 EP4 未在本镜像验证 |
 | `--max-num-batched-tokens` | `8192` | `4096` | 上游四卡配置卡；也是四路预填门的必需值（备选 5120 时四路门不生效） |
 | `--long-prefill-token-threshold` | `2048` ＋ `--long-prefill-token-threshold-adaptive` | `1920`（4 并发；2 并发 2560，见下条） | 仓内上游四卡配置卡；上游启动脚本四卡一律 1920 |
-| `--long-prefill-token-threshold-adaptive` | 有 | 上游四卡配置卡不带：**删掉**以对齐 1920/2560；若保留，自适应下限 = max(1920, 4096÷并发)，4 并发仍 1920、2 并发变 2048（未实测） | 上游四卡配置卡不带该行；0.35 语义 |
+| `--long-prefill-token-threshold-adaptive` | 有 | 上游四卡配置卡不带该行，建议**删掉**以对齐；若保留，自适应下限 = max(阈值, 4096÷并发)：4 并发 1920、2 并发 2560 时均与原值相等（等价，未实测） | 上游四卡配置卡不带该行；0.35 语义 max(阈值, batch÷并发) |
 | `--max-num-seqs` | `8` | `4` | 上游四卡配置卡（四路预填门要求 `max_num_active_reqs == 4`） |
 | `--max-model-len` | `1048576` | `262144` | 上游四卡配置卡（4 卡显存小） |
 | `--gpu-memory-utilization` | `0.96` | `0.91` | 仓内上游四卡配置卡；上游启动脚本同值 |
