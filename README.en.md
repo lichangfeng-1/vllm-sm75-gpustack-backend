@@ -167,6 +167,8 @@ For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×
 
 ### Model-row parameters (change only these in the 8-card block)
 
+Ready-made TP4 blocks ship in this repo: `gpustack/args-paste-tp4-v1.txt` (28 lines) and `gpustack/env-paste-tp4-v1.txt` (53 lines); the table below lists exactly how they differ from the 8-card blocks. `bash gpustack/lint-paste-v1.sh` now validates all four blocks (8-card and TP4; `--env`/`--args` still override the 8-card fixtures only) — run it after editing any block.
+
 | Field | 8-card block | For TP4 use | Basis |
 |---|---|---|---|
 | `--tensor-parallel-size` | `8` | `4` | shipped upstream 4-card config card; upstream launch script `SM75_TP=4` |
@@ -184,10 +186,10 @@ For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×
 
 - Add `SM75_FOUR_WAY_PREFILL=1` (absent from the 8-card block; the upstream 4-card config card sets it).
 - Set `PSTATE_GPUS=0,1,2,3` (the 8-card block has `0,1,2,3,4,5,6,7`).
-- Recompute `GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM`: the 8-card values `112000000000` / `60000000000` do not apply. Both are mandatory — without correct 4-card values the model stays queued with no visible error (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)).
+- Recompute `GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM`: the 8-card values `112000000000` / `60000000000` do not apply. Both are mandatory — without correct 4-card values the model stays queued with no visible error (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)). The ready-made TP4 block carries card-count-proportional provisional values (`56000000000` / `30000000000`), **not tested on 4 cards** — recompute from measured per-card residency after the first real run.
 - Already present, do not add twice: `SM75_FP8_WINDOWS=1`, `VLLM_SM75_QSA_FLASHINFER_PREFILL=1`, `SM75_FIT_FP8_PER_SEQ=1` (only effective with `--max-model-len -1` auto-fit; inert with explicit `262144`), `VLLM_SM75_OPT=auto`, `VLLM_SPEC_DECODE=0`, `VLLM_SM75_QSA_CUBLAS_INDEXER=1`.
 - Drop the 8-card-only optimization switches (untested on TP4, left off by default): `VLLM_SM75_HCSP_SHAPED`, `VLLM_SM75_HC_FUSION`, `VLLM_SM75_HC_FUSION_BM`, `VLLM_SM75_HC_TP`, `VLLM_SM75_LAYERNORM_FUSED`, `VLLM_SM75_QSA_MIXED_PREFILL`, `VLLM_SM75_QSA_PREFILL_LOGITS_GEMM`, `VLLM_SM75_QSA_PREFILL_GEMM_FP16`, `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`, `VLLM_SM75_QWEN38_HC_GEMV`, `VLLM_SM75_QSA_FP8_MAIN_KV`, `VLLM_SM75_QSA_SHARED_TARGET_SCRATCH`. Note that `VLLM_SM75_QSA_MIXED_PREFILL`'s target gate itself requires TP=8 and `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`'s branch requires DCP=1, so neither fires under TP4 + DCP2 anyway.
-- Note: `gpustack/lint-paste-v1.sh` pins its constant gates to the two 8-card blocks (env 64 lines, args 29 lines, `--max-model-len=1048576`, strict order). Running it on an edited TP4 block will fail at L10 (expects `--max-model-len=1048576`), L11 (29 lines) and L13 (ordered table). Check a TP4 block against the table above, or adjust the guard table in your own fork.
+- Guard: `gpustack/lint-paste-v1.sh` now validates the two 8-card blocks (env 64 lines, args 29 lines) and the two TP4 blocks (env 53 lines, args 28 lines) by default, each against its own ordered constant table; the TP4 args block also has a value gate (TP=4, DCP=2, seqs=4, batch=4096, threshold=1920, util=0.91, max-model-len=262144, no EP). A block and the guard table must be changed together — changing only one always fails.
 
 ### Direct `docker run` (debugging)
 

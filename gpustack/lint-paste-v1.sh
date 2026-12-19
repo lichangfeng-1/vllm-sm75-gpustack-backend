@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# lint-paste-v1.sh —— 两枚 GPUStack 粘贴块的结构护栏（0.35 官方基座链）
+# lint-paste-v1.sh —— 四枚 GPUStack 粘贴块的结构护栏（0.35 官方基座链；8 卡两块＋四卡 TP4 两块）
 #
 # 做什么：校验粘贴块能否整块贴进 GPUStack 的模型表单——
-#   env 块：逐行 KEY=VALUE（键与值两侧、值内都不得含空白或制表）、键不重复、恰 64 行，
-#     并与脚本内置的 64 行常量表逐行逐字比顺序；
-#   args 块：逐行 --flag=value、行内不得含空白、恰 29 行、与内置常量表逐行逐字比顺序；
+#   env 块：逐行 KEY=VALUE（键与值两侧、值内都不得含空白或制表）、键不重复，
+#     并与脚本内置常量表逐行逐字比顺序（8 卡块恰 64 行；TP4 块恰 53 行）；
+#   args 块：逐行 --flag=value、行内不得含空白、与内置常量表逐行逐字比顺序
+#     （8 卡块恰 29 行；TP4 块恰 28 行）；
 #     不含 GPUStack 会自己尾补的 --host/--port/--served-model-name（含则同参数重复，引擎按后值取）、
 #     不含字面 ${（GPUStack 对后端参数不做模板渲染，${MODEL} 会字面直达引擎）、不含 --speculative-config
 #     （投机解码开关归此列，部署对话框不启用）、--max-model-len 必须在列且值==1048576
 #     （用户参数里没有它时，平台静默注入 8192，大上下文被砍且不报错）。
+#   TP4 两块另走 L14–L21：同一套形态门＋TP4 常量表（env 53 行／args 28 行）＋
+#     TP4 关键取值门（max-model-len==262144、TP=4、DCP=2、seqs=4、batch=4096、
+#     threshold=1920、util=0.91、不带 --enable-expert-parallel）。
 # 为什么：生成器的门只保护"生成那一次"，表单里的那一份在运行期没有第二道锁；
 #   粘贴块又是人手复制粘贴、最容易被手改坏的物件，所以交付时点必须再有一道独立复检。
 #
 # 用法：
-#   bash gpustack/lint-paste-v1.sh                       # 校验仓内两块
-#   bash gpustack/lint-paste-v1.sh --env FILE            # 只换 env 夹具（args 用仓内件）
-#   bash gpustack/lint-paste-v1.sh --args FILE           # 只换 args 夹具（env 用仓内件）
+#   bash gpustack/lint-paste-v1.sh                       # 校验仓内 8 卡两块＋TP4 两块（共四块）
+#   bash gpustack/lint-paste-v1.sh --env FILE            # 只换 8 卡 env 夹具（args 与 TP4 两块用仓内件）
+#   bash gpustack/lint-paste-v1.sh --args FILE           # 只换 8 卡 args 夹具（env 与 TP4 两块用仓内件）
 #
 # 退出码：
-#   0  两块全部通过
+#   0  四块（8 卡两块＋TP4 两块）全部通过
 #   2  用法/前置红——缺必要工具、文件不存在或不可读、空块、含 CR 字节、末行缺换行、参数含 .. 段
 #   14 参数排除红——args 出现 GPUStack 尾补三条之一
 #   15 env 键重复
@@ -28,6 +32,9 @@
 #   → L5 args 行形态 → L6 args 尾补三条(14) → L7 args 占位符(16) → L8 args 投机(16)
 #   → L9 args flag 唯一(16) → L10 关键 flag 在列＋max-model-len 取值(16)
 #   → L11 args 行数(16) → L12 env 逐字有序(16) → L13 args 逐字有序(16)
+#   → L14 TP4 前置 → L15 TP4 env 行数(16) → L16 TP4 env 形态/键唯一(15)/占位符(16)
+#   → L17 TP4 args 形态/尾补三条(14)/占位符/投机/flag 唯一(16) → L18 TP4 关键取值(16)
+#   → L19 TP4 args 行数(16) → L20 TP4 env 逐字有序(16) → L21 TP4 args 逐字有序(16)
 #   兜底常量门必须排在全部语义门之后，否则语义负控会整批塌缩成同一个码。
 
 set -uo pipefail
@@ -37,10 +44,14 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 SELF=${0##*/}
 ENV_FILE="$SCRIPT_DIR/env-paste-v1.txt"
 ARGS_FILE="$SCRIPT_DIR/args-paste-v1.txt"
+TP4_ENV_FILE="$SCRIPT_DIR/env-paste-tp4-v1.txt"
+TP4_ARGS_FILE="$SCRIPT_DIR/args-paste-tp4-v1.txt"
 
 usage() {
   echo "用法：bash gpustack/$SELF [--env KEY=VALUE块] [--args 参数块]"
-  echo "说明：不带参数＝校验仓内 gpustack/env-paste-v1.txt 与 gpustack/args-paste-v1.txt。"
+  echo "说明：不带参数＝校验仓内 gpustack/env-paste-v1.txt、gpustack/args-paste-v1.txt（8 卡两块）"
+  echo "      与 gpustack/env-paste-tp4-v1.txt、gpustack/args-paste-tp4-v1.txt（TP4 两块）。"
+  echo "      --env/--args 只换 8 卡夹具；TP4 两块恒按仓内件校验。"
 }
 
 die() { # die 码 文案
@@ -285,7 +296,193 @@ ARGS_EXPECT='--trust-remote-code
 ordered_gate "$ENV_FILE" "$ENV_EXPECT" L12 "env 逐字有序" 64
 ordered_gate "$ARGS_FILE" "$ARGS_EXPECT" L13 "args 逐字有序" 29
 
+# ---------------- TP4（4×T10）两块 ----------------
+# 8 卡门（L0–L13）到上面为止，逐字未动；下面对 env-paste-tp4-v1.txt（53 行）与
+# args-paste-tp4-v1.txt（28 行）走同一套形态门＋TP4 常量表＋TP4 关键取值门。
+# 退出码沿用同一频段：2 前置／14 尾补排除／15 键重复／16 内容断言。
+
+precheck "$TP4_ENV_FILE" "env TP4 粘贴块"
+precheck "$TP4_ARGS_FILE" "args TP4 粘贴块"
+
+tp4_env_lines=$(wc -l < "$TP4_ENV_FILE")
+num "$tp4_env_lines" "TP4 env 行数"
+if [ "$tp4_env_lines" -ne 53 ]; then
+  die 16 "断言 L15 TP4 env 行数——实测 $tp4_env_lines 行，契约 53 行（与 L20 常量表等长）。"
+fi
+
+bad_shape_count=$(grep -cEv "$ENV_SHAPE" "$TP4_ENV_FILE" || true)
+num "$bad_shape_count" "L16 违规行计数"
+if [ "$bad_shape_count" -ne 0 ]; then
+  die 16 "断言 L16 TP4 env 行形态——$bad_shape_count 行不匹配 $ENV_SHAPE（每行必须是 KEY=VALUE，键与值两侧、值内均不得含空白或制表）。违规行号与内容：
+$(grep -nEv "$ENV_SHAPE" "$TP4_ENV_FILE")"
+fi
+
+dup_keys=$(cut -d= -f1 "$TP4_ENV_FILE" | sort | uniq -d)
+if [ -n "$dup_keys" ]; then
+  die 15 "断言 L16 TP4 env 键唯一——出现重复键（GPUStack 表单里后行覆盖前行，重复即静默漂移）：$(echo "$dup_keys" | tr '\n' ' ')"
+fi
+
+if grep -qF -- '${{' "$TP4_ENV_FILE"; then
+  die 16 "断言 L16 TP4 env 值占位符——env 值里出现字面 \${{（GPUStack 不做模板渲染，会字面直达进程）：
+$(grep -nF -- '${{' "$TP4_ENV_FILE" | tr '\n' ' ')"
+fi
+
+tp4_args_lines=$(wc -l < "$TP4_ARGS_FILE")
+num "$tp4_args_lines" "TP4 args 行数"
+
+bad_arg_shape_count=$(grep -cEv "$ARGS_SHAPE" "$TP4_ARGS_FILE" || true)
+num "$bad_arg_shape_count" "L17 违规行计数"
+if [ "$bad_arg_shape_count" -ne 0 ]; then
+  die 16 "断言 L17 TP4 args 行形态——$bad_arg_shape_count 行不匹配 $ARGS_SHAPE（一行一条 flag=value，行内不得含空白）。违规行号与内容：
+$(grep -nEv "$ARGS_SHAPE" "$TP4_ARGS_FILE")"
+fi
+
+tail_three=$(grep -E '^--(host|port|served-model-name)(=|$)' "$TP4_ARGS_FILE" || true)
+if [ -n "$tail_three" ]; then
+  die 14 "断言 L17 TP4 参数排除——args 含 GPUStack 自动尾补的三参数之一（含则同参数重复，引擎按后值取）：
+$tail_three"
+fi
+
+if grep -qF -- '${{' "$TP4_ARGS_FILE"; then
+  die 16 "断言 L17 TP4 占位符——args 含字面 \${{（GPUStack 对后端参数不做模板渲染，占位符会字面直达引擎）：
+$(grep -nF -- '${{' "$TP4_ARGS_FILE" | tr '\n' ' ')"
+fi
+
+if grep -qF -- '--speculative-config' "$TP4_ARGS_FILE"; then
+  die 16 "断言 L17 TP4 投机参数——args 含 --speculative-config（部署对话框不启用投机解码；
+  开启走草稿模型绝对路径参数行，见 gpustack/backend-version-card-v1.md）。"
+fi
+
+dup_flags=$(sed 's/=.*$//' "$TP4_ARGS_FILE" | sort | uniq -d)
+if [ -n "$dup_flags" ]; then
+  die 16 "断言 L17 TP4 flag 唯一——同一参数出现多次（引擎按后值取，档位即静默漂移）：$(echo "$dup_flags" | tr '\n' ' ')"
+fi
+
+missing=""
+for key_flag in --max-model-len --tensor-parallel-size --engram-config --chat-template; do
+  grep -Eq -- "^${key_flag}(=|\$)" "$TP4_ARGS_FILE" || missing="$missing $key_flag"
+done
+if [ -n "$missing" ]; then
+  die 16 "断言 L18 TP4 关键项缺失——args 不在列：$missing
+  （--max-model-len 缺失时 GPUStack 会静默注入 8192，大上下文档被砍且无任何提示）。"
+fi
+
+mml=$(grep -E '^--max-model-len=' "$TP4_ARGS_FILE" | head -n 1)
+[ -n "$mml" ] || die 16 "断言 L18 TP4 关键项取值——找不到 --max-model-len= 行（等号形才受本护栏检查）。"
+if [ "$mml" != "--max-model-len=262144" ]; then
+  die 16 "断言 L18 TP4 关键项取值——实为「$mml」，期望 --max-model-len=262144（防 GPUStack 静默钳 8192）。"
+fi
+
+tp4_flag() { # tp4_flag flag 期望取值串 —— L18 逐 flag 钉 TP4 契约值
+  local got
+  got=$(grep -E "^$1(=|\$)" "$TP4_ARGS_FILE" | head -n 1)
+  if [ "$got" != "$1$2" ]; then
+    die 16 "断言 L18 TP4 关键项取值——$1 实为「$got」，期望「$1$2」。"
+  fi
+}
+tp4_flag --tensor-parallel-size =4
+tp4_flag --decode-context-parallel-size =2
+tp4_flag --max-num-seqs =4
+tp4_flag --max-num-batched-tokens =4096
+tp4_flag --long-prefill-token-threshold =1920
+tp4_flag --gpu-memory-utilization =0.91
+if grep -Eq '^--enable-expert-parallel(=|$)' "$TP4_ARGS_FILE"; then
+  die 16 "断言 L18 TP4 专家并行排除——TP4 块不得带 --enable-expert-parallel（TP4 保守默认不带 EP，EP4 未实测；见 README 四卡节）。"
+fi
+
+if [ "$tp4_args_lines" -ne 28 ]; then
+  die 16 "断言 L19 TP4 args 行数——实测 $tp4_args_lines 行，契约 28 行（与 L21 常量表等长）。"
+fi
+
+TP4_ENV_EXPECT='CUDA_CACHE_PATH=/var/lib/gpustack/cache/v017cn/cuda
+CUDA_DEVICE_ORDER=PCI_BUS_ID
+FIRECRAWL_URL=http://127.0.0.1:3002
+FLASHINFER_WORKSPACE_BASE=/var/lib/gpustack/cache/v017cn
+FLASH_QLA_SM75_ALLOW_JIT=0
+FLASH_QLA_SM75_COLUMN_GROUPS_PER_BLOCK=2
+HF_HUB_OFFLINE=1
+HUMMING_CACHE_DIR=/var/lib/gpustack/cache/v017cn/humming
+MINERU_URL=http://127.0.0.1:8000
+NCCL_DEBUG=WARN
+NCCL_IB_DISABLE=1
+NCCL_P2P_DISABLE=0
+NCCL_P2P_LEVEL=SYS
+OMP_NUM_THREADS=1
+POWER_MODE=pstate
+PSTATE_GPUS=0,1,2,3
+PSTATE_IDLE_TIMEOUT=120
+SAFETENSORS_FAST_GPU=1
+SM75_BENCH_VERIFIERS_MODE=external
+SM75_BENCH_VERIFIER_CONFIG_FILE=/var/lib/gpustack/benchlocal/benchlocal.env
+SM75_BENCH_VERIFIER_STATE_DIR=/var/lib/gpustack/benchlocal
+SM75_CONSOLE_HOST=0.0.0.0
+SM75_CONSOLE_PORT=1615
+SM75_CONSOLE_ROOT=/var/lib/gpustack/panel
+SM75_EXTENSIONS=panel,harness,benchlocal,speedtest,sql
+SM75_FIT_FP8_PER_SEQ=1
+SM75_FOUR_WAY_PREFILL=1
+SM75_FP8_WINDOWS=1
+SM75_PANEL_AUTOSTART=1
+TORCHINDUCTOR_CACHE_DIR=/var/lib/gpustack/cache/v017cn/inductorDf
+TORCH_EXTENSIONS_DIR=/var/lib/gpustack/cache/v017cn/torch_extensions
+TRANSFORMERS_OFFLINE=1
+TRITON_CACHE_DIR=/var/lib/gpustack/cache/v017cn/triton
+TZ=Asia/Shanghai
+VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC=1
+VLLM_CACHE_ROOT=/var/lib/gpustack/cache/v017cn/vllm
+VLLM_DISABLE_PYNCCL=1
+VLLM_ENFORCE_STRICT_TOOL_CALLING=1
+VLLM_FIREFLY=auto
+VLLM_FIREFLY_AR=auto
+VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR=/var/lib/gpustack/cache/v017cn/flashinfer-autotune
+VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE=134217728
+VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET=0
+VLLM_SM75_OPT=auto
+VLLM_SM75_QSA_CUBLAS_INDEXER=1
+VLLM_SM75_QSA_FLASHINFER_PREFILL=1
+VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=16
+VLLM_SPEC_DECODE=0
+VLLM_USE_BREAKABLE_CUDAGRAPH=1
+VLLM_USE_MODELSCOPE=false
+VLLM_WORKER_MULTIPROC_METHOD=spawn
+GPUSTACK_MODEL_RAM_CLAIM=30000000000
+GPUSTACK_MODEL_VRAM_CLAIM=56000000000'
+
+TP4_ARGS_EXPECT='--trust-remote-code
+--hf-overrides={"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}
+--chat-template=/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja
+--dtype=float16
+--tensor-parallel-size=4
+--gpu-memory-utilization=0.91
+--kv-cache-dtype=fp8_e4m3
+--engram-config={"cpu_offload":true,"use_thp":true}
+--block-size=64
+--scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler
+--reasoning-parser=qwen3
+--async-scheduling
+--enable-auto-tool-choice
+--tool-call-parser=qwen3_xml
+--compilation-config={"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}
+--max-num-seqs=4
+--profiler-config={"profiler":"torch","torch_profiler_dir":"/tmp/sm75prof","torch_profiler_activities":["CPU","CUDA"],"torch_profiler_with_stack":false}
+--max-num-batched-tokens=4096
+--long-prefill-token-threshold=1920
+--long-prefill-token-threshold-adaptive
+--max-model-len=262144
+--linear-backend=marlin
+--moe-backend=marlin
+--enable-mamba-shared-prefix-checkpoint
+--decode-context-parallel-size=2
+--enable-hc-sp
+--dcp-comm-backend=a2a
+--cp-kv-cache-interleave-size=64'
+
+ordered_gate "$TP4_ENV_FILE" "$TP4_ENV_EXPECT" L20 "TP4 env 逐字有序" 53
+ordered_gate "$TP4_ARGS_FILE" "$TP4_ARGS_EXPECT" L21 "TP4 args 逐字有序" 28
+
 echo "绿｜env $ENV_FILE：$env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序"
 echo "绿｜args $ARGS_FILE：$args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键项在列、与常量表逐字同序"
-echo "LINT_PASTE_OK env=$env_lines args=$args_lines"
+echo "绿｜env $TP4_ENV_FILE：$tp4_env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序（TP4 块：新增 SM75_FOUR_WAY_PREFILL、PSTATE_GPUS=0,1,2,3；两枚申报值为按卡数折算的未实测暂估值，4 卡实测后重算替换）"
+echo "绿｜args $TP4_ARGS_FILE：$tp4_args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键取值合 TP4 契约（TP=4／DCP=2／seqs=4／batch=4096／threshold=1920／util=0.91／max-model-len=262144、不带 EP）、与常量表逐字同序"
+echo "LINT_PASTE_OK env=$env_lines args=$args_lines tp4_env=$tp4_env_lines tp4_args=$tp4_args_lines"
 exit 0
