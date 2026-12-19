@@ -445,8 +445,8 @@ VLLM_SPEC_DECODE=0
 VLLM_USE_BREAKABLE_CUDAGRAPH=1
 VLLM_USE_MODELSCOPE=false
 VLLM_WORKER_MULTIPROC_METHOD=spawn
-GPUSTACK_MODEL_RAM_CLAIM=30000000000
-GPUSTACK_MODEL_VRAM_CLAIM=56000000000'
+GPUSTACK_MODEL_RAM_CLAIM=50000000000
+GPUSTACK_MODEL_VRAM_CLAIM=56155439104'
 
 TP4_ARGS_EXPECT='--trust-remote-code
 --hf-overrides={"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}
@@ -482,7 +482,7 @@ ordered_gate "$TP4_ARGS_FILE" "$TP4_ARGS_EXPECT" L21 "TP4 args 逐字有序" 28
 
 echo "绿｜env $ENV_FILE：$env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序"
 echo "绿｜args $ARGS_FILE：$args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键项在列、与常量表逐字同序"
-echo "绿｜env $TP4_ENV_FILE：$tp4_env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序（TP4 块：新增 SM75_FOUR_WAY_PREFILL、PSTATE_GPUS=0,1,2,3；两枚申报值为按卡数折算的未实测暂估值，4 卡实测后重算替换）"
+echo "绿｜env $TP4_ENV_FILE：$tp4_env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序（TP4 块：新增 SM75_FOUR_WAY_PREFILL、PSTATE_GPUS=0,1,2,3；两枚申报值为 2026-12-19 4 卡实测重算值）"
 echo "绿｜args $TP4_ARGS_FILE：$tp4_args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键取值合 TP4 契约（TP=4／DCP=2／seqs=4／batch=4096／threshold=1920／util=0.91／max-model-len=262144、不带 EP）、与常量表逐字同序"
 echo "LINT_PASTE_OK env=$env_lines args=$args_lines tp4_env=$tp4_env_lines tp4_args=$tp4_args_lines"
 exit 0
