@@ -47,6 +47,9 @@ from vllm.platforms import current_platform
 
 logger = init_logger(__name__)
 _logged = set()
+_MIXED_MIN_TOKENS = int(os.getenv('VLLM_SM75_QSA_MIXED_MIN_TOKENS', '128'))
+_SHORT_MAX_SEQ = int(os.getenv('VLLM_SM75_QSA_SHORT_PREFILL_MAX_SEQ', '16384'))
+_LONG_MAX_SEQ = int(os.getenv('VLLM_SM75_QSA_LONG_PREFILL_MAX_SEQ', '262144'))
 
 
 def enabled():
@@ -133,7 +136,7 @@ def try_grouped_attention(layer, q, k, v, indices, table, query_start_loc,
             or not getattr(layer.indexer, '_sm75_mixed_target', False)):
         return False
     spans = segments(query_start_loc, seq_lens, q.shape[0])
-    if spans is None or not any(stop-start >= 128 for _, start, stop, _ in spans):
+    if spans is None or not any(stop-start >= _MIXED_MIN_TOKENS for _, start, stop, _ in spans):
         return False
     from .qsa import qsa_sparse_paged_attention
     from .qsa_flashinfer_prefill import run as short_prefill
@@ -142,13 +145,13 @@ def try_grouped_attention(layer, q, k, v, indices, table, query_start_loc,
     fast_count = 0
     for req, start, stop, seq in spans:
         count = stop-start
-        eligible = count >= 128 and 0 < seq <= 262144
-        if eligible and seq <= 16384 and os.getenv('VLLM_SM75_QSA_FLASHINFER_PREFILL', '1') == '1':
+        eligible = count >= _MIXED_MIN_TOKENS and 0 < seq <= _LONG_MAX_SEQ
+        if eligible and seq <= _SHORT_MAX_SEQ and os.getenv('VLLM_SM75_QSA_FLASHINFER_PREFILL', '1') == '1':
             short_prefill(q[start:stop].contiguous(), k, v, indices[start:stop],
                           table[req:req+1], seq, gate[start:stop], output[start:stop],
                           k_scale=layer._k_scale, v_scale=layer._v_scale)
             fast_count += 1
-        elif (eligible and seq > 16384 and k.shape[1] % 4 == 0
+        elif (eligible and seq > _SHORT_MAX_SEQ and k.shape[1] % 4 == 0
               and os.getenv('VLLM_SM75_QSA_SELECTED_PAGES_PREFILL', '1') == '1'):
             if k.dtype == torch.uint8:
                 long_fp8(q[start:stop].contiguous(), k, v, indices[start:stop],
@@ -238,7 +241,8 @@ E_INIT = (
     "        self.layer_id = int(layer_id)\n"
     "        # v0.34 mixed-prefill target gate: TP8 target layers only.\n"
     "        self._sm75_mixed_target = (\n"
-    "            vllm_config.parallel_config.tensor_parallel_size == 8\n"
+    "            vllm_config.parallel_config.tensor_parallel_size\n"
+    "            == int(__import__(\"os\").environ.get(\"VLLM_SM75_QSA_MIXED_TARGET_TP\", \"8\"))\n"
     "            and self.layer_id < int(config.num_hidden_layers)\n"
     "        )\n"
     "        self.index_n_heads = int(config.indexer_n_heads)\n",

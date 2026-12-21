@@ -51,7 +51,7 @@ E_IMPORTS_SP = (
     "\n"
     "# SM75 shaped HC-SP: skip sequence sharding below this many tokens per step\n"
     "# (decode batches stay replicated; large prefill chunks shard across TP).\n"
-    "HC_SP_MIN_TOKENS = 128\n"
+    "HC_SP_MIN_TOKENS = int(__import__(\"os\").environ.get(\"VLLM_SM75_HC_SP_MIN_TOKENS\", \"128\"))\n"
     "_HCSP_SHAPED = __import__(\"os\").environ.get(\"VLLM_SM75_HCSP_SHAPED\", \"0\") == \"1\"\n",
 )
 

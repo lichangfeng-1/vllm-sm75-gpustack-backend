@@ -53,8 +53,12 @@ class SM75Scheduler(AsyncScheduler):
         super().__init__(*args, **kwargs)
         config = self.vllm_config
         family = getattr(config.model_config.hf_text_config, "model_type", "")
-        supported = (family in ("qwen4_exp", "qwen4_exp_text", "qwen3_8_flash_next")
-                     and config.parallel_config.tensor_parallel_size == 8)
+        profile_active = os.environ.get("VLLM_SM75_PROFILE_ACTIVE", "")
+        supported = (
+            (family in ("qwen4_exp", "qwen4_exp_text", "qwen3_8_flash_next")
+             and config.parallel_config.tensor_parallel_size == 8)
+            or profile_active == "qwen4_exp-tp8"
+        )
         mixed_budget = int(os.environ.get("VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET", "0")) if supported else 0
         if mixed_budget < 0:
             raise ValueError("VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET must be nonnegative")

@@ -17,7 +17,9 @@ worker's free-memory check fail at startup (observed 2026-10-26). The first M=1 
 therefore land inside CUDA-graph capture; that has been the shipping behaviour and it
 works with this Triton/CUDA pair (end-to-end +1.4% measured with FULL_AND_PIECEWISE).
 """
+import json
 import logging
+import os
 
 import torch
 import torch.nn.functional as F
@@ -30,11 +32,31 @@ logger = logging.getLogger(__name__)
 # Filled 2026-10-26 from 读数-flashnext-gemv微基准-20261026.json: only shapes that
 # beat cuBLAS by >= 5% in the same-input bench, at T10 full clocks with a 64 MB L2
 # flush between iterations. (512, 2560) won by 4.4% and was left out on purpose.
-PLANS = {
+_DEFAULT_PLANS = {
     (2048, 2560): (1, 1024, 4),   # GDN fused QKVZ, 36x/token, cuBLAS 43.4 -> 38.9 us
     (2560, 768): (1, 2048, 4),    # GDN/QSA out_proj, 48x/token, cuBLAS 20.6 -> 18.4 us
     (160, 2560): (1, 4096, 4),    # shared-expert gate+up, 48x/token, cuBLAS 9.5 -> 8.2 us
 }
+
+
+def _load_plans():
+    raw = os.environ.get("VLLM_SM75_GEMV_M1_PLANS", "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+            plans = {}
+            for key, entry in data.items():
+                n_str, k_str = key.lower().split("x")
+                bn, bk, warps = entry
+                plans[(int(n_str), int(k_str))] = (int(bn), int(bk), int(warps))
+            if plans:
+                return plans
+        except Exception:  # noqa: BLE001 - bad env keeps the builtin table
+            logger.warning("vllm_sm75: ignoring malformed VLLM_SM75_GEMV_M1_PLANS")
+    return dict(_DEFAULT_PLANS)
+
+
+PLANS = _load_plans()
 
 
 @triton.jit

@@ -21,8 +21,10 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
+import time
 
 NODE = "/usr/local/bin/node"
 SERVER = "/opt/sm75-workbench/console/server.mjs"
@@ -35,6 +37,7 @@ VERIFIER_ROLES = {
     "cli-40": ("4212", "4012"),
     "hermesagent-20": ("4213", "4013"),
 }
+SUPERVISOR_FLAG = "--console-supervisor"
 
 
 def extension_set():
@@ -111,6 +114,7 @@ def engine_environment(argv):
     env = {
         "SM75_EXTERNAL_ENGINE": "1",
         "SM75_ENGINE_URL": "http://%s:%s" % (host, port),
+        "SM75_ENGINE_PORT": port,
         "SM75_ENGINE_ARGS": json.dumps(args, ensure_ascii=False),
         "SM75_ENGINE_MODEL": model,
     }
@@ -259,6 +263,92 @@ def start_verifiers(env, root, extensions):
         print("BENCH_VERIFIERS_STARTED %s" % json.dumps(urls), file=sys.stderr)
 
 
+def env_float(name, default):
+    try:
+        return float(os.environ.get(name, "") or default)
+    except ValueError:
+        return float(default)
+
+
+def env_int(name, default):
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return int(default)
+
+
+def console_probe_host(env):
+    host = str(env.get("SM75_CONSOLE_HOST") or "127.0.0.1").strip()
+    if host in ("", "0.0.0.0", "::", "[::]"):
+        return "127.0.0.1"
+    return host
+
+
+def port_connectable(host, port, timeout=0.5):
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def console_supervisor(argv):
+    """独立会话监督子进程：延迟后起 console；端口占用/绑定失败退避重试；不阻塞引擎 exec。"""
+    env = dict(os.environ)
+    host = console_probe_host(env)
+    port = str(env.get("SM75_CONSOLE_PORT") or "1616")
+    delay = max(0.0, env_float("SM75_CONSOLE_START_DELAY_S", 2.0))
+    retries = max(0, env_int("SM75_CONSOLE_START_RETRIES", 10))
+    backoff = max(0.1, env_float("SM75_CONSOLE_START_BACKOFF_S", 2.0))
+    probe_timeout = max(0.5, env_float("SM75_CONSOLE_PROBE_TIMEOUT_S", 3.0))
+    root = env.get("SM75_CONSOLE_ROOT") or DEFAULT_ROOT
+    try:
+        os.makedirs(root, exist_ok=True)
+    except OSError:
+        pass
+    log_path = os.path.join(root, "panel.log")
+    if delay:
+        time.sleep(delay)
+    with open(log_path, "a", buffering=1, encoding="utf-8", errors="replace") as log:
+        for attempt in range(1, retries + 2):
+            if port_connectable(host, port):
+                print("PANEL_PORT_BUSY attempt=%d/%d host=%s port=%s" % (
+                    attempt, retries + 1, host, port), file=log, flush=True)
+                if attempt <= retries:
+                    time.sleep(backoff)
+                    continue
+                print("PANEL_START_FAILED reason=port-busy attempts=%d host=%s port=%s" % (
+                    retries + 1, host, port), file=log, flush=True)
+                return 1
+            child = subprocess.Popen(
+                [NODE, SERVER], env=env, stdout=log, stderr=log,
+                stdin=subprocess.DEVNULL, start_new_session=True,
+            )
+            deadline = time.time() + probe_timeout
+            exited = False
+            while time.time() < deadline:
+                if child.poll() is not None:
+                    print("PANEL_CONSOLE_EXIT attempt=%d rc=%s" % (
+                        attempt, child.returncode), file=log, flush=True)
+                    exited = True
+                    break
+                if port_connectable(host, port):
+                    print("PANEL_STARTED attempt=%d host=%s port=%s pid=%s" % (
+                        attempt, host, port, child.pid), file=log, flush=True)
+                    return 0
+                time.sleep(0.2)
+            if not exited:
+                # 进程仍存活但探测窗内未连上：不重复起第二个实例，留日志观察
+                print("PANEL_START_UNVERIFIED attempt=%d pid=%s host=%s port=%s" % (
+                    attempt, child.pid, host, port), file=log, flush=True)
+                return 0
+            if attempt <= retries:
+                time.sleep(backoff)
+        print("PANEL_START_FAILED reason=console-exit attempts=%d host=%s port=%s" % (
+            retries + 1, host, port), file=log, flush=True)
+        return 1
+
+
 def start_panel(argv):
     root = os.environ.get("SM75_CONSOLE_ROOT") or DEFAULT_ROOT
     try:
@@ -283,16 +373,29 @@ def start_panel(argv):
         env["SM75_EDITION"] = "ultra"
     start_verifiers(env, root, extensions)
     log_path = os.path.join(root, "panel.log")
-    with open(log_path, "ab", buffering=0) as log:
-        # 独立会话：面板不随引擎退出而被连带杀掉，也不抢占容器的 stdout。
-        subprocess.Popen([NODE, SERVER], env=env, stdout=log, stderr=log,
-                         stdin=subprocess.DEVNULL, start_new_session=True)
-    print("PANEL_STARTED root=%s log=%s engine=%s extensions=%s" % (
-        root, log_path, env.get("SM75_ENGINE_URL", "not-detected"),
+    supervisor = [sys.executable or "python3", os.path.abspath(__file__), SUPERVISOR_FLAG]
+    launched = False
+    try:
+        # 独立会话监督子进程：延迟＋端口占用/绑定失败重试，不拖延本进程 exec 引擎。
+        subprocess.Popen(supervisor, env=env, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                         start_new_session=True)
+        launched = True
+    except OSError as exc:
+        print("PANEL_SUPERVISOR_FALLBACK %s" % exc, file=sys.stderr)
+    if not launched:
+        with open(log_path, "ab", buffering=0) as log:
+            subprocess.Popen([NODE, SERVER], env=env, stdout=log, stderr=log,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+    print("PANEL_SUPERVISOR_STARTED root=%s log=%s port=%s delay=%s retries=%s engine=%s extensions=%s" % (
+        root, log_path, env.get("SM75_CONSOLE_PORT"), env.get("SM75_CONSOLE_START_DELAY_S", "2"),
+        env.get("SM75_CONSOLE_START_RETRIES", "10"), env.get("SM75_ENGINE_URL", "not-detected"),
         ",".join(sorted(extensions)) or "panel"), file=sys.stderr)
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == SUPERVISOR_FLAG:
+        return console_supervisor(sys.argv[2:])
     if truthy(os.environ.get("SM75_PANEL_AUTOSTART")):
         start_panel(sys.argv[1:])
     if len(sys.argv) < 2:

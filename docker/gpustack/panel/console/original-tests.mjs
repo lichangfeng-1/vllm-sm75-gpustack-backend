@@ -3,6 +3,8 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const frameBootstrap=fs.readFileSync(new URL('./public/frame-appearance.js',import.meta.url),'utf8');
 const credentialsScript='<script data-sm75-fetch-credentials>(function(){const f=window.fetch;window.fetch=function(input,init){init=init?{...init}:{};try{const u=new URL(input instanceof Request?input.url:String(input),location.href);if(u.origin===location.origin)init.credentials="include";}catch{}return f.call(this,input,init);};})();</script>';
 export const speedResetScript=(engineUrl)=>'<script data-sm75-speed-reset>(function(){try{const k="sm75-speed-proxy-v2",u='+JSON.stringify(engineUrl||'').replace(/</g,'\\u003c')+';const saved=localStorage.getItem("llmPerfTestApiUrl")||"";let stale=false;try{const a=new URL(saved),b=new URL(u);stale=!!saved&&!!u&&/^40\\d{3}$/.test(a.port)&&a.port!==b.port;}catch{}if(localStorage.getItem(k)!==u||stale){localStorage.removeItem("llmPerfTestApiUrl");localStorage.removeItem("llmPerfTestApiKey");localStorage.setItem(k,u);}}catch{}})();</script>';
+export const sqlResetScript=(engineUrl)=>'<script data-sm75-sql-reset>(function(){try{const key="sql_llm_benchmark_saved_configs",u='+JSON.stringify(engineUrl||'').replace(/</g,'\\u003c')+';const raw=localStorage.getItem(key);if(!raw)return;const c=JSON.parse(raw);if(!c||typeof c!=="object")return;const saved=typeof c.endpoint==="string"?c.endpoint:"";let stale=false;try{const a=new URL(saved),b=new URL(u);stale=!!saved&&!!u&&/^40\\d{3}$/.test(a.port)&&a.port!==b.port;}catch{}if(stale){delete c.endpoint;delete c.key;delete c.model;localStorage.setItem(key,JSON.stringify(c));}}catch{}})();</script>';
+export const sqlAlignScript=(url,model)=>'<script data-sm75-sql-align>window.addEventListener("load",function(){try{var e=document.getElementById("api-endpoint");if(e)e.value='+JSON.stringify(url).replace(/</g,'\\u003c')+';var m=document.getElementById("api-model"),want='+JSON.stringify(model||'').replace(/</g,'\\u003c')+';if(m&&want&&!m.value){m.value=want;m.dispatchEvent(new Event("change",{bubbles:true}));}}catch(e){}});</script>';
 export function injectFrameAppearance(html){
  if(html.includes('data-sm75-frame-appearance'))return html;
  const script='<script data-sm75-frame-appearance>'+frameBootstrap.replace(/<\/script/gi,'<\\/script')+'</script>';
@@ -44,7 +46,8 @@ export class OriginalTests{
      const sqlOpenaiUrl=this.external&&engineBase?engineBase+'/v1/chat/completions':`http://${req.headers.host}${prefix}/model/v1/chat/completions`;
      html=html.replaceAll('https://api.openai.com/v1/chat/completions',sqlOpenaiUrl);
      html=html.replaceAll("fetch('/save_trace'","fetch('"+prefix+"/save_trace'").replaceAll("fetch('/save_summary'","fetch('"+prefix+"/save_summary'").replaceAll("fetch('/download_zip'","fetch('"+prefix+"/download_zip'");
-     const init=`<script>window.addEventListener('load',()=>{const e=document.getElementById('api-endpoint');if(e&&(e.value==='https://api.openai.com/v1/chat/completions'||!e.value))e.value=location.origin+${JSON.stringify(prefix+'/model/v1/chat/completions')};});</script>`;html=html.replace('</body>',init+'</body>');
+     if(!html.includes('data-sm75-sql-align'))html=html.replace('</body>',sqlAlignScript(sqlOpenaiUrl,model)+'</body>');
+     if(!html.includes('data-sm75-sql-reset'))html=html.replace(/<head\b[^>]*>/i,m=>m+sqlResetScript(engineBase||sqlOpenaiUrl));
     }
     delete headers['content-length'];delete headers['content-encoding'];res.writeHead(r.statusCode,headers);res.end(html);
    });}else{res.writeHead(r.statusCode,headers);r.pipe(res);}

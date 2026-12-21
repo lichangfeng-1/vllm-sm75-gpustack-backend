@@ -16,11 +16,19 @@ _seen = set()
 _inactive_seen = set()
 
 # up 投影按 stream 分块，要求 H 可被 ROWS 整除；R 与 N 受 Triton 块尺寸上限约束。
-_ROWS = 4
-_MAX_LOWRANK = 512
-_MAX_N = 16384
+# Tunables default to the pre-config-pack values; env backfilled by config pack.
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return int(default)
+
+
+_ROWS = _env_int("VLLM_SM75_HC_FUSION_ROWS", 4)
+_MAX_LOWRANK = _env_int("VLLM_SM75_HC_FUSION_MAX_LOWRANK", 512)
+_MAX_N = _env_int("VLLM_SM75_HC_FUSION_MAX_N", 16384)
 # Multi-token shapes (decode batches / cudagraph sizes / small prefill chunks).
-_MAX_M = 32
+_MAX_M = _env_int("VLLM_SM75_HC_FUSION_MAX_M", 32)
 
 
 def _align_up(value, multiple):

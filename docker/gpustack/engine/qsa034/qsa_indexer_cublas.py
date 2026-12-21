@@ -13,7 +13,7 @@ from vllm.triton_utils import tl, triton
 
 logger = init_logger(__name__)
 _logged = False
-_RAW_SCORE_BYTES = 32 * 1024 * 1024
+_RAW_SCORE_BYTES = int(os.getenv("VLLM_SM75_QSA_CUBLAS_RAW_SCORE_BYTES", str(32 * 1024 * 1024)))
 
 
 @triton.jit(do_not_specialize=["columns", "visible_columns", "pages"])

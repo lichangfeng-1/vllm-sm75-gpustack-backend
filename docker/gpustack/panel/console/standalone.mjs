@@ -86,7 +86,25 @@ export function writeHarnessFile(file, text) {
   }
 }
 
-async function probeEnginePort() {
+function engineBaseFromEnv() {
+  const url = String(process.env.SM75_ENGINE_URL || "").trim().replace(/\/+$/, "");
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return {base: parsed.origin, port: Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80))};
+  } catch { return null; }
+}
+
+export async function probeEnginePort() {
+  const env = engineBaseFromEnv();
+  if (env) {
+    try {
+      const response = await fetch(`${env.base}/v1/models`, {signal: AbortSignal.timeout(800)});
+      if (response.ok) return env.port;
+    } catch {}
+    // GPUStack 分配的端口为准：引擎可能尚未就绪，不退回硬扫（避免误连到旧引擎）
+    return env.port;
+  }
   for (let port = 40000; port < 40010; port++) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {signal: AbortSignal.timeout(800)});
@@ -395,7 +413,9 @@ export class Standalone {
       const patchFile = path.join(process.env.SM75_DSH_ROOT || "/dsh", "home", "profiles", "web", "cordis.patch.yml");
       try {
         const text = fs.readFileSync(patchFile, "utf8");
-        const next = text.replace(/(?:127\.0\.0\.1|172\.17\.100\.10):400\d\d\/v1/g, "127.0.0.1:" + livePort + "/v1");
+        // 5-digit ports only: GPUStack engine ports are 40000+, while the gpustack provider's
+        // API baseURL uses the 4-digit GPUStack server port (e.g. :8180) and must stay intact.
+        const next = text.replace(/(?:127\.0\.0\.1|localhost|(?:172|10|192\.168)(?:\.\d{1,3}){1,3}):\d{5}\/v1/g, "127.0.0.1:" + livePort + "/v1");
         if (next !== text) fs.writeFileSync(patchFile, next);
       } catch {}
     }

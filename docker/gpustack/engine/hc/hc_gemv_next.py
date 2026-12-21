@@ -3,6 +3,7 @@
 Install only on the three HC projection modules, never globally on Linear.
 An opaque op keeps prefill shape branches outside torch.compile tracing.
 """
+import json
 import os
 import torch
 import torch.nn.functional as F
@@ -10,6 +11,30 @@ import triton
 import triton.language as tl
 
 _seen_shapes = set()
+
+_DEFAULT_SHAPES = {
+    (336, 10240): (1, 8),
+    (320, 10240): (4, 4),
+    (10240, 320): (1, 8),
+}
+
+
+def _load_shapes():
+    raw = os.environ.get("VLLM_SM75_HC_GEMV_NEXT_SHAPES", "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+            shapes = {}
+            for n, k, rows, warps in data:
+                shapes[(int(n), int(k))] = (int(rows), int(warps))
+            if shapes:
+                return shapes
+        except Exception:  # noqa: BLE001 - malformed env keeps the builtin table
+            pass
+    return dict(_DEFAULT_SHAPES)
+
+
+_HC_GEMV_SHAPES = _load_shapes()
 
 
 @triton.jit
@@ -31,7 +56,7 @@ def hc_gemv(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
                 and x.dtype == weight.dtype == torch.float16
                 and x.is_contiguous() and weight.is_contiguous()
                 and x.shape[-1] == k and x.numel() == k
-                and (n, k) in ((336, 10240), (320, 10240), (10240, 320))
+                and (n, k) in _HC_GEMV_SHAPES
                 and torch.cuda.get_device_capability(x.device) == (7, 5))
     if not eligible:
         return F.linear(x, weight)
@@ -39,7 +64,7 @@ def hc_gemv(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
         _seen_shapes.add((n, k))
         print(f'NEXT_HC_GEMV_ACTIVE pid={os.getpid()} N={n} K={k} M=1', flush=True)
     output = torch.empty((*x.shape[:-1], n), device=x.device, dtype=x.dtype)
-    rows, warps = (4, 4) if k == 320 else (1, 8)
+    rows, warps = _HC_GEMV_SHAPES[(n, k)]
     _row_gemv[(triton.cdiv(n, rows),)](
         x, weight, output, n, k, rows, triton.next_power_of_2(k), num_warps=warps)
     return output

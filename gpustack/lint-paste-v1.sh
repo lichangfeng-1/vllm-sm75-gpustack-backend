@@ -3,12 +3,13 @@
 #
 # 做什么：校验粘贴块能否整块贴进 GPUStack 的模型表单——
 #   env 块：逐行 KEY=VALUE（键与值两侧、值内都不得含空白或制表）、键不重复，
-#     并与脚本内置常量表逐行逐字比顺序（8 卡块恰 64 行；TP4 块恰 53 行）；
+#     并与脚本内置常量表逐行逐字比顺序（8 卡块恰 69 行；TP4 块恰 53 行）；
 #   args 块：逐行 --flag=value、行内不得含空白、与内置常量表逐行逐字比顺序
-#     （8 卡块恰 29 行；TP4 块恰 28 行）；
+#     （8 卡块恰 30 行；TP4 块恰 28 行）；
 #     不含 GPUStack 会自己尾补的 --host/--port/--served-model-name（含则同参数重复，引擎按后值取）、
-#     不含字面 ${（GPUStack 对后端参数不做模板渲染，${MODEL} 会字面直达引擎）、不含 --speculative-config
-#     （投机解码开关归此列，部署对话框不启用）、--max-model-len 必须在列且值==1048576
+#     不含字面 ${（GPUStack 对后端参数不做模板渲染，${MODEL} 会字面直达引擎）、
+#     --speculative-config 必须在列且恰为 DF2 dflash n7 契约值（唯一一行，见 L8）、
+#     --max-model-len 必须在列且值==1048576
 #     （用户参数里没有它时，平台静默注入 8192，大上下文被砍且不报错）。
 #   TP4 两块另走 L14–L21：同一套形态门＋TP4 常量表（env 53 行／args 28 行）＋
 #     TP4 关键取值门（max-model-len==262144、TP=4、DCP=2、seqs=4、batch=4096、
@@ -29,7 +30,8 @@
 #   16 内容断言红——行形态非法 / 占位符 / 行数不符 / 关键 flag 缺失或取值不符 / 与常量表逐字或顺序不符
 #
 # 断言顺序：L0 前置 → L1 env 行形态 → L2 env 键唯一(15) → L3 env 值占位符(16) → L4 env 行数(16)
-#   → L5 args 行形态 → L6 args 尾补三条(14) → L7 args 占位符(16) → L8 args 投机(16)
+#   → L5 args 行形态 → L6 args 尾补三条(14) → L7 args 占位符(16)
+#   → L8 args 投机＝DF2 契约值且恰一行(16)
 #   → L9 args flag 唯一(16) → L10 关键 flag 在列＋max-model-len 取值(16)
 #   → L11 args 行数(16) → L12 env 逐字有序(16) → L13 args 逐字有序(16)
 #   → L14 TP4 前置 → L15 TP4 env 行数(16) → L16 TP4 env 形态/键唯一(15)/占位符(16)
@@ -124,8 +126,8 @@ if grep -qF -- '${{' "$ENV_FILE"; then
 $(grep -nF -- '${{' "$ENV_FILE" | tr '\n' ' ')"
 fi
 
-if [ "$env_lines" -ne 64 ]; then
-  die 16 "断言 L4 env 行数——实测 $env_lines 行，契约 64 行（与 L12 常量表等长）。"
+if [ "$env_lines" -ne 69 ]; then
+  die 16 "断言 L4 env 行数——实测 $env_lines 行，契约 69 行（与 L12 常量表等长）。"
 fi
 
 # ---------------- args 块 ----------------
@@ -152,9 +154,15 @@ if grep -qF -- '${{' "$ARGS_FILE"; then
 $(grep -nF -- '${{' "$ARGS_FILE" | tr '\n' ' ')"
 fi
 
-if grep -qF -- '--speculative-config' "$ARGS_FILE"; then
-  die 16 "断言 L8 投机参数——args 含 --speculative-config（部署对话框不启用投机解码；
-  开启走草稿模型绝对路径参数行，见 gpustack/backend-version-card-v1.md）。"
+SPEC_EXPECT='--speculative-config={"method":"dflash","model":"/var/lib/gpustack/cache/model_scope/RadixArk/Qwen4-35B-A3B-Dflash2","num_speculative_tokens":7,"attention_backend":"TRITON_ATTN","kv_cache_dtype":"float16","draft_sample_method":"greedy"}'
+spec_count=$(grep -cE '^--speculative-config=' "$ARGS_FILE" || true)
+num "$spec_count" "L8 投机参数行数"
+if [ "$spec_count" -ne 1 ]; then
+  die 16 "断言 L8 投机参数——args 必须恰含 1 行 --speculative-config（DF2 dflash n7 契约值），实测 $spec_count 行。"
+fi
+spec_line=$(grep -E '^--speculative-config=' "$ARGS_FILE" | head -n 1)
+if [ "$spec_line" != "$SPEC_EXPECT" ]; then
+  die 16 "断言 L8 投机参数——--speculative-config 实为「$spec_line」，必须恰为 DF2 dflash n7 契约值「$SPEC_EXPECT」。"
 fi
 
 dup_flags=$(sed 's/=.*$//' "$ARGS_FILE" | sort | uniq -d)
@@ -177,8 +185,8 @@ if [ "$mml" != "--max-model-len=1048576" ]; then
   die 16 "断言 L10 关键项取值——实为「$mml」，期望 --max-model-len=1048576（防 GPUStack 静默钳 8192）。"
 fi
 
-if [ "$args_lines" -ne 29 ]; then
-  die 16 "断言 L11 args 行数——实测 $args_lines 行，契约 29 行（与 L13 常量表等长）。"
+if [ "$args_lines" -ne 30 ]; then
+  die 16 "断言 L11 args 行数——实测 $args_lines 行，契约 30 行（与 L13 常量表等长）。"
 fi
 
 ordered_gate() { # ordered_gate 实际件 常量表 门号 名称 契约行数
@@ -224,7 +232,7 @@ SM75_CONSOLE_PORT=1615
 SM75_CONSOLE_ROOT=/var/lib/gpustack/panel
 SM75_EXTENSIONS=panel,harness,benchlocal,speedtest,sql
 SM75_FIT_FP8_PER_SEQ=1
-SM75_FP8_WINDOWS=1
+SM75_FP8_WINDOWS=0
 SM75_PANEL_AUTOSTART=1
 TORCHINDUCTOR_CACHE_DIR=/var/lib/gpustack/cache/v017cn/inductorDf
 TORCH_EXTENSIONS_DIR=/var/lib/gpustack/cache/v017cn/torch_extensions
@@ -239,6 +247,9 @@ VLLM_FIREFLY=auto
 VLLM_FIREFLY_AR=auto
 VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR=/var/lib/gpustack/cache/v017cn/flashinfer-autotune
 VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE=134217728
+VLLM_SM75_CONFIG={"version":1,"profile":"auto","overrides":{"gemv_m1_plans":{"1536x2048":[1,1024,4],"8x2048":[1,2048,4],"128x2048":[2,1024,8],"1x2048":[1,2048,8],"256x2048":[1,512,4]}}}
+VLLM_SM75_DCP_FI_AGRS=1
+VLLM_SM75_DIRECT_DCP=1
 VLLM_SM75_HCSP_SHAPED=1
 VLLM_SM75_HC_FUSION=1
 VLLM_SM75_HC_FUSION_BM=4
@@ -246,6 +257,7 @@ VLLM_SM75_HC_TP=0
 VLLM_SM75_LAYERNORM_FUSED=1
 VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET=0
 VLLM_SM75_OPT=auto
+VLLM_SM75_QSA_ATTN_CUDA=1
 VLLM_SM75_QSA_CUBLAS_INDEXER=1
 VLLM_SM75_QSA_FLASHINFER_PREFILL=1
 VLLM_SM75_QSA_FP8_MAIN_KV=1
@@ -255,8 +267,9 @@ VLLM_SM75_QSA_PREFILL_LOGITS_GEMM=1
 VLLM_SM75_QSA_SELECTED_PAGES_PREFILL=1
 VLLM_SM75_QSA_SHARED_TARGET_SCRATCH=1
 VLLM_SM75_QWEN38_HC_GEMV=1
+VLLM_SM75_QWEN4_DFLASH=1
 VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=16
-VLLM_SPEC_DECODE=0
+VLLM_SPEC_DECODE=1
 VLLM_USE_BREAKABLE_CUDAGRAPH=1
 VLLM_USE_MODELSCOPE=false
 VLLM_WORKER_MULTIPROC_METHOD=spawn
@@ -270,7 +283,7 @@ ARGS_EXPECT='--trust-remote-code
 --tensor-parallel-size=8
 --enable-expert-parallel
 --gpu-memory-utilization=0.96
---kv-cache-dtype=fp8_e4m3
+--kv-cache-dtype=nvfp4
 --engram-config={"cpu_offload":true,"use_thp":true}
 --block-size=64
 --scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler
@@ -279,7 +292,7 @@ ARGS_EXPECT='--trust-remote-code
 --enable-auto-tool-choice
 --tool-call-parser=qwen3_xml
 --compilation-config={"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}
---max-num-seqs=8
+--max-num-seqs=4
 --profiler-config={"profiler":"torch","torch_profiler_dir":"/tmp/sm75prof","torch_profiler_activities":["CPU","CUDA"],"torch_profiler_with_stack":false}
 --max-num-batched-tokens=8192
 --long-prefill-token-threshold=2048
@@ -288,13 +301,14 @@ ARGS_EXPECT='--trust-remote-code
 --linear-backend=marlin
 --moe-backend=marlin
 --enable-mamba-shared-prefix-checkpoint
---decode-context-parallel-size=2
+--decode-context-parallel-size=4
 --enable-hc-sp
 --dcp-comm-backend=a2a
---cp-kv-cache-interleave-size=64'
+--cp-kv-cache-interleave-size=64
+--speculative-config={"method":"dflash","model":"/var/lib/gpustack/cache/model_scope/RadixArk/Qwen4-35B-A3B-Dflash2","num_speculative_tokens":7,"attention_backend":"TRITON_ATTN","kv_cache_dtype":"float16","draft_sample_method":"greedy"}'
 
-ordered_gate "$ENV_FILE" "$ENV_EXPECT" L12 "env 逐字有序" 64
-ordered_gate "$ARGS_FILE" "$ARGS_EXPECT" L13 "args 逐字有序" 29
+ordered_gate "$ENV_FILE" "$ENV_EXPECT" L12 "env 逐字有序" 69
+ordered_gate "$ARGS_FILE" "$ARGS_EXPECT" L13 "args 逐字有序" 30
 
 # ---------------- TP4（4×T10）两块 ----------------
 # 8 卡门（L0–L13）到上面为止，逐字未动；下面对 env-paste-tp4-v1.txt（53 行）与
@@ -481,7 +495,7 @@ ordered_gate "$TP4_ENV_FILE" "$TP4_ENV_EXPECT" L20 "TP4 env 逐字有序" 53
 ordered_gate "$TP4_ARGS_FILE" "$TP4_ARGS_EXPECT" L21 "TP4 args 逐字有序" 28
 
 echo "绿｜env $ENV_FILE：$env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序"
-echo "绿｜args $ARGS_FILE：$args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键项在列、与常量表逐字同序"
+echo "绿｜args $ARGS_FILE：$args_lines 行，形态合法、无尾补三条、无占位符、投机=DF2 契约值唯一、flag 唯一、关键项在列、与常量表逐字同序"
 echo "绿｜env $TP4_ENV_FILE：$tp4_env_lines 行，形态合法、键唯一、无占位符、与常量表逐字同序（TP4 块：新增 SM75_FOUR_WAY_PREFILL、PSTATE_GPUS=0,1,2,3；两枚申报值为 2026-12-19 4 卡实测重算值）"
 echo "绿｜args $TP4_ARGS_FILE：$tp4_args_lines 行，形态合法、无尾补三条、无占位符、无投机、flag 唯一、关键取值合 TP4 契约（TP=4／DCP=2／seqs=4／batch=4096／threshold=1920／util=0.91／max-model-len=262144、不带 EP）、与常量表逐字同序"
 echo "LINT_PASTE_OK env=$env_lines args=$args_lines tp4_env=$tp4_env_lines tp4_args=$tp4_args_lines"

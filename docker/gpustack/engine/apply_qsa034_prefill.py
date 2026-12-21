@@ -27,7 +27,7 @@ BRANCH = '''            # v0.34 port: single-request prefill fast paths (gated, 
                 and self.dcp_world_size == 1
                 and nvidia_metadata.num_decodes == 0
                 and nvidia_metadata.num_prefills == 1
-                and num_tokens >= 128
+                and num_tokens >= int(os.environ.get("VLLM_SM75_QSA_MIXED_MIN_TOKENS", "128"))
                 and query.shape[2] == 256
                 and selected.shape[1] >= 2052
                 and nvidia_metadata.block_table.shape[0] == 1
@@ -55,15 +55,17 @@ BRANCH = '''            # v0.34 port: single-request prefill fast paths (gated, 
                         _v034_seq, tuple(selected[:num_tokens, :2052].shape), selected.dtype,
                         tuple(nvidia_metadata.block_table.shape), nvidia_metadata.block_table.dtype), flush=True)
                 _ok034 = False
+                _v034_short = int(os.environ.get("VLLM_SM75_QSA_SHORT_PREFILL_MAX_SEQ", "16384"))
+                _v034_long = int(os.environ.get("VLLM_SM75_QSA_LONG_PREFILL_MAX_SEQ", "262144"))
                 try:
-                    if _v034_seq <= 16384:
+                    if _v034_seq <= _v034_short:
                         from .ops.qsa_flashinfer_prefill import run as _v034_run
                         _v034_run(_q034, _k034, _v034, selected[:num_tokens, :2052],
                                   nvidia_metadata.block_table, _v034_seq,
                                   output_gate[:num_tokens], out[:num_tokens],
                                   k_scale=_ks034, v_scale=_vs034)
                         _ok034 = True
-                    elif _v034_seq <= 262144:
+                    elif _v034_seq <= _v034_long:
                         if _k034.dtype == torch.uint8:
                             from .ops.qsa_selected_prefill_fp8 import run as _v034_run
                             _v034_run(_q034, _k034, _v034, selected[:num_tokens, :2052],

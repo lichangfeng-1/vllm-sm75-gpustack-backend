@@ -5,7 +5,7 @@
 --tensor-parallel-size=8
 --enable-expert-parallel
 --gpu-memory-utilization=0.96
---kv-cache-dtype=fp8_e4m3
+--kv-cache-dtype=nvfp4
 --engram-config={"cpu_offload":true,"use_thp":true}
 --block-size=64
 --scheduler-cls=vllm.v1.core.sched.scheduler_sm75.SM75Scheduler
@@ -14,7 +14,7 @@
 --enable-auto-tool-choice
 --tool-call-parser=qwen3_xml
 --compilation-config={"mode":0,"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}
---max-num-seqs=8
+--max-num-seqs=4
 --profiler-config={"profiler":"torch","torch_profiler_dir":"/tmp/sm75prof","torch_profiler_activities":["CPU","CUDA"],"torch_profiler_with_stack":false}
 --max-num-batched-tokens=8192
 --long-prefill-token-threshold=2048
@@ -23,7 +23,8 @@
 --linear-backend=marlin
 --moe-backend=marlin
 --enable-mamba-shared-prefix-checkpoint
---decode-context-parallel-size=2
+--decode-context-parallel-size=4
 --enable-hc-sp
 --dcp-comm-backend=a2a
 --cp-kv-cache-interleave-size=64
+--speculative-config={"method":"dflash","model":"/var/lib/gpustack/cache/model_scope/RadixArk/Qwen4-35B-A3B-Dflash2","num_speculative_tokens":7,"attention_backend":"TRITON_ATTN","kv_cache_dtype":"float16","draft_sample_method":"greedy"}

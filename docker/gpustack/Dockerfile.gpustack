@@ -204,6 +204,246 @@ RUN set -eux; \
     PYTHONPATH="$site" python3 -c 'import vllm.models.qwen4_exp.nvidia.model as m; assert hasattr(m, "_HCSP_SHAPED"); from vllm.models.qwen4_exp.nvidia.ops.qsa_mixed_prefill import try_grouped_attention, try_grouped_indexer; from vllm.models.qwen4_exp.nvidia.ops.qsa_indexer import _prefill_logits_gemm, _qsa_prefill_select_gemm, _GEMM_FP16_ENV; from vllm.models.qwen4_exp.nvidia.hc_fusion import _blockm_size, _down_silu_kernel_bm; from vllm.models.qwen4_exp.nvidia.hc_up_fusion import _up_mix_kernel_bm; assert _GEMM_FP16_ENV == "VLLM_SM75_QSA_PREFILL_GEMM_FP16"; print("OPT_CHAIN_IMPORT_OK")'; \
     rm -rf /tmp/opt
 
+# 10c. SM75 config pack bind hook: call vllm_sm75.bind(vllm_config) before
+#      general plugins load (worker + engine-core) and before VllmConfig
+#      validation in arg_utils; env backfill for VLLM_SM75_CONFIG profiles.
+COPY engine/sm75_config_hook.py /tmp/opt2/sm75_config_hook.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt2/sm75_config_hook.py "$site"; \
+    grep -q "SM75_CONFIG_HOOK_APPLIED" "$site/vllm/v1/worker/worker_base.py"; \
+    grep -q "SM75_CONFIG_HOOK_APPLIED" "$site/vllm/v1/engine/core.py"; \
+    grep -q "SM75_CONFIG_HOOK_APPLIED" "$site/vllm/engine/arg_utils.py"; \
+    python3 -m py_compile "$site/vllm/v1/worker/worker_base.py" "$site/vllm/v1/engine/core.py" "$site/vllm/engine/arg_utils.py"; \
+    PYTHONPATH="$site" python3 -c 'import vllm_sm75, vllm_sm75.config; print("CONFIG_PKG_IMPORT_OK")'; \
+    rm -rf /tmp/opt2
+
+# 10d. E4 batch-sharded sampling thin layer (model.py compute_logits_local +
+#      vllm.py SM75 max_num_seqs blocker relax + config-pack auto-enable).
+COPY engine/apply_sm75_e4.py /tmp/opt3/apply_sm75_e4.py
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt3/apply_sm75_e4.py "$site"; \
+    grep -q "def compute_logits_local" "$site/vllm/models/qwen4_exp/nvidia/model.py"; \
+    grep -q "SM75_E4_BSS_VLLM" "$site/vllm/config/vllm.py"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/model.py" "$site/vllm/config/vllm.py"; \
+    rm -rf /tmp/opt3
+
+# 10e. r27win: SM75_FP8_WINDOWS gates adapted to DCP2|DCP4 (fp8 prefill
+#      windows path; nvfp4 DCP2 gates untouched) + KV memory gate test switch.
+COPY engine/apply_fp8w_dcp4.py engine/apply_kvmem_switch.py /tmp/opt4/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt4/apply_fp8w_dcp4.py "$site"; \
+    python3 /tmp/opt4/apply_kvmem_switch.py "$site"; \
+    grep -q "decode_context_parallel_size in (2, 4)" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q "self.dcp_world_size in (2, 4)" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q "SM75_FP8_WINDOWS_ACTIVE" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q "dcp_world_size not in (2, 4)" "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_prefill_sm75.py"; \
+    grep -q "SM75_KV_MEMORY_CHECK_SKIPPED" "$site/vllm/v1/core/kv_cache_planning.py"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_prefill_sm75.py" \
+      "$site/vllm/v1/core/kv_cache_planning.py"; \
+    rm -rf /tmp/opt4
+
+# 10f. r30c09: C09 thin layer - route the DCP group's decode q-gather (AG
+#      dim=1) / LSE (AG dim=0 fp32) / out (RS dim=1 fp32) to FlashInfer PCIe
+#      IPC AG/RS workspaces behind VLLM_SM75_DCP_FI_AGRS=1 (default off; oversize
+#      payloads and the env-off default stay on the original collectives).
+COPY engine/apply_dcp_fi_agrs.py engine/dcp_fi/flashinfer_pcie_ipc_dcp_ag_rs.py /tmp/opt6/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt6/apply_dcp_fi_agrs.py "$site" /tmp/opt6; \
+    grep -q 'VLLM_SM75_DCP_FI_AGRS' "$site/vllm/distributed/device_communicators/cuda_communicator.py"; \
+    grep -q 'fi_pcie_ipc_dcp_ag_rs' "$site/vllm/distributed/device_communicators/cuda_communicator.py"; \
+    grep -q 'maybe_fi_dcp_agrs_context' "$site/vllm/distributed/parallel_state.py"; \
+    grep -q 'fi_pcie_ipc_dcp_ag_rs' "$site/vllm/distributed/parallel_state.py"; \
+    grep -q 'warmup_dcp_fi_agrs' "$site/vllm/model_executor/warmup/kernel_warmup.py"; \
+    test -f "$site/vllm/distributed/device_communicators/flashinfer_pcie_ipc_dcp_ag_rs.py"; \
+    python3 -m py_compile \
+      "$site/vllm/distributed/device_communicators/cuda_communicator.py" \
+      "$site/vllm/distributed/parallel_state.py" \
+      "$site/vllm/model_executor/warmup/kernel_warmup.py" \
+      "$site/vllm/distributed/device_communicators/flashinfer_pcie_ipc_dcp_ag_rs.py"; \
+    rm -rf /tmp/opt6
+
+# 10g. r31panel: historical engine helper scripts read SM75_ENGINE_URL/SM75_ENGINE_PORT
+#      (legacy literal only as fallback). Not shipped in the image: compiled and
+#      marker-checked here, then removed (gate asserts /tmp/opt7 is gone).
+COPY engine/df2_smoke.py engine/nine_tier_df2.py engine/nine_tier_hum.py engine/nine_tier_r19.py engine/probe_1tier.py engine/probe_c4.py engine/probe_c4_prod.py engine/probe_prefix_reuse.py /tmp/opt7/
+RUN set -eux; \
+    python3 -m py_compile /tmp/opt7/*.py; \
+    for f in /tmp/opt7/*.py; do \
+      grep -q '_engine_base()' "$f"; \
+      grep -q 'SM75_ENGINE_URL' "$f"; \
+      ! grep -q '172\.17\.100\.10:4000[01]' "$f"; \
+    done; \
+    rm -rf /tmp/opt7
+
+# 10h. r30warm: SM75 warmup thin layer - cover first-request JIT kernels
+#      (ple/compress/pack_mask/relu_sum dummies, topk gate, fused_post_conv
+#      strided a/b, QSA sparse warmup param fixes) behind VLLM_SM75_WARMUP_EXT
+#      (default on; env=0 restores old behavior without rebuild).
+COPY engine/apply_warmup_ext.py /tmp/opt8/
+COPY engine/warmup_ext/ /tmp/opt8/warmup_ext/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt8/apply_warmup_ext.py "$site" --apply; \
+    grep -q 'VLLM_SM75_WARMUP_EXT' "$site/vllm/v1/worker/gpu/model_runner.py"; \
+    grep -q 'VLLM_SM75_WARMUP_EXT' "$site/vllm/model_executor/warmup/kernel_warmup.py"; \
+    grep -q 'sm75_warmup_ext' "$site/vllm/model_executor/warmup/kernel_warmup.py"; \
+    test -f "$site/vllm/model_executor/warmup/sm75_warmup_ext.py"; \
+    python3 -m py_compile \
+      "$site/vllm/v1/worker/gpu/model_runner.py" \
+      "$site/vllm/model_executor/warmup/qwen_triton_warmup.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py" \
+      "$site/vllm/model_executor/warmup/kernel_warmup.py" \
+      "$site/vllm/model_executor/warmup/sm75_warmup_ext.py"; \
+    rm -rf /tmp/opt8
+
+# 10i. r33wmma: C11 WMMA paged QSA prefill thin layer (upstream P1.1): build
+#      qwen4_sm75_qsa_paged.so (sm_75 only) + install qsa_sm75_paged.py and
+#      patch ops/qsa.py to dispatch prefill split-K to it behind
+#      VLLM_SM75_QSA_ATTN_CUDA=1 (default off; env=0 keeps Triton unchanged).
+#      r33nofm: drop --use_fast_math to remove exp2f/log2f/expf approximation
+#      (greedy divergence probe); math goes through libdevice exact impls.
+COPY engine/apply_qsa_wmma.py engine/wmma/ /tmp/opt9/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    mkdir -p /tmp/opt9/build; \
+    TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS="$MAX_JOBS" python3 -c \
+      'from torch.utils.cpp_extension import load; load(name="qwen4_sm75_qsa_paged", sources=["/tmp/opt9/qsa_sm75_paged.cu"], build_directory="/tmp/opt9/build", extra_cuda_cflags=["-O3"], extra_cflags=["-O3"], is_python_module=True)'; \
+    cuobjdump --list-elf /tmp/opt9/build/qwen4_sm75_qsa_paged.so > /tmp/opt9/cuobjdump.txt; \
+    cat /tmp/opt9/cuobjdump.txt; \
+    test "$(grep -Eo 'sm_[0-9]+' /tmp/opt9/cuobjdump.txt | sort -u)" = "sm_75"; \
+    install -m 0644 /tmp/opt9/build/qwen4_sm75_qsa_paged.so "$site/vllm/models/qwen4_exp/nvidia/ops/qwen4_sm75_qsa_paged.so"; \
+    python3 /tmp/opt9/apply_qsa_wmma.py "$site" /tmp/opt9; \
+    grep -q 'VLLM_SM75_QSA_ATTN_CUDA' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py"; \
+    grep -q 'want_wmma' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py"; \
+    grep -q 'launch_paged_wmma' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py"; \
+    test -f "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_sm75_paged.py"; \
+    ! grep -q 'device="cpu"' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_sm75_paged.py"; \
+    python3 -m py_compile \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_sm75_paged.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    rm -rf /tmp/opt9
+
+# 10j. r33decff: C3/C09b decode WMMA unlock + _fp8_lut warmup thin layer.
+#      Requires 10i (r33wmma) applied first. Independent sub-gate
+#      VLLM_SM75_QSA_ATTN_DECODE=1 (default 0: prefill-only behavior identical
+#      to r33nofm; master gate VLLM_SM75_QSA_ATTN_CUDA=1 unchanged).
+COPY engine/apply_qsa_wmma_decode.py /tmp/opt10/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt10/apply_qsa_wmma_decode.py "$site"; \
+    grep -q 'VLLM_SM75_QSA_ATTN_DECODE' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py"; \
+    grep -q 'VLLM_SM75_QSA_ATTN_DECODE' "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q 'from .ops.qsa_sm75_paged import _fp8_lut' "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    python3 -m py_compile \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    rm -rf /tmp/opt10
+
+# 10k. r33decff: C5 fused fragments (upstream P0.5b): GDN rearrange_mixed_qkv
+#      split+cat -> 1 packed-split Triton kernel; GDN b/a contiguous pack ->
+#      1 kernel. Behind VLLM_SM75_FUSED_FRAGMENTS=1 (default off; env=0 keeps
+#      r33nofm eager paths byte-identical).
+COPY engine/apply_fused_fragments.py engine/fused_fragments/ /tmp/opt11/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt11/apply_fused_fragments.py "$site" /tmp/opt11; \
+    grep -q 'VLLM_SM75_FUSED_FRAGMENTS' "$site/vllm/model_executor/layers/sm75_fused_fragments.py"; \
+    grep -q 'sm75_packed_qkv_split' "$site/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py"; \
+    grep -q 'sm75_pack_ba' "$site/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py"; \
+    test -f "$site/vllm/model_executor/layers/sm75_fused_fragments.py"; \
+    python3 -m py_compile \
+      "$site/vllm/model_executor/layers/sm75_fused_fragments.py" \
+      "$site/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py"; \
+    rm -rf /tmp/opt11
+
+# 10l. r33dcdc: C4 direct DCP (upstream P1.2): build qwen4_sm75_dcp_direct_fp32.so
+#      (sm_75 only) + install ops/qsa_direct_dcp_fp32.py and patch nvidia/qsa.py
+#      behind VLLM_SM75_DIRECT_DCP=1 (default 0: r33decff merge path unchanged).
+#      Requires 10i/10j applied first (N33 _fp8_lut anchor).
+COPY engine/direct_dcp/ /tmp/opt12/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    mkdir -p /tmp/opt12/build; \
+    TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS="$MAX_JOBS" python3 -c \
+      'from torch.utils.cpp_extension import load; load(name="qwen4_sm75_dcp_direct_fp32", sources=["/tmp/opt12/dcp_direct_a2a_fp32.cu"], build_directory="/tmp/opt12/build", extra_include_paths=["/tmp/opt12"], extra_cuda_cflags=["-O3"], extra_cflags=["-O3"], is_python_module=False)'; \
+    cuobjdump --list-elf /tmp/opt12/build/qwen4_sm75_dcp_direct_fp32.so > /tmp/opt12/cuobjdump.txt; \
+    cat /tmp/opt12/cuobjdump.txt; \
+    test "$(grep -Eo 'sm_[0-9]+' /tmp/opt12/cuobjdump.txt | sort -u)" = "sm_75"; \
+    install -m 0644 /tmp/opt12/build/qwen4_sm75_dcp_direct_fp32.so "$site/vllm/models/qwen4_exp/nvidia/ops/qwen4_sm75_dcp_direct_fp32.so"; \
+    python3 /tmp/opt12/apply_qsa_direct_dcp.py "$site" /tmp/opt12; \
+    grep -q 'VLLM_SM75_DIRECT_DCP' "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q 'workspace.lse_reduce' "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    test -f "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_direct_dcp_fp32.py"; \
+    python3 -m py_compile \
+      "$site/vllm/models/qwen4_exp/nvidia/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_direct_dcp_fp32.py"; \
+    rm -rf /tmp/opt12
+
+# 10m. r33dcdc3: NVFP4 KV unlock on the FP8-weights base (QSA hard/attend gates
+#      relaxed to TP4/8, DCP2/4, FP16, no speculation constraint; warmup assert
+#      dcp_world_size in (2,4); check_views peers/counts/MambaSpec state).
+#      Must run after 10l (N33 _fp8_lut + direct DCP patches are in place).
+COPY engine/apply_nvfp4_unlock.py /tmp/opt13/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt13/apply_nvfp4_unlock.py "$site"; \
+    grep -q "num_heads \* self.dcp_world_size not in (4, 8)" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q "self.dcp_world_size not in (2, 4) or valid_counts is not None" "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    grep -q "dcp_world_size in (2, 4)" "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py"; \
+    grep -q "expected_peers" "$site/vllm/v1/sm75_kv_report.py"; \
+    grep -q "bad_draft" "$site/vllm/v1/sm75_kv_report.py"; \
+    grep -q "isinstance(spec, MambaSpec)" "$site/vllm/v1/sm75_kv_report.py"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/qsa.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/ops/qsa.py" \
+      "$site/vllm/v1/sm75_kv_report.py"; \
+    rm -rf /tmp/opt13
+
+# 10n. r33dcdc3: SM75_NVFP4_MAX_LOCAL gate (default 16384) on the non-fp8
+#      prefill path: rank-0 local length > _NLIM returns None to fall back to
+#      the sparse split-K path; _NLIM=0 restores the old behavior.
+COPY engine/apply_nvfp4_maxlocal.py /tmp/opt14/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt14/apply_nvfp4_maxlocal.py "$site"; \
+    grep -q 'SM75_NVFP4_MAX_LOCAL' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_prefill_sm75.py"; \
+    grep -q 'not fp8' "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_prefill_sm75.py"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/ops/qsa_prefill_sm75.py"; \
+    rm -rf /tmp/opt14
+
+# 10o. r33df2: DF2 (DFlash2) deep adaptation: extend the 0.35 SM75 Qwen4 DFlash2
+#      gate to Qwen4Exp + TP8 + HC-SP(shaped) + next-mix taps, relax the aux
+#      capture HC-SP guard (env VLLM_SM75_QWEN4_DFLASH=1, default off); widen
+#      spec metrics verified per-pos list to n+1.
+COPY engine/apply_dflash_gate_v2.py engine/apply_spec_metrics_fix.py /tmp/opt15/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt15/apply_dflash_gate_v2.py "$site"; \
+    python3 /tmp/opt15/apply_spec_metrics_fix.py "$site"; \
+    test "$(grep -c VLLM_SM75_QWEN4_DFLASH "$site/vllm/model_executor/models/config.py")" = 3; \
+    test "$(grep -c VLLM_SM75_QWEN4_DFLASH "$site/vllm/models/qwen4_exp/nvidia/model.py")" = 2; \
+    grep -q 'num_verified_tokens_per_pos=\[0\] \* (num_spec_tokens + 1)' "$site/vllm/v1/spec_decode/metrics.py"; \
+    python3 -m py_compile "$site/vllm/model_executor/models/config.py" \
+      "$site/vllm/models/qwen4_exp/nvidia/model.py" "$site/vllm/v1/spec_decode/metrics.py"; \
+    rm -rf /tmp/opt15
+
+# 10p. r33df3: DF2 P1: declare Qwen4ExpQSAImpl.supports_mtp_with_cp_non_trivial_interleave_size
+#      (env-gated VLLM_SM75_QWEN4_DFLASH=1; default off = stock False) so the
+#      cp_utils MTP x cp_kv_cache_interleave_size>1 startup assert admits DF2 rows.
+COPY engine/apply_dflash_interleave_attr.py /tmp/opt16/
+RUN set -eux; \
+    site=$(python3 -c 'import importlib.metadata as m; print(m.distribution("vllm").locate_file(""))'); \
+    python3 /tmp/opt16/apply_dflash_interleave_attr.py "$site"; \
+    test "$(grep -c 'supports_mtp_with_cp_non_trivial_interleave_size' "$site/vllm/models/qwen4_exp/nvidia/qsa.py")" = 1; \
+    grep -q 'supports_mtp_with_cp_non_trivial_interleave_size = (' "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    python3 -m py_compile "$site/vllm/models/qwen4_exp/nvidia/qsa.py"; \
+    rm -rf /tmp/opt16
+
 # 11. Build the /out engine delta (absolute-path mirror; changed files only).
 COPY mk_out_diff.py /tmp/mk_out_diff.py
 RUN set -eux; \
@@ -271,6 +511,15 @@ RUN --network=none set -eux; \
     test -f /out/opt/sm75-workbench/dsh-seed/plugins/dsh-mineru/index.js; \
     test -f /out/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja; \
     grep -q "sm75ToggleTheme" /out/opt/sm75-workbench/console/public/app.js; \
+    grep -q "console_supervisor" /out/opt/vllm-sm75/panel-sidecar.py; \
+    grep -q "SM75_ENGINE_PORT" /out/opt/vllm-sm75/panel-sidecar.py; \
+    grep -q "SM75_CONSOLE_START_DELAY_S" /out/opt/vllm-sm75/panel-sidecar.py; \
+    grep -q "data-sm75-sql-reset" /out/opt/sm75-workbench/console/original-tests.mjs; \
+    grep -q "data-sm75-sql-align" /out/opt/sm75-workbench/console/original-tests.mjs; \
+    grep -q "engineBaseFromEnv" /out/opt/sm75-workbench/console/standalone.mjs; \
+    "$NODE_BIN" --check /out/opt/sm75-workbench/console/original-tests.mjs; \
+    "$NODE_BIN" --check /out/opt/sm75-workbench/console/standalone.mjs; \
+    python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' /out/opt/vllm-sm75/panel-sidecar.py; \
     echo "PANEL_STAGE_OK"
 
 # ============================================================================
@@ -280,7 +529,7 @@ FROM ${BASE_IMAGE}
 COPY --from=engine /out/ /
 COPY --from=panel /out/ /
 
-ARG SM75_IMAGE_VERSION=v0.1.7-cn-r3
+ARG SM75_IMAGE_VERSION=v0.1.7-cn-r33wmma
 ENV SM75_EDITION=gpustack \
     SM75_VERSION=${SM75_IMAGE_VERSION} \
     VLLM_SM75_QSA_FLASHINFER_PREFILL=1

@@ -7,6 +7,8 @@ up 收 lowrank `(1, R)` 与 norm `(1, N)`——12-05 之前的 T4 v1 事故就�
 down 的 `(1,10240)` 门而永不命中，此处以独立门＋夹具负控防同族复发。
 """
 
+import os
+
 import torch
 import triton
 import triton.language as tl
@@ -14,7 +16,10 @@ import triton.language as tl
 _logged = set()
 
 # up 核按 stream 分块，每块 ROWS 行；要求 H 可被 ROWS 整除（由 hc_fusion._shape_in_range 把关）。
-_ROWS = 4
+try:
+    _ROWS = int(os.environ.get("VLLM_SM75_HC_FUSION_ROWS", "4"))
+except ValueError:
+    _ROWS = 4
 
 
 @triton.jit

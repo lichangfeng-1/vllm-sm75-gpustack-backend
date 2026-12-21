@@ -1,0 +1,12 @@
+{
+  "id": "default",
+  "schema": 1,
+  "match": {},
+  "meta": {
+    "scope": "fallback-empty",
+    "status": "v1-empty"
+  },
+  "items": {},
+  "params": {},
+  "launch": {}
+}
