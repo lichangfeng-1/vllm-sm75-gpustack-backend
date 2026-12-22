@@ -19,49 +19,101 @@
 
 硬件窗口：8×Tesla T10 16 GB（SM75）· PCIe Gen3 x16 · 无 NVLink · 显存 7000 MHz（超频）· 150 W 功耗墙。**以下读数各绑所在小节的配置窗口，换硬件或参数不可直接套用。**
 
-### 当前生产终态（2026-12-22 起）：FP8 权重 × NVFP4 KV × DFlash2 n7 投机
+### 当前生产终态（2026-12-23 起）：FP8 权重 × NVFP4 KV × DFlash2 n7 投机 × NVFP4 预填窗口门（ml8192）
 
-窗口：模型行 `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df3` · TP8＋EP8＋DCP4 · KV `nvfp4` · 投机解码 DFlash2（`dflash`，n7，草稿模型 `Qwen4-35B-A3B-Dflash2`）· max-model-len 1,048,576 · max-num-seqs 4 · 显存 7000 MHz。
+窗口：模型行 `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` · 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df3` · TP8＋EP8＋DCP4 · KV `nvfp4` · 投机解码 DFlash2（`dflash`，n7，草稿模型 `Qwen4-35B-A3B-Dflash2`）· 环境变量 `SM75_NVFP4_MAX_LOCAL=8192`（NVFP4 KV 预填窗口门：预填局部长度 > 8192 时走 WMMA paged，65536 档预填 +17%）· max-model-len 1,048,576 · max-num-seqs 4 · 显存 7000 MHz。
 
-- **起服门禁（2026-12-22）**：KV 池 **3,613,279 tokens（3.45×）**；DFlash2 草稿模型与 Eagle3 辅助层（20/24/28/32/36）加载正常；direct DCP merge 命中（max=32 行）；NVFP4 KV 覆盖 10 层；起服 warmup ok=6 fail=0；`Mean acceptance length 2.67`。
+- **起服门禁（2026-12-23，行 174）**：KV 池 **3,613,279 tokens（3.45×）**；DFlash2 草稿模型与 Eagle3 辅助层（20/24/28/32/36）加载正常；direct DCP merge 命中（max=32 行）；NVFP4 KV 覆盖 10 层；起服 warmup ok=6 fail=0；`Mean acceptance length 2.67`。
 - **投机收益冒烟（1 并发 8192 档，单次冒烟仅参考）**：解码段 **~115.6 tok/s**（开 DF2）对 **~87.6 tok/s**（同尺无投机版），**+32%**；token 接受率 **24.3%**（drafts 126 / draft_tokens 882 / accepted 214）。
 - **数值一致性**：短答贪心（temperature=0 / top_p=1 / seed）开/关投机输出逐字一致；长输出在 temperature=0 下开/关均存在引擎固有的数值非确定（关投机同样分叉），非投机特有。
-- **面板九档（1c/4c 全档，2026-12-22 面板窗口，行 170）**：1c 预填 2759.33（512）→ 7629.59（8192）→ 5994.62（131072）tok/s、输出 98.57–128.36 tok/s；4c 预填 4956.39（512）→ 7686.61（8192）→ 6121.84（131072）tok/s、输出 127.55–250.42 tok/s；九档 9/9 并发成功（全表见下节）。⚠ 面板 ITL 按流式 chunk 计（每 chunk 含投机多 token，与无投机行不可直接比较），每 token 等效 ITL 1c 7.80–10.15 ms／4c 15.99–31.39 ms；排行榜 share_id：1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`（链接 `https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=<share_id>`）。
+- **面板九档（1c/4c 全档，2026-12-22 面板窗口，行 174）**：1c 预填 2833.64（512）→ 7580.72（8192）→ 6499.65（131072）tok/s、输出 89.24–124.63 tok/s；4c 预填 4954.56（512）→ 7711.98（8192）→ 6564.16（131072）tok/s、输出 121.59–257.10 tok/s；九档 9/9 并发成功（全表见下节）。⚠ 面板 ITL 按流式 chunk 计（每 chunk 含投机多 token，与无投机行不可直接比较），每 token 等效 ITL 1c 8.03–11.22 ms／4c 15.57–32.91 ms；本次未上传排行榜（行 174 数据留面板历史 1c id `1797949453983`、4c id `1797950019623`；行 170 首版曾上传 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`）。
 
-### DF2 投机版面板九档全表（2026-12-22 窗口，行 170）
+### DF2 投机版面板九档全表（2026-12-22 窗口，行 174）
 
-窗口：`Qwen4-35B-A3B-FP8-opt-r33df3-df2` · TP8＋EP8＋DCP4 · KV `nvfp4`（池 3,613,279 tokens，3.45×）· **DF2 投机开（dflash n7）** · max-num-seqs 4 · 显存 7000 MHz。面板测速（llm_speedtest v3.5，1d_sweep 九档 512→131072、步进 128×2，output 1024，temp 1，top_p 0.95，timeout 600000 ms；1c concurrency=1、4c concurrency=4）。
+窗口：`Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` · TP8＋EP8＋DCP4 · KV `nvfp4`（池 3,613,279 tokens，3.45×）· **DF2 投机开（dflash n7）** · `SM75_NVFP4_MAX_LOCAL=8192` · max-num-seqs 4 · 显存 7000 MHz。面板测速（llm_speedtest v3.5，1d_sweep 九档 512→131072、步进 128×2，output 1024，temp 1，top_p 0.95，timeout 600000 ms；1c concurrency=1、4c concurrency=4）。
 
 **1 并发九档（DF2 投机开）**
 
 | 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 预填 tok/s | 2759.33 | 5064.24 | 6767.55 | 7415.97 | **7629.59** | 7315.09 | 6739.97 | 5842.89 | 5994.62 |
-| 输出 tok/s | 113.69 | 116.77 | 128.36 | 117.70 | 114.53 | 112.15 | 98.57 | 103.07 | 99.41 |
-| TTFT ms | 188.07 | 205.14 | 305.72 | 555.48 | 1076.74 | 2242.82 | 4864.86 | 11219.50 | 21868.12 |
-| ITL mean（chunk）ms | 18.92 | 19.06 | 19.41 | 19.55 | 20.00 | 20.99 | 22.68 | 23.49 | 25.18 |
-| 每 token 等效 ITL ms | 8.8 | 8.57 | 7.8 | 8.5 | 8.74 | 8.93 | 10.15 | 9.71 | 10.07 |
+| 预填 tok/s | 2833.64 | 4964.30 | 6690.28 | 7552.75 | **7580.72** | 7180.40 | 6728.40 | **6872.77** | 6499.65 |
+| 输出 tok/s | 122.25 | 124.63 | 116.95 | 117.09 | 110.54 | 100.33 | 102.43 | 105.06 | 89.24 |
+| TTFT ms | 183.38 | 209.14 | 309.17 | 545.46 | 1083.81 | 2284.95 | 4873.30 | 9538.82 | 20169.25 |
+| ITL mean（chunk）ms | 18.95 | 19.06 | 19.41 | 19.56 | 20.01 | 20.93 | 22.67 | 23.60 | 25.27 |
+| 每 token 等效 ITL ms | 8.19 | 8.03 | 8.56 | 8.55 | 9.05 | 9.98 | 9.77 | 9.53 | 11.22 |
 
 **4 并发九档（DF2 投机开）**
 
 | 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 预填 tok/s | 4956.39 | 6545.48 | 7583.64 | 7664.69 | **7686.61** | 7438.46 | 6973.04 | 6040.83 | 6121.84 |
-| 输出 tok/s | 250.42 | 240.12 | 225.51 | 205.72 | 204.51 | 168.26 | 155.01 | 141.01 | 127.55 |
-| TTFT ms | 359.38 | 524.30 | 892.92 | 1750.52 | 3480.66 | 7343.33 | 16943.65 | 40907.73 | 83375.31 |
-| ITL mean（chunk）ms | 36.29 | 36.40 | 37.40 | 38.40 | 39.76 | 42.24 | 46.10 | 49.92 | 55.37 |
-| 每 token 等效 ITL ms | 15.99 | 16.68 | 17.76 | 19.46 | 19.58 | 23.8 | 25.84 | 28.39 | 31.39 |
+| 预填 tok/s | 4954.56 | 6490.48 | 7694.23 | 7497.48 | **7711.98** | 7435.50 | 6988.46 | **7079.80** | 6564.16 |
+| 输出 tok/s | 257.10 | 246.89 | 211.77 | 225.29 | 198.89 | 167.38 | 158.59 | 150.49 | 121.59 |
+| TTFT ms | 359.35 | 529.83 | 877.87 | 1788.75 | 3468.09 | 7347.15 | 16900.51 | 35208.27 | 77611.86 |
+| ITL mean（chunk）ms | 35.91 | 36.50 | 37.20 | 38.16 | 39.99 | 42.45 | 46.49 | 48.19 | 55.24 |
+| 每 token 等效 ITL ms | 15.57 | 16.22 | 18.91 | 17.77 | 20.13 | 23.91 | 25.25 | 26.61 | 32.91 |
 
-- 1c 全档 outTok 1024；4c 1024/4096/32768 档 EOS 提前（outTok 1015/954/1021），其余 1024。九档 9/9 并发成功。预填均值 1c 6169.92／4c 6779.00；输出均值 1c 111.58／4c 190.90。
+- 1c 16384 档 outTok 1023，其余 1024；4c 16384/131072 档 EOS 提前（outTok 1014/945），其余 1024。九档 9/9 并发成功。预填均值 1c 6322.55／4c 6935.18；输出均值 1c 109.84／4c 193.11。
+- 相对行 170（12-22 首版，`SM75_NVFP4_MAX_LOCAL` 默认 16384）同尺：512–32768 逐档 ±2.7% 内（噪声）；**65536 1c 6872.77 vs 5842.89（+17.63%）、4c 7079.80 vs 6040.83（+17.20%）**；131072 +8.42%/+7.23%（同路径弱证据）。
 - ⚠ **DF2 面板 ITL 口径**：面板「ITL平均」按流式 chunk 计（每 chunk 含投机多 token），与无投机行（逐 token）**不可直接比较**；每 token 等效 ITL＝输出耗时/(outTok−1)，与输出速度自洽。
-- 排行榜 share_id：1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`（https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=aea434aa-0e2b-42b9-bc44-36f9e70b08ac）；4c `eceddd97-4602-4d78-9c87-3c89f00852a5`（https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=eceddd97-4602-4d78-9c87-3c89f00852a5）。
+- 行 170 首版九档（12-22，1c 8192 7629.59／131072 5994.62、4c 7686.61／6121.84；share_id 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`）已由行 174 取代，读数保留于里程碑；行 174 本次未上传排行榜。
 
-![DF2 面板九档对比：1 并发 vs 4 并发（2026-12-22 面板测速，行 170）](assets/perf-df2-compare-20261222.png)
-![DF2（2026-12-22）vs 配置 C（2026-12-19）面板九档对照](assets/perf-df2-vs-configc-compare-20261222.png)
+![行 170（12-22 首版）DF2 面板九档对比：1 并发 vs 4 并发](assets/perf-df2-compare-20261222.png)
+![行 170（12-22 首版）DF2 vs 配置 C（12-19）面板九档对照](assets/perf-df2-vs-configc-compare-20261222.png)
 
-> 以上两图为面板「导入 CSV → 生成对比图表 → 导出对比图」原样产出（Prefill / Decode / TTFT / ITL 四组曲线；百分位分布子图因 CSV 不含逐 token 样本而略去）。
+> 以上两图为 12-22 行 170 首版窗口的面板「导入 CSV → 生成对比图表 → 导出对比图」原样产出（Prefill / Decode / TTFT / ITL 四组曲线；百分位分布子图因 CSV 不含逐 token 样本而略去）；行 174 九档见上表，对比图未重出。
 
-### 无投机版面板九档全表（2026-12-19 窗口，配置 C）
+### 无投机版面板九档全表（2026-12-23 窗口，行 175：NVFP4 KV × ml8192）
+
+窗口：`Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` · TP8＋EP8＋**DCP4** · KV `nvfp4`（池 4,562,540 tokens，4.35×）· **无投机** · `SM75_NVFP4_MAX_LOCAL=8192` · `SM75_FP8_WINDOWS=0` · 5 形状 GEMV M=1 overrides · max-num-seqs 4 · max-model-len 1,048,576 · 显存 7000 MHz。面板测速（llm_speedtest v3.5，1d_sweep 九档 512→131072、步进 128×2，output 1024，temp 1，top_p 0.95，timeout 600000 ms；1c concurrency=1、4c concurrency=4）。
+
+**1 并发九档（无投机）**
+
+| 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 预填 tok/s | 2752.33 | 4981.75 | 6894.63 | 7395.29 | **7530.00** | 7123.45 | 6792.59 | 6944.69 | 6511.19 |
+| 输出 tok/s | 94.87 | 94.80 | 94.22 | 94.23 | 94.03 | 93.46 | 92.80 | 91.60 | 89.05 |
+| TTFT ms | 189.34 | 208.84 | 300.27 | 557.14 | 1091.17 | 2303.31 | 4827.40 | 9440.14 | 20133.55 |
+| ITL mean ms | 10.55 | 10.56 | 10.62 | 10.62 | 10.64 | 10.71 | 10.79 | 10.93 | 11.24 |
+
+**4 并发九档（无投机）**
+
+| 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 预填 tok/s | 5187.60 | 6728.76 | 7535.29 | 7493.83 | **7613.82** | 7451.77 | 7036.74 | 7089.26 | 6644.83 |
+| 输出 tok/s | 280.47 | 275.93 | 261.21 | 248.32 | 225.99 | 194.94 | 180.36 | 178.84 | 161.58 |
+| TTFT ms | 342.67 | 509.21 | 898.71 | 1792.36 | 3522.68 | 7331.61 | 16779.94 | 35157.57 | 76646.93 |
+| ITL mean ms | 14.09 | 14.19 | 14.77 | 14.97 | 15.43 | 16.28 | 16.91 | 17.36 | 18.87 |
+
+- 1c 32768 档 outTok 1023，其余 1024；4c 全档 1024。九档 9/9 并发成功。预填均值 1c 6325.10／4c 6975.77；输出均值 1c 93.23／4c 223.07。无投机行 ITL 为逐 token。
+- 65536 档 1c 6944.69／4c 7089.26（面板）；同配置直测窗口（cached=0）1c 均 6853.69 对旧版 5855.28（**+17.05%**）、4c 7137.31 对 6064.12（**+17.70%**）；131072 直测 1c 6407.71（+3.11%，单样本）。
+- 与生产行 174（同尺 12-22 窗口）：预填逐档 1c −2.87%~+3.05%／4c −2.07%~+4.70%；无投机 175 的 1c 输出 89.05–94.87 对 174 的 89.24–124.63（DF2 投机 1c 解码更快）。
+
+### 回退版（FP8×FP8 KV）面板九档全表（2026-12-23 窗口，行 165）
+
+窗口：`Qwen4-35B-A3B-FP8-opt-r33dcdc2` · TP8＋EP8＋**DCP4** · KV `fp8_e4m3`（池 2,546,055 tokens，2.43×）· **无投机** · `SM75_FP8_WINDOWS=0` · 5 形状 GEMV M=1 overrides · max-num-seqs 4 · max-model-len 1,048,576 · 显存 7000 MHz。面板测速（llm_speedtest v3.5，1d_sweep 九档 512→131072、步进 128×2，output 1024，temp 1，top_p 0.95，timeout 600000 ms；1c concurrency=1、4c concurrency=4）。
+
+**1 并发九档（无投机）**
+
+| 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 预填 tok/s | 2854.29 | 5033.59 | 6783.67 | 7465.84 | **7792.14** | 7312.96 | 7360.64 | 7142.93 | 6555.19 |
+| 输出 tok/s | 96.48 | 96.49 | 95.72 | 95.80 | 95.59 | 94.98 | 94.34 | 93.06 | 90.50 |
+| TTFT ms | 182.69 | 207.01 | 305.47 | 552.15 | 1054.81 | 2243.92 | 4455.27 | 9178.39 | 19998.59 |
+| ITL mean ms | 10.37 | 10.37 | 10.46 | 10.45 | 10.47 | 10.54 | 10.61 | 10.76 | 11.06 |
+
+**4 并发九档（无投机）**
+
+| 档 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 预填 tok/s | 5198.04 | 6614.35 | 7381.04 | 7330.20 | **7463.25** | 7436.88 | 7464.66 | 7247.68 | 6608.98 |
+| 输出 tok/s | 284.85 | 278.85 | 266.07 | 252.12 | 228.44 | 181.69 | 189.05 | 180.37 | 162.62 |
+| TTFT ms | 341.19 | 517.05 | 916.07 | 1825.04 | 3574.68 | 7330.43 | 15908.30 | 34326.62 | 77045.13 |
+| ITL mean ms | 13.87 | 14.03 | 14.46 | 14.69 | 15.16 | 15.83 | 16.46 | 17.11 | 18.61 |
+
+- 1c 全档 outTok 1024；4c 16384 档 outTok 928，其余 1024。九档 9/9 并发成功。预填均值 1c 6477.92／4c 6971.68；输出均值 1c 94.77／4c 224.90。无投机行 ITL 为逐 token。
+- 与 175（同尺 12-23 窗口，NVFP4 KV＋ml8192）：预填逐档 1c −1.61%~+8.36%／4c −2.18%~+6.08%（32768 档 165 偏高 +8.36%/+6.08%，其余 ±3.7% 内）；165 与 175 同为无投机，差异主在 KV 精度（fp8_e4m3 池 2.43× 对 nvfp4 池 4.35×）。
+
+### 历史：无投机 fp8 KV 线（2026-12-19 窗口，配置 C）
 
 窗口：`Qwen4-35B-A3B-FP8` · TP8＋EP8＋**DCP4** · KV `fp8_e4m3` · **无投机** · max-num-seqs 4 · `SM75_FP8_WINDOWS=0` · 5 形状 GEMV M=1 overrides · max-model-len 1,048,576 · 显存 7000 MHz。面板测速（llm_speedtest，OpenAI 兼容接口、通用混合题库、每路输出 1024 tokens）。
 
@@ -85,8 +137,9 @@
 - **2026-12-05 初次部署**：Qwen4 首个可跑态，1 并发均值输出 **85.5 tok/s**（沿用既有优化链，HC 融合未生效）。
 - **2026-12-07 4 并发长档现场**：131072 档 ITL **123.9 ms**、聚合输出仅 **17.0 tok/s**。
 - **2026-12-15 四合一**（TP8＋DCP2，KV fp8_e4m3，seqs 8，KV 池 1,326,291）：4 并发 131072 档 TTFT **114.0 s**（基础链 176.5 s，**−35%**）、聚合输出 **124 tok/s**（基础链 92 tok/s，**+35%**）、ITL **21.0 ms（−83%）**；1 并发 86–92 tok/s、预填充峰值约 7.9k tok/s；1M 单请求预填 **848 s**。
-- **2026-12-19 配置 C**（DCP4＋EP8，W=0，seqs 4）：131072 档 1c 预填 **5454.7** / 4c **5424.1** tok/s（九档全表见上节）。
-- **2026-12-22 终态**：FP8 权重 × NVFP4 KV × DFlash2 n7 投机，KV 池 3.61M tokens（3.45×），1c 8192 冒烟 +32%；面板九档（行 170）1c 预填 **7629.59**（8192）/ **5994.62**（131072）、输出 98.57–128.36 tok/s；4c 预填 **7686.61** / **6121.84**、输出 127.55–250.42 tok/s（share_id：1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`；对比图见上节）。
+- **2026-12-19 配置 C**（DCP4＋EP8，W=0，seqs 4）：131072 档 1c 预填 **5454.7** / 4c **5424.1** tok/s（九档全表见上文「历史：无投机 fp8 KV 线」节）。
+- **2026-12-22 终态首版（行 170）**：FP8 权重 × NVFP4 KV × DFlash2 n7 投机，KV 池 3.61M tokens（3.45×），1c 8192 冒烟 +32%；面板九档（行 170）1c 预填 **7629.59**（8192）/ **5994.62**（131072）、输出 98.57–128.36 tok/s；4c 预填 **7686.61** / **6121.84**、输出 127.55–250.42 tok/s（share_id：1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`；对比图见上节）。65536 档 1c 5842.89／4c 6040.83 存在凹陷（NVFP4 KV 预填窗口门默认 16384 恰等不触发、走 FA2 窗口）。
+- **2026-12-23 三档终态（行 174 切生产）**：NVFP4 KV 预填窗口门 `SM75_NVFP4_MAX_LOCAL=8192`——预填局部长度 > 8192 时改走 WMMA paged，65536 档面板预填 1c **6872.77**（+17.63%）／4c **7079.80**（+17.20%），131072 +8.42%/+7.23%，512–32768 ±2.7% 内；精度 S3 −0.26%/−0.46%、长上下文 NLL +0.13%/−0.20%、greedy 三题逐字同；**行 174 `…-r33df3-df2-ml8192` 切生产**。同时留档无投机最佳 **行 175 `…-r33dcdc3-ml8192`**（65536 直测 1c +17.05%／4c +17.70%）与 **行 165 `…-r33dcdc2`**（FP8×FP8 KV 回退）；三档九档全表见上文各节。
 
 以下 8 张为 12-15 四合一历史图：
 
@@ -105,7 +158,7 @@
 
 | 维度 | 终态生产（DF2 投机） | 无投机版 | 回退版 |
 |---|---|---|---|
-| 模型行名 | `Qwen4-35B-A3B-FP8-opt-r33df3-df2` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
+| 模型行名 | `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
 | 后端版本 | `sm75-qwen4-v017cn-r33df3-custom` | `sm75-qwen4-v017cn-r33dcdc3-custom` | `sm75-qwen4-v017cn-r33dcdc2-custom` |
 | 镜像 | `vllm-sm75-gpustack:v0.1.7-cn-r33df3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc2` |
 | 引擎 | vLLM 0.35（SM75 定制链） | 同左 | 同左 |
@@ -114,18 +167,18 @@
 | 投机解码 | **DFlash2 dflash n7**（`--speculative-config`） | 无（`VLLM_SPEC_DECODE=0`） | 无 |
 | 上下文与批 | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 4 · 长预填阈值 2048（adaptive） | 同左 | 同左 |
 | 显存管理 | gpu-memory-utilization 0.96 · **KV 池 3,613,279 tokens（3.45×）** | KV 池 4,562,540 tokens（4.35×） | KV 池 2,546,055 tokens（2.43×） |
-| 已知代价 | 无（DF2 面板九档 1c/4c 已测，见上节；2026-12-22 面板窗口） | 12-22 四档直测窗口：131072 预填 −7%；`en_fact` 段 ΔPPL +5.57%；greedy 2/3 与 FP8×FP8 不同（已签字接受） | 无（FP8×FP8 基准） |
+| 已知代价 | 无（DF2 面板九档 1c/4c 已测，见上节；2026-12-22 面板窗口，行 174） | 12-22 四档直测窗口：`en_fact` 段 ΔPPL +5.57%；greedy 2/3 与 FP8×FP8 不同（已签字接受）；65536 档已由 ml8192 修复 | 无（FP8×FP8 基准；KV 池 2.43× 小于 NVFP4 KV 线 4.35×） |
 
-> 表内 KV 池读数取 2026-12-22 起服门禁窗口；无投机版代价读数取 2026-12-22 四档直测窗口（v3 尺，1c/4c × 8192/131072，out 1024）。
+> 表内 KV 池读数取 2026-12-22 起服门禁窗口；三档九档分别见上文各节（174＝12-22 面板窗口、175/165＝12-23 面板窗口）；无投机版代价读数取 2026-12-22 四档直测窗口（v3 尺，1c/4c × 8192/131072，out 1024）。
 
-**终态配置开关清单（均已验证，env 可逐项回退）**：DCP4＋EP8（`--decode-context-parallel-size=4 --enable-expert-parallel`）／NVFP4 KV（`--kv-cache-dtype=nvfp4`）／DFlash2 n7（`--speculative-config`＋`VLLM_SM75_QWEN4_DFLASH=1`＋`VLLM_SPEC_DECODE=1`）／Direct DCP（`VLLM_SM75_DIRECT_DCP=1`）／FI AG/RS 选择性路由（`VLLM_SM75_DCP_FI_AGRS=1`）／WMMA paged 预填（`VLLM_SM75_QSA_ATTN_CUDA=1`）／起服 warmup（`VLLM_SM75_WARMUP_EXT` 默认开）／HC 融合 BM=4（`VLLM_SM75_HC_FUSION=1`、`VLLM_SM75_HC_FUSION_BM=4`）／HC-SP 形状门／QSA mixed prefill／1M GEMM 打分与 fp16 中间体／5 形状 GEMV M=1 overrides（`VLLM_SM75_CONFIG`）／`SM75_FP8_WINDOWS=0`／seq 4／batch-sharded sampling。
+**终态配置开关清单（均已验证，env 可逐项回退）**：DCP4＋EP8（`--decode-context-parallel-size=4 --enable-expert-parallel`）／NVFP4 KV（`--kv-cache-dtype=nvfp4`）／DFlash2 n7（`--speculative-config`＋`VLLM_SM75_QWEN4_DFLASH=1`＋`VLLM_SPEC_DECODE=1`）／**NVFP4 KV 预填窗口门 `SM75_NVFP4_MAX_LOCAL=8192`（预填长档 49152/65536 走 WMMA paged，65536 预填 +17%）**／Direct DCP（`VLLM_SM75_DIRECT_DCP=1`）／FI AG/RS 选择性路由（`VLLM_SM75_DCP_FI_AGRS=1`）／WMMA paged 预填（`VLLM_SM75_QSA_ATTN_CUDA=1`）／起服 warmup（`VLLM_SM75_WARMUP_EXT` 默认开）／HC 融合 BM=4（`VLLM_SM75_HC_FUSION=1`、`VLLM_SM75_HC_FUSION_BM=4`）／HC-SP 形状门／QSA mixed prefill／1M GEMM 打分与 fp16 中间体／5 形状 GEMV M=1 overrides（`VLLM_SM75_CONFIG`）／`SM75_FP8_WINDOWS=0`／seq 4／batch-sharded sampling。
 
 ## 优化工作台账（摘要）
 
 本仓在 8×T10（SM75）上评估过的优化项按结论分三类（主要读数见上文各节表格与里程碑）：
 
-- **在役（已采纳）**：QSA FlashInfer 快路径、QSA mixed prefill、GDN_TC 张量核、RMSNorm Triton 单核、HC 融合 / BLOCK_M=4、HC-SP 形状门、1M GEMM 打分、GEMM fp16 中间体、FI PCIe-IPC 战术缓存（M=1）、DCP4（E3）、W=0（`SM75_FP8_WINDOWS=0`）、配置包 r27win＋5 形状 overrides、E4 batch-sharded sampling、seq 4、C09 DCP FI AG/RS 选择性路由、r31panel-v2 面板端口健壮性、r30warm 起服 warmup、C11 WMMA paged 预填、C4 Direct DCP、NVFP4 KV（r33dcdc3）、DF2 dflash n7（r33df3）、DF2 面板九档（行 170）。
-- **判负 / 未采纳**：W=1（DCP4 下）、r29wlim 长度门（FP8 窗口长度门变体）、C13 W=1 per-span 解耦、C23 HC 融合 M>32、C24 FI_AGRS fallback 占多数、C14 EP 组 MoE 通信探针、C15 logits all-gather 8c、C19 NCCL 大包旋钮四臂、C21 PLX 拓扑/hier2 AG/RS、D2 interleave 64→32、C4-512 mixed budget、PARAM MAX_SEQ 40960、C05 NCCL_ALGO=Tree、C2a batch 8192→9216、C2b threshold 2560、关 HC-SP、去 EP（TP8 关 EP）、LL128、C20 预填通信-计算重叠、C17/C18 16384 档 8c 异常、C06 Direct DCP 原版、SELPG selected-pages、C01 prefix-cache-eviction、C03 mixed budget 2048、C04 fused_fragments（早期评估）、NVFP4 权重线（r34nvfp4）、C26 Humming FP8 dense。
+- **在役（已采纳）**：QSA FlashInfer 快路径、QSA mixed prefill、GDN_TC 张量核、RMSNorm Triton 单核、HC 融合 / BLOCK_M=4、HC-SP 形状门、1M GEMM 打分、GEMM fp16 中间体、FI PCIe-IPC 战术缓存（M=1）、DCP4（E3）、W=0（`SM75_FP8_WINDOWS=0`）、配置包 r27win＋5 形状 overrides、E4 batch-sharded sampling、seq 4、C09 DCP FI AG/RS 选择性路由、r31panel-v2 面板端口健壮性、r30warm 起服 warmup、C11 WMMA paged 预填、C4 Direct DCP、NVFP4 KV（r33dcdc3）、DF2 dflash n7（r33df3）、DF2 面板九档（行 170）、NVFP4 KV 预填窗口门（`SM75_NVFP4_MAX_LOCAL=8192`，65536 预填 +17%；行 174 生产）。
+- **判负 / 未采纳**：W=1（DCP4 下）、r29wlim 长度门（FP8 窗口长度门变体）、C13 W=1 per-span 解耦、C23 HC 融合 M>32、C24 FI_AGRS fallback 占多数、C14 EP 组 MoE 通信探针、C15 logits all-gather 8c、C19 NCCL 大包旋钮四臂、C21 PLX 拓扑/hier2 AG/RS、D2 interleave 64→32、C4-512 mixed budget、PARAM MAX_SEQ 40960、C05 NCCL_ALGO=Tree、C2a batch 8192→9216、C2b threshold 2560、关 HC-SP、去 EP（TP8 关 EP）、LL128、C20 预填通信-计算重叠、C17/C18 16384 档 8c 异常、C06 Direct DCP 原版、SELPG selected-pages、C01 prefix-cache-eviction、C03 mixed budget 2048、C04 fused_fragments（早期评估）、NVFP4 权重线（r34nvfp4）、C26 FP8 MoE humming（单并发 decode +6.3%）。
 - **候选 / 未验证**：C09b decode WMMA、C3/C5 decode WMMA + fused_fragments、NVFP4 权重线剩余项、C22 greedy 首轮翻转。
 
 > 归属：QSA 算法与权重来自模型 checkpoint、运行时实现为 vLLM 0.35 上游原生；本仓定制为 `docker/gpustack/` 构建链、门控包与各薄层适配。
@@ -197,7 +250,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 在 GPUStack 模型行的「后端参数」与「环境变量」里整块粘贴：
 
 - 参数：`gpustack/args-paste-v1.txt`（30 行；Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8+DCP4 · NVFP4 KV · DFlash2 n7 投机 · 1M 上下文实跑配置，去掉部署特定地址/端口/对外名）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。末行 `--speculative-config` 为 DF2 投机契约值（草稿模型绝对路径按你的盘上位置改）。
-- 环境变量：`gpustack/env-paste-v1.txt`（69 行，含面板键）。**`GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值是硬性项**，没有它们平台按启发式算出超额需求、模型一直排队且界面不报错；换机器按实测重算。
+- 环境变量：`gpustack/env-paste-v1.txt`（70 行，含面板键与 `SM75_NVFP4_MAX_LOCAL=8192` 预填窗口门）。**`GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值是硬性项**，没有它们平台按启发式算出超额需求、模型一直排队且界面不报错；换机器按实测重算。
 - 调整点：`--max-model-len`／`--gpu-memory-utilization` 按显存与上下文需求改；`--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门；DCP4（`--decode-context-parallel-size=4`）为 8 卡长档聚合配置（`tp % dcp == 0`）；要关 DF2 投机时删掉 `--speculative-config` 行并把 `VLLM_SPEC_DECODE`／`VLLM_SM75_QWEN4_DFLASH` 置 0；不要面板时 `SM75_PANEL_AUTOSTART=0` 并删 `SM75_*CONSOLE*`／`SM75_EXTENSIONS` 组；`FIRECRAWL_URL`／`MINERU_URL` 指向你自己的搜索/解析服务（不用置空即可）。
 - 与上游语义一致的引擎参数（`--max-num-batched-tokens`、`--compilation-config` 等）以上游 vLLM 0.35 文档为准；本仓定制开关的权威源是 `docker/gpustack/engine/apply_*.py` 与 `docker/gpustack/payload/vllm_sm75/README.md`。
 
@@ -205,7 +258,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 ## 四卡（4×T10，TP4）启动路径（保留兼容路径）
 
-适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋EP8＋DCP4，见上文）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内随仓的上游四卡配置卡（`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`）与上游 VLLM-SM75 v0.1.8 的启动脚本（`docker/v0.1.8/run.sh`，**不在本仓**，随上游发行提供）；**本仓镜像已在 4×T10 上实测通过**（2026-12-19，docker run 形态；起服约 2 分钟，`/v1/models`、短请求冒烟与 1c/4c 九档均正常；读数见文末「注意事项」）。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）为 8 卡终态口径（args 30 行 / env 69 行）；TP4 两块为 2026-12-19 四卡实测口径（args 28 行 / env 53 行），两者独立。
+适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋EP8＋DCP4，见上文）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内随仓的上游四卡配置卡（`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`）与上游 VLLM-SM75 v0.1.8 的启动脚本（`docker/v0.1.8/run.sh`，**不在本仓**，随上游发行提供）；**本仓镜像已在 4×T10 上实测通过**（2026-12-19，docker run 形态；起服约 2 分钟，`/v1/models`、短请求冒烟与 1c/4c 九档均正常；读数见文末「注意事项」）。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）为 8 卡终态口径（args 30 行 / env 70 行）；TP4 两块为 2026-12-19 四卡实测口径（args 28 行 / env 53 行），两者独立。
 
 ### 模型行参数（在 8 卡块上只改这些）
 
@@ -233,7 +286,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 - `GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM`：8 卡块的 `112000000000`／`60000000000` 不适用，须按 4 卡重算。这两项是硬性项，缺了或不按 4 卡重算，平台会让模型一直排队且界面不报错（见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)）。TP4 成品块已换成 4 卡实测重算值：`56155439104`（实测逐卡驻留 13387–13393 MiB/卡，均值 13388.5 × 4 × 1048576；与初版暂估 56000000000 差 +0.28%）与 `50000000000`（容器实测内存 43.67 GiB，按 8 卡块同一余量比例折算；原暂估 30000000000 偏低）。换机器或换卡数请按实测重算。
 - 已存在、无需重复添加：`SM75_FP8_WINDOWS=1`（TP4 块；8 卡块为 `0`）、`VLLM_SM75_QSA_FLASHINFER_PREFILL=1`、`SM75_FIT_FP8_PER_SEQ=1`（只在 `--max-model-len -1` 自动拟合时生效，固定 `262144` 时无作用）、`VLLM_SM75_OPT=auto`、`VLLM_SPEC_DECODE=0`（TP4 块；8 卡块为 `1`）、`VLLM_SM75_QSA_CUBLAS_INDEXER=1`。
 - 去掉 8 卡专用优化开关（TP4 不默认开；本仓 4 卡实测按此块未开）：`VLLM_SM75_HCSP_SHAPED`、`VLLM_SM75_HC_FUSION`、`VLLM_SM75_HC_FUSION_BM`、`VLLM_SM75_HC_TP`、`VLLM_SM75_LAYERNORM_FUSED`、`VLLM_SM75_QSA_MIXED_PREFILL`、`VLLM_SM75_QSA_PREFILL_LOGITS_GEMM`、`VLLM_SM75_QSA_PREFILL_GEMM_FP16`、`VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`、`VLLM_SM75_QWEN38_HC_GEMV`、`VLLM_SM75_QSA_FP8_MAIN_KV`、`VLLM_SM75_QSA_SHARED_TARGET_SCRATCH`、`VLLM_SM75_DCP_FI_AGRS`、`VLLM_SM75_DIRECT_DCP`、`VLLM_SM75_QSA_ATTN_CUDA`、`VLLM_SM75_QWEN4_DFLASH`、`VLLM_SM75_CONFIG`。其中 `VLLM_SM75_QSA_MIXED_PREFILL` 的目标层门本身要求 TP=8，`VLLM_SM75_QSA_SELECTED_PAGES_PREFILL` 的分支要求 DCP=1，在 TP4＋DCP2 下本就不触发。
-- 护栏：`gpustack/lint-paste-v1.sh` 默认同时校验 8 卡两块（env 69 行、args 30 行）与 TP4 两块（env 53 行、args 28 行），各钉逐字常量表；TP4 块另有取值门（TP=4、DCP=2、seqs=4、batch=4096、threshold=1920、util=0.91、max-model-len=262144、不带 EP）。改块或改护栏须两处一起改，只改一处必红。
+- 护栏：`gpustack/lint-paste-v1.sh` 默认同时校验 8 卡两块（env 70 行、args 30 行）与 TP4 两块（env 53 行、args 28 行），各钉逐字常量表；TP4 块另有取值门（TP=4、DCP=2、seqs=4、batch=4096、threshold=1920、util=0.91、max-model-len=262144、不带 EP）。改块或改护栏须两处一起改，只改一处必红。
 
 ### 直接 `docker run`（调试用）
 

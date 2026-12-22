@@ -3,7 +3,7 @@
 #
 # 做什么：校验粘贴块能否整块贴进 GPUStack 的模型表单——
 #   env 块：逐行 KEY=VALUE（键与值两侧、值内都不得含空白或制表）、键不重复，
-#     并与脚本内置常量表逐行逐字比顺序（8 卡块恰 69 行；TP4 块恰 53 行）；
+#     并与脚本内置常量表逐行逐字比顺序（8 卡块恰 70 行；TP4 块恰 53 行）；
 #   args 块：逐行 --flag=value、行内不得含空白、与内置常量表逐行逐字比顺序
 #     （8 卡块恰 30 行；TP4 块恰 28 行）；
 #     不含 GPUStack 会自己尾补的 --host/--port/--served-model-name（含则同参数重复，引擎按后值取）、
@@ -126,8 +126,8 @@ if grep -qF -- '${{' "$ENV_FILE"; then
 $(grep -nF -- '${{' "$ENV_FILE" | tr '\n' ' ')"
 fi
 
-if [ "$env_lines" -ne 69 ]; then
-  die 16 "断言 L4 env 行数——实测 $env_lines 行，契约 69 行（与 L12 常量表等长）。"
+if [ "$env_lines" -ne 70 ]; then
+  die 16 "断言 L4 env 行数——实测 $env_lines 行，契约 70 行（与 L12 常量表等长）。"
 fi
 
 # ---------------- args 块 ----------------
@@ -233,6 +233,7 @@ SM75_CONSOLE_ROOT=/var/lib/gpustack/panel
 SM75_EXTENSIONS=panel,harness,benchlocal,speedtest,sql
 SM75_FIT_FP8_PER_SEQ=1
 SM75_FP8_WINDOWS=0
+SM75_NVFP4_MAX_LOCAL=8192
 SM75_PANEL_AUTOSTART=1
 TORCHINDUCTOR_CACHE_DIR=/var/lib/gpustack/cache/v017cn/inductorDf
 TORCH_EXTENSIONS_DIR=/var/lib/gpustack/cache/v017cn/torch_extensions
@@ -307,7 +308,7 @@ ARGS_EXPECT='--trust-remote-code
 --cp-kv-cache-interleave-size=64
 --speculative-config={"method":"dflash","model":"/var/lib/gpustack/cache/model_scope/RadixArk/Qwen4-35B-A3B-Dflash2","num_speculative_tokens":7,"attention_backend":"TRITON_ATTN","kv_cache_dtype":"float16","draft_sample_method":"greedy"}'
 
-ordered_gate "$ENV_FILE" "$ENV_EXPECT" L12 "env 逐字有序" 69
+ordered_gate "$ENV_FILE" "$ENV_EXPECT" L12 "env 逐字有序" 70
 ordered_gate "$ARGS_FILE" "$ARGS_EXPECT" L13 "args 逐字有序" 30
 
 # ---------------- TP4（4×T10）两块 ----------------

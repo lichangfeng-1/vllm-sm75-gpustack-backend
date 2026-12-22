@@ -25,6 +25,7 @@ SM75_CONSOLE_ROOT=/var/lib/gpustack/panel
 SM75_EXTENSIONS=panel,harness,benchlocal,speedtest,sql
 SM75_FIT_FP8_PER_SEQ=1
 SM75_FP8_WINDOWS=0
+SM75_NVFP4_MAX_LOCAL=8192
 SM75_PANEL_AUTOSTART=1
 TORCHINDUCTOR_CACHE_DIR=/var/lib/gpustack/cache/v017cn/inductorDf
 TORCH_EXTENSIONS_DIR=/var/lib/gpustack/cache/v017cn/torch_extensions

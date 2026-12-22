@@ -19,49 +19,101 @@ Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack a
 
 Hardware window: 8×Tesla T10 16 GB (SM75) · PCIe Gen3 x16 · no NVLink · 7000 MHz memory (OC) · 150 W power cap. **Each reading below is bound to the configuration window of its own subsection; do not transfer across hardware or parameters.**
 
-### Current production final state (from 2026-12-22): FP8 weights × NVFP4 KV × DFlash2 n7 speculation
+### Current production final state (from 2026-12-23): FP8 weights × NVFP4 KV × DFlash2 n7 speculation × NVFP4 prefill window gate (ml8192)
 
-Window: model row `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · image `vllm-sm75-gpustack:v0.1.7-cn-r33df3` · TP8 + EP8 + DCP4 · KV `nvfp4` · speculation DFlash2 (`dflash`, n7, draft model `Qwen4-35B-A3B-Dflash2`) · max-model-len 1,048,576 · max-num-seqs 4 · 7000 MHz memory.
+Window: model row `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` · image `vllm-sm75-gpustack:v0.1.7-cn-r33df3` · TP8 + EP8 + DCP4 · KV `nvfp4` · speculation DFlash2 (`dflash`, n7, draft model `Qwen4-35B-A3B-Dflash2`) · env `SM75_NVFP4_MAX_LOCAL=8192` (NVFP4 KV prefill window gate: prefill local length > 8192 falls back to WMMA paged; 65536 tier prefill +17%) · max-model-len 1,048,576 · max-num-seqs 4 · 7000 MHz memory.
 
-- **Startup gates (2026-12-22)**: KV pool **3,613,279 tokens (3.45×)**; DFlash2 draft model and Eagle3 auxiliary layers (20/24/28/32/36) loaded; direct DCP merge active (max=32 rows); NVFP4 KV across 10 layers; startup warmup ok=6 fail=0; `Mean acceptance length 2.67`.
+- **Startup gates (2026-12-23, row 174)**: KV pool **3,613,279 tokens (3.45×)**; DFlash2 draft model and Eagle3 auxiliary layers (20/24/28/32/36) loaded; direct DCP merge active (max=32 rows); NVFP4 KV across 10 layers; startup warmup ok=6 fail=0; `Mean acceptance length 2.67`.
 - **Speculation smoke gain (1-way 8192 tier, single smoke run — reference only)**: decode segment **~115.6 tok/s** (DF2 on) vs **~87.6 tok/s** (same-ruler non-speculative row), **+32%**; token acceptance rate **24.3%** (drafts 126 / draft_tokens 882 / accepted 214).
 - **Numerical consistency**: short greedy answers (temperature=0 / top_p=1 / seed) are byte-identical with speculation on/off; long outputs at temperature=0 are non-deterministic both on and off (inherent engine non-determinism, not speculation-specific).
-- **Panel nine-tier (1c/4c full table, 2026-12-22 panel window, row 170)**: 1c prefill 2759.33 (512) → 7629.59 (8192) → 5994.62 (131072) tok/s, output 98.57–128.36 tok/s; 4c prefill 4956.39 (512) → 7686.61 (8192) → 6121.84 (131072) tok/s, output 127.55–250.42 tok/s; all 9/9 tiers succeeded (full tables in the next section). ⚠ Panel ITL is per streaming chunk (each chunk carries multiple speculated tokens; not directly comparable with non-speculative rows); per-token equivalent ITL 1c 7.80–10.15 ms / 4c 15.99–31.39 ms. Leaderboard share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5` (link `https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=<share_id>`).
+- **Panel nine-tier (1c/4c full table, 2026-12-22 panel window, row 174)**: 1c prefill 2833.64 (512) → 7580.72 (8192) → 6499.65 (131072) tok/s, output 89.24–124.63 tok/s; 4c prefill 4954.56 (512) → 7711.98 (8192) → 6564.16 (131072) tok/s, output 121.59–257.10 tok/s; all 9/9 tiers succeeded (full tables in the next section). ⚠ Panel ITL is per streaming chunk (each chunk carries multiple speculated tokens; not directly comparable with non-speculative rows); per-token equivalent ITL 1c 8.03–11.22 ms / 4c 15.57–32.91 ms. Not uploaded to the leaderboard this time (row 174 data stays in panel history 1c id `1797949453983`, 4c id `1797950019623`; the row 170 first version had uploaded 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5`).
 
-### DF2 speculative panel nine-tier table (2026-12-22 window, row 170)
+### DF2 speculative panel nine-tier table (2026-12-22 window, row 174)
 
-Window: `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · TP8 + EP8 + DCP4 · KV `nvfp4` (pool 3,613,279 tokens, 3.45×) · **DF2 speculation on (dflash n7)** · max-num-seqs 4 · 7000 MHz memory. Panel speedtest (llm_speedtest v3.5, 1d_sweep nine tiers 512→131072, step 128×2, output 1024, temp 1, top_p 0.95, timeout 600000 ms; 1c concurrency=1, 4c concurrency=4).
+Window: `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` · TP8 + EP8 + DCP4 · KV `nvfp4` (pool 3,613,279 tokens, 3.45×) · **DF2 speculation on (dflash n7)** · `SM75_NVFP4_MAX_LOCAL=8192` · max-num-seqs 4 · 7000 MHz memory. Panel speedtest (llm_speedtest v3.5, 1d_sweep nine tiers 512→131072, step 128×2, output 1024, temp 1, top_p 0.95, timeout 600000 ms; 1c concurrency=1, 4c concurrency=4).
 
 **1-way nine tiers (DF2 speculation on)**
 
 | Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Prefill tok/s | 2759.33 | 5064.24 | 6767.55 | 7415.97 | **7629.59** | 7315.09 | 6739.97 | 5842.89 | 5994.62 |
-| Output tok/s | 113.69 | 116.77 | 128.36 | 117.70 | 114.53 | 112.15 | 98.57 | 103.07 | 99.41 |
-| TTFT ms | 188.07 | 205.14 | 305.72 | 555.48 | 1076.74 | 2242.82 | 4864.86 | 11219.50 | 21868.12 |
-| ITL mean (chunk) ms | 18.92 | 19.06 | 19.41 | 19.55 | 20.00 | 20.99 | 22.68 | 23.49 | 25.18 |
-| Per-token equivalent ITL ms | 8.8 | 8.57 | 7.8 | 8.5 | 8.74 | 8.93 | 10.15 | 9.71 | 10.07 |
+| Prefill tok/s | 2833.64 | 4964.30 | 6690.28 | 7552.75 | **7580.72** | 7180.40 | 6728.40 | **6872.77** | 6499.65 |
+| Output tok/s | 122.25 | 124.63 | 116.95 | 117.09 | 110.54 | 100.33 | 102.43 | 105.06 | 89.24 |
+| TTFT ms | 183.38 | 209.14 | 309.17 | 545.46 | 1083.81 | 2284.95 | 4873.30 | 9538.82 | 20169.25 |
+| ITL mean (chunk) ms | 18.95 | 19.06 | 19.41 | 19.56 | 20.01 | 20.93 | 22.67 | 23.60 | 25.27 |
+| Per-token equivalent ITL ms | 8.19 | 8.03 | 8.56 | 8.55 | 9.05 | 9.98 | 9.77 | 9.53 | 11.22 |
 
 **4-way nine tiers (DF2 speculation on)**
 
 | Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Prefill tok/s | 4956.39 | 6545.48 | 7583.64 | 7664.69 | **7686.61** | 7438.46 | 6973.04 | 6040.83 | 6121.84 |
-| Output tok/s | 250.42 | 240.12 | 225.51 | 205.72 | 204.51 | 168.26 | 155.01 | 141.01 | 127.55 |
-| TTFT ms | 359.38 | 524.30 | 892.92 | 1750.52 | 3480.66 | 7343.33 | 16943.65 | 40907.73 | 83375.31 |
-| ITL mean (chunk) ms | 36.29 | 36.40 | 37.40 | 38.40 | 39.76 | 42.24 | 46.10 | 49.92 | 55.37 |
-| Per-token equivalent ITL ms | 15.99 | 16.68 | 17.76 | 19.46 | 19.58 | 23.8 | 25.84 | 28.39 | 31.39 |
+| Prefill tok/s | 4954.56 | 6490.48 | 7694.23 | 7497.48 | **7711.98** | 7435.50 | 6988.46 | **7079.80** | 6564.16 |
+| Output tok/s | 257.10 | 246.89 | 211.77 | 225.29 | 198.89 | 167.38 | 158.59 | 150.49 | 121.59 |
+| TTFT ms | 359.35 | 529.83 | 877.87 | 1788.75 | 3468.09 | 7347.15 | 16900.51 | 35208.27 | 77611.86 |
+| ITL mean (chunk) ms | 35.91 | 36.50 | 37.20 | 38.16 | 39.99 | 42.45 | 46.49 | 48.19 | 55.24 |
+| Per-token equivalent ITL ms | 15.57 | 16.22 | 18.91 | 17.77 | 20.13 | 23.91 | 25.25 | 26.61 | 32.91 |
 
-- 1c all tiers outTok 1024; 4c tiers 1024/4096/32768 hit EOS early (outTok 1015/954/1021), the rest 1024. All 9/9 tiers succeeded. Mean prefill 1c 6169.92 / 4c 6779.00; mean output 1c 111.58 / 4c 190.90.
+- 1c tier 16384 outTok 1023, the rest 1024; 4c tiers 16384/131072 hit EOS early (outTok 1014/945), the rest 1024. All 9/9 tiers succeeded. Mean prefill 1c 6322.55 / 4c 6935.18; mean output 1c 109.84 / 4c 193.11.
+- Versus row 170 (12-22 first version, `SM75_NVFP4_MAX_LOCAL` default 16384), same ruler: tiers 512–32768 within ±2.7% (noise); **65536 1c 6872.77 vs 5842.89 (+17.63%), 4c 7079.80 vs 6040.83 (+17.20%)**; 131072 +8.42%/+7.23% (weak evidence, same path).
 - ⚠ **DF2 panel ITL definition**: the panel's "mean ITL" is per streaming chunk (each chunk carries multiple speculated tokens), so it is **not directly comparable** with non-speculative rows (per token); per-token equivalent ITL = output time/(outTok−1), consistent with output speed.
-- Leaderboard share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=aea434aa-0e2b-42b9-bc44-36f9e70b08ac); 4c `eceddd97-4602-4d78-9c87-3c89f00852a5` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=eceddd97-4602-4d78-9c87-3c89f00852a5).
+- Row 170 first-version nine tiers (12-22, 1c 8192 7629.59 / 131072 5994.62, 4c 7686.61 / 6121.84; share_id 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5`) are superseded by row 174; readings kept in Milestones; row 174 not uploaded to the leaderboard.
 
-![DF2 panel nine-tier comparison: 1-way vs 4-way (2026-12-22 panel speedtest, row 170)](assets/perf-df2-compare-20261222.png)
-![DF2 (2026-12-22) vs configuration C (2026-12-19) panel nine-tier comparison](assets/perf-df2-vs-configc-compare-20261222.png)
+![Row 170 (12-22 first version) DF2 panel nine-tier comparison: 1-way vs 4-way](assets/perf-df2-compare-20261222.png)
+![Row 170 (12-22 first version) DF2 vs configuration C (12-19) panel nine-tier comparison](assets/perf-df2-vs-configc-compare-20261222.png)
 
-> The two charts above are exported verbatim from the panel ("import CSV → generate comparison chart → export comparison chart"; Prefill / Decode / TTFT / ITL curves; percentile sub-charts omitted because CSV carries no per-token samples).
+> The two charts above are exported verbatim from the panel for the 12-22 row 170 first-version window ("import CSV → generate comparison chart → export comparison chart"; Prefill / Decode / TTFT / ITL curves; percentile sub-charts omitted because CSV carries no per-token samples); row 174 nine tiers are in the tables above; comparison charts not regenerated.
 
-### Non-speculative panel nine-tier table (2026-12-19 window, configuration C)
+### Non-speculative panel nine-tier table (2026-12-23 window, row 175: NVFP4 KV × ml8192)
+
+Window: `Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` · TP8 + EP8 + **DCP4** · KV `nvfp4` (pool 4,562,540 tokens, 4.35×) · **no speculation** · `SM75_NVFP4_MAX_LOCAL=8192` · `SM75_FP8_WINDOWS=0` · 5-shape GEMV M=1 overrides · max-num-seqs 4 · max-model-len 1,048,576 · 7000 MHz memory. Panel speedtest (llm_speedtest v3.5, 1d_sweep nine tiers 512→131072, step 128×2, output 1024, temp 1, top_p 0.95, timeout 600000 ms; 1c concurrency=1, 4c concurrency=4).
+
+**1-way nine tiers (no speculation)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 2752.33 | 4981.75 | 6894.63 | 7395.29 | **7530.00** | 7123.45 | 6792.59 | 6944.69 | 6511.19 |
+| Output tok/s | 94.87 | 94.80 | 94.22 | 94.23 | 94.03 | 93.46 | 92.80 | 91.60 | 89.05 |
+| TTFT ms | 189.34 | 208.84 | 300.27 | 557.14 | 1091.17 | 2303.31 | 4827.40 | 9440.14 | 20133.55 |
+| ITL mean ms | 10.55 | 10.56 | 10.62 | 10.62 | 10.64 | 10.71 | 10.79 | 10.93 | 11.24 |
+
+**4-way nine tiers (no speculation)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 5187.60 | 6728.76 | 7535.29 | 7493.83 | **7613.82** | 7451.77 | 7036.74 | 7089.26 | 6644.83 |
+| Output tok/s | 280.47 | 275.93 | 261.21 | 248.32 | 225.99 | 194.94 | 180.36 | 178.84 | 161.58 |
+| TTFT ms | 342.67 | 509.21 | 898.71 | 1792.36 | 3522.68 | 7331.61 | 16779.94 | 35157.57 | 76646.93 |
+| ITL mean ms | 14.09 | 14.19 | 14.77 | 14.97 | 15.43 | 16.28 | 16.91 | 17.36 | 18.87 |
+
+- 1c tier 32768 outTok 1023, the rest 1024; 4c all tiers 1024. All 9/9 tiers succeeded. Mean prefill 1c 6325.10 / 4c 6975.77; mean output 1c 93.23 / 4c 223.07. Non-speculative ITL is per token.
+- Tier 65536 1c 6944.69 / 4c 7089.26 (panel); same-config direct-test window (cached=0) 1c mean 6853.69 vs old 5855.28 (**+17.05%**), 4c 7137.31 vs 6064.12 (**+17.70%**); 131072 direct 1c 6407.71 (+3.11%, single sample).
+- Versus production row 174 (same ruler, 12-22 window): prefill per tier 1c −2.87%~+3.05% / 4c −2.07%~+4.70%; non-speculative 175 1c output 89.05–94.87 vs 174's 89.24–124.63 (DF2 speculation is faster for 1-way decode).
+
+### Rollback (FP8×FP8 KV) panel nine-tier table (2026-12-23 window, row 165)
+
+Window: `Qwen4-35B-A3B-FP8-opt-r33dcdc2` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` (pool 2,546,055 tokens, 2.43×) · **no speculation** · `SM75_FP8_WINDOWS=0` · 5-shape GEMV M=1 overrides · max-num-seqs 4 · max-model-len 1,048,576 · 7000 MHz memory. Panel speedtest (llm_speedtest v3.5, 1d_sweep nine tiers 512→131072, step 128×2, output 1024, temp 1, top_p 0.95, timeout 600000 ms; 1c concurrency=1, 4c concurrency=4).
+
+**1-way nine tiers (no speculation)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 2854.29 | 5033.59 | 6783.67 | 7465.84 | **7792.14** | 7312.96 | 7360.64 | 7142.93 | 6555.19 |
+| Output tok/s | 96.48 | 96.49 | 95.72 | 95.80 | 95.59 | 94.98 | 94.34 | 93.06 | 90.50 |
+| TTFT ms | 182.69 | 207.01 | 305.47 | 552.15 | 1054.81 | 2243.92 | 4455.27 | 9178.39 | 19998.59 |
+| ITL mean ms | 10.37 | 10.37 | 10.46 | 10.45 | 10.47 | 10.54 | 10.61 | 10.76 | 11.06 |
+
+**4-way nine tiers (no speculation)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 5198.04 | 6614.35 | 7381.04 | 7330.20 | **7463.25** | 7436.88 | 7464.66 | 7247.68 | 6608.98 |
+| Output tok/s | 284.85 | 278.85 | 266.07 | 252.12 | 228.44 | 181.69 | 189.05 | 180.37 | 162.62 |
+| TTFT ms | 341.19 | 517.05 | 916.07 | 1825.04 | 3574.68 | 7330.43 | 15908.30 | 34326.62 | 77045.13 |
+| ITL mean ms | 13.87 | 14.03 | 14.46 | 14.69 | 15.16 | 15.83 | 16.46 | 17.11 | 18.61 |
+
+- 1c all tiers outTok 1024; 4c tier 16384 outTok 928, the rest 1024. All 9/9 tiers succeeded. Mean prefill 1c 6477.92 / 4c 6971.68; mean output 1c 94.77 / 4c 224.90. Non-speculative ITL is per token.
+- Versus 175 (same ruler, 12-23 window, NVFP4 KV + ml8192): prefill per tier 1c −1.61%~+8.36% / 4c −2.18%~+6.08% (tier 32768 165 is higher by +8.36%/+6.08%, the rest within ±3.7%); 165 and 175 are both non-speculative; the main difference is KV precision (fp8_e4m3 pool 2.43× vs nvfp4 pool 4.35×).
+
+### Historical: non-speculative fp8 KV line (2026-12-19 window, configuration C)
 
 Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no speculation** · max-num-seqs 4 · `SM75_FP8_WINDOWS=0` · 5-shape GEMV M=1 overrides · max-model-len 1,048,576 · 7000 MHz memory. Panel speedtest (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request).
 
@@ -85,8 +137,9 @@ Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no spe
 - **2026-12-05 first deployment**: Qwen4's first runnable state, 1-way average output **85.5 tok/s** (existing chain reused; HC fusion not effective).
 - **2026-12-07 4-way long-context field record**: tier 131072 ITL **123.9 ms**, aggregate output only **17.0 tok/s**.
 - **2026-12-15 four-in-one** (TP8 + DCP2, KV fp8_e4m3, seqs 8, KV pool 1,326,291): 4-way 131072 TTFT **114.0 s** (base chain 176.5 s, **−35%**), aggregate output **124 tok/s** (base chain 92 tok/s, **+35%**), ITL **21.0 ms (−83%)**; 1-way 86–92 tok/s, prefill peak ≈7.9k tok/s; single 1M request prefill **848 s**.
-- **2026-12-19 configuration C** (DCP4 + EP8, W=0, seqs 4): tier 131072 1-way prefill **5454.7** / 4-way **5424.1** tok/s (full nine-tier tables above).
-- **2026-12-22 final state**: FP8 weights × NVFP4 KV × DFlash2 n7 speculation, KV pool 3.61M tokens (3.45×), 1c 8192 smoke +32%; panel nine-tier (row 170) 1-way prefill **7629.59** (8192) / **5994.62** (131072), output 98.57–128.36 tok/s; 4-way prefill **7686.61** / **6121.84**, output 127.55–250.42 tok/s (share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5`; comparison charts above).
+- **2026-12-19 configuration C** (DCP4 + EP8, W=0, seqs 4): tier 131072 1-way prefill **5454.7** / 4-way **5424.1** tok/s (full nine-tier tables in the "Historical: non-speculative fp8 KV line" section above).
+- **2026-12-22 final state first version (row 170)**: FP8 weights × NVFP4 KV × DFlash2 n7 speculation, KV pool 3.61M tokens (3.45×), 1c 8192 smoke +32%; panel nine-tier (row 170) 1-way prefill **7629.59** (8192) / **5994.62** (131072), output 98.57–128.36 tok/s; 4-way prefill **7686.61** / **6121.84**, output 127.55–250.42 tok/s (share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5`; comparison charts above). Tier 65536 1c 5842.89 / 4c 6040.83 showed a dip (NVFP4 KV prefill window gate default 16384 exactly equal → not triggered, FA2 window path).
+- **2026-12-23 three-tier final state (row 174 in production)**: NVFP4 KV prefill window gate `SM75_NVFP4_MAX_LOCAL=8192` — prefill local length > 8192 switches to WMMA paged; tier 65536 panel prefill 1c **6872.77** (+17.63%) / 4c **7079.80** (+17.20%), 131072 +8.42%/+7.23%, tiers 512–32768 within ±2.7%; precision S3 −0.26%/−0.46%, long-context NLL +0.13%/−0.20%, greedy three questions byte-identical; **row 174 `…-r33df3-df2-ml8192` in production**. Non-speculative best **row 175 `…-r33dcdc3-ml8192`** (65536 direct 1c +17.05% / 4c +17.70%) and **row 165 `…-r33dcdc2`** (FP8×FP8 KV rollback) kept as well; full nine-tier tables for all three tiers above.
 
 The 8 charts below are 12-15 four-in-one historical charts:
 
@@ -105,7 +158,7 @@ The 8 charts below are 12-15 four-in-one historical charts:
 
 | Dimension | Final production (DF2 speculation) | Non-speculative | Rollback |
 |---|---|---|---|
-| Model row name | `Qwen4-35B-A3B-FP8-opt-r33df3-df2` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
+| Model row name | `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
 | Backend version | `sm75-qwen4-v017cn-r33df3-custom` | `sm75-qwen4-v017cn-r33dcdc3-custom` | `sm75-qwen4-v017cn-r33dcdc2-custom` |
 | Image | `vllm-sm75-gpustack:v0.1.7-cn-r33df3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc2` |
 | Engine | vLLM 0.35 (SM75 custom chain) | same | same |
@@ -114,18 +167,18 @@ The 8 charts below are 12-15 four-in-one historical charts:
 | Speculation | **DFlash2 dflash n7** (`--speculative-config`) | none (`VLLM_SPEC_DECODE=0`) | none |
 | Context & batching | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 4 · long-prefill threshold 2048 (adaptive) | same | same |
 | Memory | gpu-memory-utilization 0.96 · **KV pool 3,613,279 tokens (3.45×)** | KV pool 4,562,540 tokens (4.35×) | KV pool 2,546,055 tokens (2.43×) |
-| Known cost | none (DF2 panel nine-tier 1c/4c measured, see above; 2026-12-22 panel window) | 12-22 four-tier direct-test window: 131072 prefill −7%; `en_fact` segment ΔPPL +5.57%; greedy 2/3 differs from FP8×FP8 (signed off) | none (FP8×FP8 baseline) |
+| Known cost | none (DF2 panel nine-tier 1c/4c measured, see above; 2026-12-22 panel window, row 174) | 12-22 four-tier direct-test window: `en_fact` segment ΔPPL +5.57%; greedy 2/3 differs from FP8×FP8 (signed off); tier 65536 fixed by ml8192 | none (FP8×FP8 baseline; KV pool 2.43× smaller than the NVFP4 KV line 4.35×) |
 
-> KV pool readings in the table are from the 2026-12-22 startup-gate window; non-speculative cost readings are from the 2026-12-22 four-tier direct-test window (v3 ruler, 1c/4c × 8192/131072, out 1024).
+> KV pool readings in the table are from the 2026-12-22 startup-gate window; three-tier nine-tier tables are in the sections above (174 = 12-22 panel window, 175/165 = 12-23 panel window); non-speculative cost readings are from the 2026-12-22 four-tier direct-test window (v3 ruler, 1c/4c × 8192/131072, out 1024).
 
-**Final-state switch list (all validated, env-gated and individually revertible)**: DCP4 + EP8 (`--decode-context-parallel-size=4 --enable-expert-parallel`) / NVFP4 KV (`--kv-cache-dtype=nvfp4`) / DFlash2 n7 (`--speculative-config` + `VLLM_SM75_QWEN4_DFLASH=1` + `VLLM_SPEC_DECODE=1`) / Direct DCP (`VLLM_SM75_DIRECT_DCP=1`) / FI AG/RS selective routing (`VLLM_SM75_DCP_FI_AGRS=1`) / WMMA paged prefill (`VLLM_SM75_QSA_ATTN_CUDA=1`) / startup warmup (`VLLM_SM75_WARMUP_EXT` default on) / HC fusion BM=4 (`VLLM_SM75_HC_FUSION=1`, `VLLM_SM75_HC_FUSION_BM=4`) / HC-SP shape gate / QSA mixed prefill / 1M GEMM scoring and fp16 intermediates / 5-shape GEMV M=1 overrides (`VLLM_SM75_CONFIG`) / `SM75_FP8_WINDOWS=0` / seq 4 / batch-sharded sampling.
+**Final-state switch list (all validated, env-gated and individually revertible)**: DCP4 + EP8 (`--decode-context-parallel-size=4 --enable-expert-parallel`) / NVFP4 KV (`--kv-cache-dtype=nvfp4`) / DFlash2 n7 (`--speculative-config` + `VLLM_SM75_QWEN4_DFLASH=1` + `VLLM_SPEC_DECODE=1`) / **NVFP4 KV prefill window gate `SM75_NVFP4_MAX_LOCAL=8192` (long prefill tiers 49152/65536 use WMMA paged, 65536 prefill +17%)** / Direct DCP (`VLLM_SM75_DIRECT_DCP=1`) / FI AG/RS selective routing (`VLLM_SM75_DCP_FI_AGRS=1`) / WMMA paged prefill (`VLLM_SM75_QSA_ATTN_CUDA=1`) / startup warmup (`VLLM_SM75_WARMUP_EXT` default on) / HC fusion BM=4 (`VLLM_SM75_HC_FUSION=1`, `VLLM_SM75_HC_FUSION_BM=4`) / HC-SP shape gate / QSA mixed prefill / 1M GEMM scoring and fp16 intermediates / 5-shape GEMV M=1 overrides (`VLLM_SM75_CONFIG`) / `SM75_FP8_WINDOWS=0` / seq 4 / batch-sharded sampling.
 
 ## Optimization work ledger (summary)
 
 Optimization items evaluated in this repo on 8×T10 (SM75), grouped by conclusion (key readings in the tables and milestones above):
 
-- **In production (adopted)**: QSA FlashInfer fast path, QSA mixed prefill, GDN_TC tensor core, RMSNorm Triton single kernel, HC fusion / BLOCK_M=4, HC-SP shape gate, 1M GEMM scoring, GEMM fp16 intermediates, FI PCIe-IPC tactical cache (M=1), DCP4 (E3), W=0 (`SM75_FP8_WINDOWS=0`), Config pack r27win + 5-shape overrides, E4 batch-sharded sampling, seq 4, C09 DCP FI AG/RS selective routing, r31panel-v2 panel port robustness, r30warm startup warmup, C11 WMMA paged prefill, C4 Direct DCP, NVFP4 KV (r33dcdc3), DF2 dflash n7 (r33df3), DF2 panel nine-tier (row 170).
-- **Negative / not adopted**: W=1 (under DCP4), r29wlim length gate (FP8 window length-gate variant), C13 W=1 per-span decoupling, C23 HC fusion M>32, C24 FI_AGRS fallback majority, C14 EP-group MoE comm probe, C15 logits all-gather 8c, C19 NCCL large-packet knobs (4 arms), C21 PLX topology / hier2 AG/RS, D2 interleave 64→32, C4-512 mixed budget, PARAM MAX_SEQ 40960, C05 NCCL_ALGO=Tree, C2a batch 8192→9216, C2b threshold 2560, Disable HC-SP, Drop EP (TP8 without EP), LL128, C20 prefill comm-compute overlap, C17/C18 tier 16384 8c anomaly, C06 Direct DCP original, SELPG selected-pages, C01 prefix-cache-eviction, C03 mixed budget 2048, C04 fused_fragments (early eval), NVFP4 weights line (r34nvfp4), C26 Humming FP8 dense.
+- **In production (adopted)**: QSA FlashInfer fast path, QSA mixed prefill, GDN_TC tensor core, RMSNorm Triton single kernel, HC fusion / BLOCK_M=4, HC-SP shape gate, 1M GEMM scoring, GEMM fp16 intermediates, FI PCIe-IPC tactical cache (M=1), DCP4 (E3), W=0 (`SM75_FP8_WINDOWS=0`), Config pack r27win + 5-shape overrides, E4 batch-sharded sampling, seq 4, C09 DCP FI AG/RS selective routing, r31panel-v2 panel port robustness, r30warm startup warmup, C11 WMMA paged prefill, C4 Direct DCP, NVFP4 KV (r33dcdc3), DF2 dflash n7 (r33df3), DF2 panel nine-tier (row 170), NVFP4 KV prefill window gate (`SM75_NVFP4_MAX_LOCAL=8192`, 65536 prefill +17%; row 174 production).
+- **Negative / not adopted**: W=1 (under DCP4), r29wlim length gate (FP8 window length-gate variant), C13 W=1 per-span decoupling, C23 HC fusion M>32, C24 FI_AGRS fallback majority, C14 EP-group MoE comm probe, C15 logits all-gather 8c, C19 NCCL large-packet knobs (4 arms), C21 PLX topology / hier2 AG/RS, D2 interleave 64→32, C4-512 mixed budget, PARAM MAX_SEQ 40960, C05 NCCL_ALGO=Tree, C2a batch 8192→9216, C2b threshold 2560, Disable HC-SP, Drop EP (TP8 without EP), LL128, C20 prefill comm-compute overlap, C17/C18 tier 16384 8c anomaly, C06 Direct DCP original, SELPG selected-pages, C01 prefix-cache-eviction, C03 mixed budget 2048, C04 fused_fragments (early eval), NVFP4 weights line (r34nvfp4), C26 FP8 MoE humming (single-way decode +6.3%).
 - **Candidates / unverified**: C09b decode WMMA, C3/C5 decode WMMA + fused_fragments, NVFP4 weights line remaining, C22 greedy first-round flip.
 
 > Attribution: QSA algorithm and weights come from the model checkpoint, runtime implementation is upstream vLLM 0.35 native; this repo customizes the `docker/gpustack/` build chain, the gated package and thin adaptation layers.
@@ -197,7 +250,7 @@ Per-field rationale: see [gpustack/backend-version-card-v1.md](gpustack/backend-
 Paste whole blocks into the model row's "Backend parameters" and "Environment variables":
 
 - Parameters: `gpustack/args-paste-v1.txt` (30 lines; Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8+DCP4 · NVFP4 KV · DFlash2 n7 speculation · 1M context, live configuration with deployment-specific addresses/ports/names removed). One item per line; no spaces or tabs inside a line; values use the `=` form, JSON values must be `--flag={…}` with the brace glued to the equals sign. The last line `--speculative-config` is the DF2 speculation contract value (point the draft model absolute path at your disk location).
-- Environment variables: `gpustack/env-paste-v1.txt` (69 lines, panel keys included). **`GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM` are mandatory** — without them the platform estimates an oversized demand and the model stays queued with no error shown; recompute both on your hardware.
+- Environment variables: `gpustack/env-paste-v1.txt` (70 lines, panel keys and the `SM75_NVFP4_MAX_LOCAL=8192` prefill window gate included). **`GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM` are mandatory** — without them the platform estimates an oversized demand and the model stays queued with no error shown; recompute both on your hardware.
 - Adjustments: `--max-model-len` / `--gpu-memory-utilization` per your VRAM and context needs; `--engram-config` `cpu_offload` needs a ~251 GiB host-RAM budget; DCP4 (`--decode-context-parallel-size=4`) is the 8-card long-context aggregation configuration (`tp % dcp == 0`); to turn DF2 speculation off drop the `--speculative-config` line and set `VLLM_SPEC_DECODE` / `VLLM_SM75_QWEN4_DFLASH` to 0; to run without the panel set `SM75_PANEL_AUTOSTART=0` and drop the `SM75_*CONSOLE*` / `SM75_EXTENSIONS` group; point `FIRECRAWL_URL` / `MINERU_URL` at your own search/parse services (leave empty if unused).
 - Engine flags that follow upstream semantics (`--max-num-batched-tokens`, `--compilation-config`, …) are documented by upstream vLLM 0.35; the authoritative source for this repo's own switches is `docker/gpustack/engine/apply_*.py` and `docker/gpustack/payload/vllm_sm75/README.md`.
 
@@ -205,7 +258,7 @@ After editing a paste block, run `bash gpustack/lint-paste-v1.sh` for the struct
 
 ## 4-card (4×T10, TP4) start path (preserved compatibility path)
 
-For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×T10 (TP8 + EP8 + DCP4, see above). TP4 + DCP2 is the upstream VLLM-SM75 4-card recipe, kept here as a compatibility path. The values below come from the upstream 4-card config card shipped in this repo (`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`) and the upstream VLLM-SM75 v0.1.8 launch script (`docker/v0.1.8/run.sh`, **not shipped in this repo**, available with the upstream release); **this repo's image has been tested on 4×T10** (2026-12-19, direct `docker run`; ~2 min to serve, `/v1/models`, short-request smoke and 1c/4c nine tiers all passed; readings in the Notes section below). The 8-card paste blocks (`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`) are the 8-card final-state blocks (args 30 lines / env 69 lines); the two TP4 blocks are the 2026-12-19 4-card measured blocks (args 28 lines / env 53 lines) — the two sets are independent.
+For 4× Tesla T10 16GB (SM75). This repo's measured primary configuration is 8×T10 (TP8 + EP8 + DCP4, see above). TP4 + DCP2 is the upstream VLLM-SM75 4-card recipe, kept here as a compatibility path. The values below come from the upstream 4-card config card shipped in this repo (`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`) and the upstream VLLM-SM75 v0.1.8 launch script (`docker/v0.1.8/run.sh`, **not shipped in this repo**, available with the upstream release); **this repo's image has been tested on 4×T10** (2026-12-19, direct `docker run`; ~2 min to serve, `/v1/models`, short-request smoke and 1c/4c nine tiers all passed; readings in the Notes section below). The 8-card paste blocks (`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`) are the 8-card final-state blocks (args 30 lines / env 70 lines); the two TP4 blocks are the 2026-12-19 4-card measured blocks (args 28 lines / env 53 lines) — the two sets are independent.
 
 ### Model-row parameters (change only these in the 8-card block)
 
@@ -233,7 +286,7 @@ Ready-made TP4 blocks ship in this repo: `gpustack/args-paste-tp4-v1.txt` (28 li
 - `GPUSTACK_MODEL_VRAM_CLAIM` / `GPUSTACK_MODEL_RAM_CLAIM`: the 8-card values `112000000000` / `60000000000` do not apply and must be recomputed for 4 cards. Both are mandatory — without correct 4-card values the model stays queued with no visible error (see [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)). The TP4 block now carries 4-card measured values: `56155439104` (measured per-card residency 13387–13393 MiB, mean 13388.5 × 4 × 1048576; +0.28% vs the initial 56000000000 provisional) and `50000000000` (container memory measured 43.67 GiB, scaled with the same headroom ratio as the 8-card block; the initial 30000000000 provisional was too low). Recompute on your own hardware.
 - Already present, do not add twice: `SM75_FP8_WINDOWS=1` (TP4 block; the 8-card block has `0`), `VLLM_SM75_QSA_FLASHINFER_PREFILL=1`, `SM75_FIT_FP8_PER_SEQ=1` (only effective with `--max-model-len -1` auto-fit; inert with explicit `262144`), `VLLM_SM75_OPT=auto`, `VLLM_SPEC_DECODE=0` (TP4 block; the 8-card block has `1`), `VLLM_SM75_QSA_CUBLAS_INDEXER=1`.
 - Drop the 8-card-only optimization switches (left off by default on TP4; this repo's 4-card test ran with them off): `VLLM_SM75_HCSP_SHAPED`, `VLLM_SM75_HC_FUSION`, `VLLM_SM75_HC_FUSION_BM`, `VLLM_SM75_HC_TP`, `VLLM_SM75_LAYERNORM_FUSED`, `VLLM_SM75_QSA_MIXED_PREFILL`, `VLLM_SM75_QSA_PREFILL_LOGITS_GEMM`, `VLLM_SM75_QSA_PREFILL_GEMM_FP16`, `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`, `VLLM_SM75_QWEN38_HC_GEMV`, `VLLM_SM75_QSA_FP8_MAIN_KV`, `VLLM_SM75_QSA_SHARED_TARGET_SCRATCH`, `VLLM_SM75_DCP_FI_AGRS`, `VLLM_SM75_DIRECT_DCP`, `VLLM_SM75_QSA_ATTN_CUDA`, `VLLM_SM75_QWEN4_DFLASH`, `VLLM_SM75_CONFIG`. Note that `VLLM_SM75_QSA_MIXED_PREFILL`'s target gate itself requires TP=8 and `VLLM_SM75_QSA_SELECTED_PAGES_PREFILL`'s branch requires DCP=1, so neither fires under TP4 + DCP2 anyway.
-- Guard: `gpustack/lint-paste-v1.sh` now validates the two 8-card blocks (env 69 lines, args 30 lines) and the two TP4 blocks (env 53 lines, args 28 lines) by default, each against its own ordered constant table; the TP4 args block also has a value gate (TP=4, DCP=2, seqs=4, batch=4096, threshold=1920, util=0.91, max-model-len=262144, no EP). A block and the guard table must be changed together — changing only one always fails.
+- Guard: `gpustack/lint-paste-v1.sh` now validates the two 8-card blocks (env 70 lines, args 30 lines) and the two TP4 blocks (env 53 lines, args 28 lines) by default, each against its own ordered constant table; the TP4 args block also has a value gate (TP=4, DCP=2, seqs=4, batch=4096, threshold=1920, util=0.91, max-model-len=262144, no EP). A block and the guard table must be changed together — changing only one always fails.
 
 ### Direct `docker run` (debugging)
 
