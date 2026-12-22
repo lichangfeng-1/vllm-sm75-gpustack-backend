@@ -56,6 +56,11 @@ Window: `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · TP8 + EP8 + DCP4 · KV `nvfp4` (po
 - ⚠ **DF2 panel ITL definition**: the panel's "mean ITL" is per streaming chunk (each chunk carries multiple speculated tokens), so it is **not directly comparable** with non-speculative rows (per token); per-token equivalent ITL = output time/(outTok−1), consistent with output speed.
 - Leaderboard share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=aea434aa-0e2b-42b9-bc44-36f9e70b08ac); 4c `eceddd97-4602-4d78-9c87-3c89f00852a5` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=eceddd97-4602-4d78-9c87-3c89f00852a5).
 
+![DF2 panel nine-tier comparison: 1-way vs 4-way (2026-12-22 panel speedtest, row 170)](assets/perf-df2-compare-20261222.png)
+![DF2 (2026-12-22) vs configuration C (2026-12-19) panel nine-tier comparison](assets/perf-df2-vs-configc-compare-20261222.png)
+
+> The two charts above are exported verbatim from the panel ("import CSV → generate comparison chart → export comparison chart"; Prefill / Decode / TTFT / ITL curves; percentile sub-charts omitted because CSV carries no per-token samples).
+
 ### Non-speculative panel nine-tier table (2026-12-19 window, configuration C)
 
 Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no speculation** · max-num-seqs 4 · `SM75_FP8_WINDOWS=0` · 5-shape GEMV M=1 overrides · max-model-len 1,048,576 · 7000 MHz memory. Panel speedtest (llm_speedtest, OpenAI-compatible API, general-mixed question set, 1024 output tokens per request).
@@ -80,19 +85,21 @@ Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no spe
 - **2026-12-05 first deployment**: Qwen4's first runnable state, 1-way average output **85.5 tok/s** (existing chain reused; HC fusion not effective).
 - **2026-12-07 4-way long-context field record**: tier 131072 ITL **123.9 ms**, aggregate output only **17.0 tok/s**.
 - **2026-12-15 four-in-one** (TP8 + DCP2, KV fp8_e4m3, seqs 8, KV pool 1,326,291): 4-way 131072 TTFT **114.0 s** (base chain 176.5 s, **−35%**), aggregate output **124 tok/s** (base chain 92 tok/s, **+35%**), ITL **21.0 ms (−83%)**; 1-way 86–92 tok/s, prefill peak ≈7.9k tok/s; single 1M request prefill **848 s**.
-- **2026-12-19 configuration C** (DCP4 + EP8, W=0, seqs 4): see the nine-tier tables above.
-- **2026-12-22 final state**: FP8 weights × NVFP4 KV × DFlash2 n7 speculation, KV pool 3.61M tokens (3.45×), 1c 8192 smoke +32%.
+- **2026-12-19 configuration C** (DCP4 + EP8, W=0, seqs 4): tier 131072 1-way prefill **5454.7** / 4-way **5424.1** tok/s (full nine-tier tables above).
+- **2026-12-22 final state**: FP8 weights × NVFP4 KV × DFlash2 n7 speculation, KV pool 3.61M tokens (3.45×), 1c 8192 smoke +32%; panel nine-tier (row 170) 1-way prefill **7629.59** (8192) / **5994.62** (131072), output 98.57–128.36 tok/s; 4-way prefill **7686.61** / **6121.84**, output 127.55–250.42 tok/s (share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5`; comparison charts above).
 
-![First deployment: Qwen4's first runnable state, HC fusion not yet effective (1-way nine tiers)](assets/perf-baseline-1c-20261205.png)
-![Problem found: 4-way long-context field record](assets/perf-baseline-4c-20261207.jpg)
-![4-way nine-tier results (panel speedtest, 12-15 four-in-one window)](assets/perf-table-4c.png)
-![4-way TTFT comparison](assets/perf-4c-ttft.png)
-![4-way output throughput comparison](assets/perf-4c-decode.png)
-![1-way nine-tier results (panel speedtest, 12-15 four-in-one window)](assets/perf-table-1c.png)
-![1-way prefill comparison](assets/perf-1c-prefill.png)
-![1-way output comparison](assets/perf-1c-decode.png)
+The 8 charts below are 12-15 four-in-one historical charts:
 
-> Note: the charts above are historical milestone readings from the 12-15 four-in-one window (TP8 + DCP2); 12-19 and 12-22 readings are the tables above and are not mixed into the old charts. The four-in-one charts are in-chain milestone comparisons (12-14 first build / 12-15 pre-four-in-one / 12-15 four-in-one); the first build used 512 output tokens, the others 1024 (rates remain comparable).
+![Historical (12-15 four-in-one): first deployment, Qwen4's first runnable state, HC fusion not yet effective (1-way nine tiers)](assets/perf-baseline-1c-20261205.png)
+![Historical (12-15 four-in-one): problem found, 4-way long-context field record](assets/perf-baseline-4c-20261207.jpg)
+![Historical (12-15 four-in-one): 4-way nine-tier results (panel speedtest)](assets/perf-table-4c.png)
+![Historical (12-15 four-in-one): 4-way TTFT comparison](assets/perf-4c-ttft.png)
+![Historical (12-15 four-in-one): 4-way output throughput comparison](assets/perf-4c-decode.png)
+![Historical (12-15 four-in-one): 1-way nine-tier results (panel speedtest)](assets/perf-table-1c.png)
+![Historical (12-15 four-in-one): 1-way prefill comparison](assets/perf-1c-prefill.png)
+![Historical (12-15 four-in-one): 1-way output comparison](assets/perf-1c-decode.png)
+
+> Note: the 8 charts above are historical 12-15 four-in-one window (TP8 + DCP2) charts; 12-19 and 12-22 readings are the tables above and the latest comparison charts, not mixed into the old charts. The four-in-one charts are in-chain milestone comparisons (12-14 first build / 12-15 pre-four-in-one / 12-15 four-in-one); the first build used 512 output tokens, the others 1024 (rates remain comparable).
 
 ### Final configuration (three production tiers)
 
@@ -113,83 +120,15 @@ Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no spe
 
 **Final-state switch list (all validated, env-gated and individually revertible)**: DCP4 + EP8 (`--decode-context-parallel-size=4 --enable-expert-parallel`) / NVFP4 KV (`--kv-cache-dtype=nvfp4`) / DFlash2 n7 (`--speculative-config` + `VLLM_SM75_QWEN4_DFLASH=1` + `VLLM_SPEC_DECODE=1`) / Direct DCP (`VLLM_SM75_DIRECT_DCP=1`) / FI AG/RS selective routing (`VLLM_SM75_DCP_FI_AGRS=1`) / WMMA paged prefill (`VLLM_SM75_QSA_ATTN_CUDA=1`) / startup warmup (`VLLM_SM75_WARMUP_EXT` default on) / HC fusion BM=4 (`VLLM_SM75_HC_FUSION=1`, `VLLM_SM75_HC_FUSION_BM=4`) / HC-SP shape gate / QSA mixed prefill / 1M GEMM scoring and fp16 intermediates / 5-shape GEMV M=1 overrides (`VLLM_SM75_CONFIG`) / `SM75_FP8_WINDOWS=0` / seq 4 / batch-sharded sampling.
 
-## Optimization work ledger
+## Optimization work ledger (summary)
 
-This ledger lists all optimization work item by item: **in production (adopted)**, **negative (evaluated, not adopted)**, **candidate (unverified / open)**. Candidate IDs (such as C09, C11, C4) are local experiment index IDs for cross-reference only; where an ID appears in more than one batch, the suffix/name disambiguates (e.g. C4 Direct DCP vs C4-512). Experiment/image codenames (such as r27win, r29wlim, r30warm, r31panel-v2, r33…, E3, E4) appear in image tags and config pack names and are version/config indices only. Every reading carries its configuration window; **a group gain is never attributed to a single mechanism** — single-item gains require a single-variable same-window A/B; without one, only the group/combination scope is stated.
+Optimization items evaluated in this repo on 8×T10 (SM75), grouped by conclusion (key readings in the tables and milestones above):
 
-### In production (adopted)
+- **In production (adopted)**: QSA FlashInfer fast path, QSA mixed prefill, GDN_TC tensor core, RMSNorm Triton single kernel, HC fusion / BLOCK_M=4, HC-SP shape gate, 1M GEMM scoring, GEMM fp16 intermediates, FI PCIe-IPC tactical cache (M=1), DCP4 (E3), W=0 (`SM75_FP8_WINDOWS=0`), Config pack r27win + 5-shape overrides, E4 batch-sharded sampling, seq 4, C09 DCP FI AG/RS selective routing, r31panel-v2 panel port robustness, r30warm startup warmup, C11 WMMA paged prefill, C4 Direct DCP, NVFP4 KV (r33dcdc3), DF2 dflash n7 (r33df3), DF2 panel nine-tier (row 170).
+- **Negative / not adopted**: W=1 (under DCP4), r29wlim length gate (FP8 window length-gate variant), C13 W=1 per-span decoupling, C23 HC fusion M>32, C24 FI_AGRS fallback majority, C14 EP-group MoE comm probe, C15 logits all-gather 8c, C19 NCCL large-packet knobs (4 arms), C21 PLX topology / hier2 AG/RS, D2 interleave 64→32, C4-512 mixed budget, PARAM MAX_SEQ 40960, C05 NCCL_ALGO=Tree, C2a batch 8192→9216, C2b threshold 2560, Disable HC-SP, Drop EP (TP8 without EP), LL128, C20 prefill comm-compute overlap, C17/C18 tier 16384 8c anomaly, C06 Direct DCP original, SELPG selected-pages, C01 prefix-cache-eviction, C03 mixed budget 2048, C04 fused_fragments (early eval), NVFP4 weights line (r34nvfp4), C26 Humming FP8 dense.
+- **Candidates / unverified**: C09b decode WMMA, C3/C5 decode WMMA + fused_fragments, NVFP4 weights line remaining, C22 greedy first-round flip.
 
-| Item | Type | Mechanism | Before → after (configuration window) | Criterion | Status |
-|---|---|---|---|---|---|
-| QSA FlashInfer fast path | upstream adaptation | QSA prefill via FlashInfer (not FA2 dense window) | 131072 TTFT 51.6→31.5 s, prefill 2541→4156 (+63.5%) | no regression + precision | in production |
-| QSA mixed prefill | upstream adaptation | mixed-batch prefill | 4c 131072: TTFT 176.46→114.53 s (−35.1%), prefill 2862→4421 (+54.5%), Σ 92.10→120.91 (+31.3%) | same-window A/B | in production |
-| GDN_TC tensor core | upstream adaptation | GDN on Tensor Cores | tiers 2048–131072 +2~5% | no regression | in production |
-| RMSNorm Triton single kernel | upstream adaptation | rmsnorm regression fix | decode all tiers +3.1% (`_rms_norm_fwd` 43.2→9.91 ms) | no regression | in production |
-| HC fusion / BLOCK_M=4 | repo-custom | Hyper-Connection fused kernel (M≤32) | 4c output +2.7~5.3%, ITL −3.9~−5.2% | same-window A/B | in production |
-| HC-SP shape gate | repo-custom | prefill tensor-parallel shape gate (kept) | disabling HC-SP −10.2% → kept | same-window A/B | in production |
-| 1M GEMM scoring | repo-custom | long-context scoring via GEMM + fp16 logits | 12-15 window: 1M single request prefill 848 s (>20 min extrapolated without it); scoring-only +25% / whole function +13% | precision + no regression | in production |
-| GEMM fp16 intermediates | repo-custom | fp16 prefill GEMM intermediates | same window as 1M GEMM; row-level top-k overlap mean 99.94% | precision | in production |
-| FI PCIe-IPC tactical cache (M=1) | repo-custom | pre-seeded FlashInfer autotune cache for M=1 | 1c output all tiers +0.71~0.85%, ITL −0.64~−0.82% (≈0.08–0.09 ms/step) | same-window A/B | in production |
-| DCP4 (E3) | config + adaptation | decode context parallel 2→4 (EP kept) | 4c 131072 TTFT −16~−18%, 1c prefill +28.8%, KV pool +97.8%; tax: 4c steady ITL +0.55~0.65% | same-window A/B | in production |
-| W=0 (`SM75_FP8_WINDOWS=0`) | config | windowed prefill off under DCP4 | under DCP4 W=1 makes 131072 prefill −16.3% → off; whole configuration C 131072 1c 5454.7 (vs 12-15 four-in-one +29.3%) | same-window A/B | in production |
-| Config pack r27win + 5-shape overrides | repo-custom | config pack + bit-exact GEMV M=1 5-shape overrides | configuration C in production: 131072 1c 5454.7 / 4c 5424.1 | gates + bit-exact | in production |
-| E4 batch-sharded sampling | repo-custom | batch-sharded sampling (auto via profile) | 4c steady ITL −1.2% (distribution separation), end-to-end Σ +0.65% (below 1% line, marginal); gate 8/8 `Batch-sharded sampling enabled.` | same-window A/B | in production |
-| seq 4 | config | `--max-num-seqs=4` (real traffic concurrency ≤4) | Harness traffic analysis (12-20): equivalent to seq8 at ≤4 concurrent; on >4 bursts single-request ITL 15.1 vs 18.2 ms, aggregate −20%, KV pool fits | traffic analysis | in production |
-| C09 DCP FI AG/RS selective routing | repo-custom | DCP-group q-gather/LSE/out AG/RS via FlashInfer PcieIpc (small packets), NCCL fallback | FI 16–18 µs vs NCCL 77 µs; 8c nine-tier in-production retest p50 −1.36~−4.54%, output +0.68~+4.10%, 131072 p50 −2.34% | same-window A/B + precision | in production |
-| r31panel-v2 panel port robustness | repo-custom | sidecar delayed retry + ports from env + stale endpoint cleanup | fixes `EADDRINUSE` incident; panel/engine ports all from env | gates | in production |
-| r30warm startup warmup | repo-custom | startup warmup of 8 first-request JIT kernels (incl. FA2 DCP prefill and thinking path) | 1c512 cold first-request ~586–603 ms → **192.41 ms** (v4, criterion ≤230 ms); residual JIT 0 after 1c512 and 4c131072; 4c131072 prefill 5453.57 / TTFT 94.20 s (same band) | same-window A/B | in production |
-| C11 WMMA paged prefill | repo-custom (adapts upstream P1.1 kernel) | QSA WMMA paged prefill (prefill only) | panel 1c/4c 131072 prefill +19~21%; greedy 2/3 (p_c divergence, knowingly accepted) | same-window A/B + precision sign-off | in production |
-| C4 Direct DCP | repo-custom (adapts upstream P1.2 idea) | decode DCP partial merge as single-step fp32 direct reduce | panel 1c/4c nine tiers (out512) ITL −0.19~−2.63%, output +0.26~+3.07% | same-window A/B | in production |
-| NVFP4 KV (r33dcdc3) | config + adaptation | FP8 weights × NVFP4 KV (288 B/token vs 512 B) | KV pool 4,562,540 (4.35×, 1.79×); cost: 131072 prefill −7%, `en_fact` ΔPPL +5.57%, greedy 2/3 (signed off) | precision gate + sign-off | in production (non-speculative) |
-| DF2 dflash n7 (r33df3) | repo-custom + config | DFlash2 draft model 7-token speculation (`--speculative-config`) | 1c 8192 smoke ~115.6 vs ~87.6 tok/s (+32%), acceptance 24.3%, Mean acceptance length 2.67, KV pool 3,613,279 (3.45×); panel nine-tier 1c/4c measured (2026-12-22 panel window): 1c 8192 prefill 7629.59 / output 114.53, 131072 5994.62 / 99.41; 4c 8192 7686.61 / 204.51, 131072 6121.84 / 127.55 (panel ITL per chunk) | gates + matrix | in production (final) |
-| DF2 panel nine-tier (row 170) | final-production row measurement | final production row 1c/4c panel nine-tier (DF2 speculation on) | 1c prefill 2759.33→7629.59 (8192)→5994.62 (131072), output 98.57–128.36; 4c prefill 4956.39→7686.61→6121.84, output 127.55–250.42; panel ITL per chunk (per-token equivalent 1c 7.80–10.15 ms / 4c 15.99–31.39 ms) | panel speedtest | measured (2026-12-22 panel window) |
-
-### Negative / not adopted (no gain or regression in measurements)
-
-| Item | Mechanism | Measured (configuration window) | Criterion | Status |
-|---|---|---|---|---|
-| W=1 (under DCP4) | `SM75_FP8_WINDOWS=1` | 131072 prefill −16.3% (4522.6 vs 5400.3) | same-window A/B | negative |
-| r29wlim length gate (FP8 window length-gate variant) | `SM75_FP8_WINDOWS_MAX_LOCAL` | 1c pass (5468.8); 4c 131072 5181.7/5176.7 (criterion 5325, −4.6%); greedy p_a flipped | same-window A/B | negative |
-| C13 W=1 per-span decoupling | decouple prefill per-span loop | 1c131072 4550 / 4c131072 4665.59 (criterion ≥5325) | same-window A/B | negative |
-| C23 HC fusion M>32 | `VLLM_SM75_HC_FUSION_MAX_M=1024` | effect PASS; 4c 131072 4813.26 vs 5453.57 (−11.74%), TTFT 106.8 vs 94.2 s | same-window A/B | negative |
-| C24 FI_AGRS fallback majority | selective routing threshold | fallback 63% | by design | closed, unchanged |
-| C14 EP-group MoE comm probe | — | MoE runs collective-free (`MoEPrepareAndFinalizeNoDPEPModular`); MoE reduce on tp group already FI PCIe-IPC (0.86 ms/step) | probe | not pursued |
-| C15 logits all-gather 8c | FI AG vs NCCL | M=1 FI −52% (≈0.4% ITL only); M=4/8 reverses +34%/+27% | same-window A/B | not pursued |
-| C19 NCCL large-packet knobs (4 arms) | BUFFSIZE/MEMCPY/CTAs/P2P_LEVEL | B1 +0.1%; B2 64KB −51.6%; A1 P2P_LEVEL unset 4.13MB −69.3% → SYS required | microbenchmark | all not pursued |
-| C21 PLX topology / hier2 AG/RS | two-level AG/RS | semantic check 12/12 PASS; 4.13MB AG pipe −23.4% / RS −29.1% | microbenchmark | negative |
-| D2 interleave 64→32 | `--cp-kv-cache-interleave-size` | 8 tiers neutral; tier 16384 output −15.1% (retest −24%), p99 ×1.3 | same-window A/B | negative |
-| C4-512 mixed budget | `VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET=512` | p90 15→163–180 ms, prefill −16.7~−50.1%, Σ −10~−58.6% | same-window A/B | negative |
-| PARAM MAX_SEQ 40960 | relax FI sequence gate | tier 32768 prefill −1.29%, TTFT +1.74% | same-window A/B | negative |
-| C05 NCCL_ALGO=Tree | — | NCCL 2.31.2 int8 AllGather has no Tree algorithm → startup failure | startup gate | negative |
-| C2a batch 8192→9216 | `--max-num-batched-tokens` | long-tier tail improved but `/metrics` ITL>0.5s rose, 131072 p90 23.22→693.02 ms | same-window A/B | reverted |
-| C2b threshold 2560 | `--long-prefill-token-threshold` | 32768/65536/131072 p99 +56.3%/+29.5%/+38.3%; aggregate output −9.6%/−11.1% | same-window A/B | negative |
-| Disable HC-SP | — | −10.2% | same-window A/B | negative (HC-SP kept) |
-| Drop EP (TP8 without EP) | — | 8c 131072 prefill −2.11%, 65536 −2.45%, 32768 −2.66%, 8192 output −16.3% | same-window A/B | negative (EP kept) |
-| LL128 | `NCCL_PROTO=LL128` | 512 +0.34 ms, 131072 +0.29 ms slower | same-window A/B | negative |
-| C20 prefill comm-compute overlap | SBO-style overlap | GEMM slowdown 1.358/1.549× | probe | closed, infeasible |
-| C17/C18 tier 16384 8c anomaly | scheduling regime | stable scheduling regime (not a bug); 4+4 simultaneous admission is a race | read-only retest | not pursued |
-| C06 Direct DCP original | upstream fp32 merge original | early world2/T=1 negative; later adapted as C4 in production | — | original not adopted |
-| SELPG selected-pages | prefill fast path | hard gate `dcp_world_size==1`, unreachable under DCP4 | source | not pursued |
-| C01 prefix-cache-eviction | — | gain unproven | — | not adopted |
-| C03 mixed budget 2048 | — | −2.76% | same-window A/B | negative |
-| C04 fused_fragments (early eval) | — | not pursued | — | not pursued |
-| NVFP4 weights line (r34nvfp4) | NVFP4 weights × NVFP4 KV | 8c 131072 prefill +17.3%, output +16.3% (vs same-config FP8 baseline); math NaN (MarlinExperts fp16 overflow, weight side) → after humming backend fix, math ΔPPL +15.15% (signed off); 1c single-request decode fixed +0.56 ms/step; final state moved to FP8 weights × NVFP4 KV | precision gate | not adopted as final |
-| C26 Humming FP8 dense | upstream FP8 W8A16 dense | image has no FP8 dense layers → zero hits (only MoE hit) | zero-GPU inventory | not applicable |
-
-### Candidates / unverified
-
-| Item | Mechanism | Status |
-|---|---|---|
-| C09b decode WMMA | WMMA in decode CUDA Graph | same `.so` as C11; C3/C5 combination GPU test perf-neutral (UNKNOWN), phase two |
-| C3/C5 decode WMMA + fused_fragments | upstream P1.1 extension / P0.5b | gates PASS, perf neutral (ITL p50 Δ ≤0.53%), greedy 2/3 → UNKNOWN, not switched |
-| NVFP4 weights line remaining | upstream P0.3 (routed output scale), w13 Stream-K, drop EP, etc. | not in image; drop-EP control FAIL (131072 prefill −2.11%); evaluate later if needed |
-| C22 greedy first-round flip | p_a flips on first round after 4c 131072 | reproduces on baseline and experimental rows alike (pre-existing), mechanism unknown, open |
-
-### Attribution layering (upstream generic vs repo-custom)
-
-- **Model & algorithm**: Qwen4-35B-A3B weights, QSA (sparse attention) algorithm and indexer parameters come from the model checkpoint; the DFlash2 draft model comes from the upstream release. QSA is attributed in three layers: (1) algorithm and weights — from the model; (2) runtime implementation — upstream vLLM 0.35 native; (3) repo adaptation layer — QSA FlashInfer fast path / mixed prefill / WMMA paged prefill thin layers.
-- **Upstream generic**: vLLM 0.35 engine (QSA runtime, scheduler, `--engram-config`/`--linear-backend`/`--moe-backend` etc.), VLLM-SM75 SM75 adaptation patches (QSA FlashInfer fast path, GDN_TC, WMMA paged prefill P1.1, Direct DCP P1.2 idea, etc.), FlashInfer PcieIpc communication primitives.
-- **Repo-custom**: `docker/gpustack/` build chain and gated package `vllm_sm75`, `VLLM_SM75_*`/`SM75_*` env switches (not present in upstream vLLM), config pack and 5-shape overrides, thin layers C09/C4/C11/r30warm/E4, panel layer (console / DSH / BenchLocal / LMCache management).
+> Attribution: QSA algorithm and weights come from the model checkpoint, runtime implementation is upstream vLLM 0.35 native; this repo customizes the `docker/gpustack/` build chain, the gated package and thin adaptation layers.
 
 ## A glimpse of the platform forms
 
