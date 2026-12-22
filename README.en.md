@@ -26,7 +26,35 @@ Window: model row `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · image `vllm-sm75-gpustac
 - **Startup gates (2026-12-22)**: KV pool **3,613,279 tokens (3.45×)**; DFlash2 draft model and Eagle3 auxiliary layers (20/24/28/32/36) loaded; direct DCP merge active (max=32 rows); NVFP4 KV across 10 layers; startup warmup ok=6 fail=0; `Mean acceptance length 2.67`.
 - **Speculation smoke gain (1-way 8192 tier, single smoke run — reference only)**: decode segment **~115.6 tok/s** (DF2 on) vs **~87.6 tok/s** (same-ruler non-speculative row), **+32%**; token acceptance rate **24.3%** (drafts 126 / draft_tokens 882 / accepted 214).
 - **Numerical consistency**: short greedy answers (temperature=0 / top_p=1 / seed) are byte-identical with speculation on/off; long outputs at temperature=0 are non-deterministic both on and off (inherent engine non-determinism, not speculation-specific).
-- **Panel nine-tier (1c/4c full table) pending**: the above are startup gates and a single smoke run; no full panel nine-tier table has been measured yet.
+- **Panel nine-tier (1c/4c full table, 2026-12-22 panel window, row 170)**: 1c prefill 2759.33 (512) → 7629.59 (8192) → 5994.62 (131072) tok/s, output 98.57–128.36 tok/s; 4c prefill 4956.39 (512) → 7686.61 (8192) → 6121.84 (131072) tok/s, output 127.55–250.42 tok/s; all 9/9 tiers succeeded (full tables in the next section). ⚠ Panel ITL is per streaming chunk (each chunk carries multiple speculated tokens; not directly comparable with non-speculative rows); per-token equivalent ITL 1c 7.80–10.15 ms / 4c 15.99–31.39 ms. Leaderboard share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`, 4c `eceddd97-4602-4d78-9c87-3c89f00852a5` (link `https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=<share_id>`).
+
+### DF2 speculative panel nine-tier table (2026-12-22 window, row 170)
+
+Window: `Qwen4-35B-A3B-FP8-opt-r33df3-df2` · TP8 + EP8 + DCP4 · KV `nvfp4` (pool 3,613,279 tokens, 3.45×) · **DF2 speculation on (dflash n7)** · max-num-seqs 4 · 7000 MHz memory. Panel speedtest (llm_speedtest v3.5, 1d_sweep nine tiers 512→131072, step 128×2, output 1024, temp 1, top_p 0.95, timeout 600000 ms; 1c concurrency=1, 4c concurrency=4).
+
+**1-way nine tiers (DF2 speculation on)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 2759.33 | 5064.24 | 6767.55 | 7415.97 | **7629.59** | 7315.09 | 6739.97 | 5842.89 | 5994.62 |
+| Output tok/s | 113.69 | 116.77 | 128.36 | 117.70 | 114.53 | 112.15 | 98.57 | 103.07 | 99.41 |
+| TTFT ms | 188.07 | 205.14 | 305.72 | 555.48 | 1076.74 | 2242.82 | 4864.86 | 11219.50 | 21868.12 |
+| ITL mean (chunk) ms | 18.92 | 19.06 | 19.41 | 19.55 | 20.00 | 20.99 | 22.68 | 23.49 | 25.18 |
+| Per-token equivalent ITL ms | 8.8 | 8.57 | 7.8 | 8.5 | 8.74 | 8.93 | 10.15 | 9.71 | 10.07 |
+
+**4-way nine tiers (DF2 speculation on)**
+
+| Tier | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536 | 131072 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prefill tok/s | 4956.39 | 6545.48 | 7583.64 | 7664.69 | **7686.61** | 7438.46 | 6973.04 | 6040.83 | 6121.84 |
+| Output tok/s | 250.42 | 240.12 | 225.51 | 205.72 | 204.51 | 168.26 | 155.01 | 141.01 | 127.55 |
+| TTFT ms | 359.38 | 524.30 | 892.92 | 1750.52 | 3480.66 | 7343.33 | 16943.65 | 40907.73 | 83375.31 |
+| ITL mean (chunk) ms | 36.29 | 36.40 | 37.40 | 38.40 | 39.76 | 42.24 | 46.10 | 49.92 | 55.37 |
+| Per-token equivalent ITL ms | 15.99 | 16.68 | 17.76 | 19.46 | 19.58 | 23.8 | 25.84 | 28.39 | 31.39 |
+
+- 1c all tiers outTok 1024; 4c tiers 1024/4096/32768 hit EOS early (outTok 1015/954/1021), the rest 1024. All 9/9 tiers succeeded. Mean prefill 1c 6169.92 / 4c 6779.00; mean output 1c 111.58 / 4c 190.90.
+- ⚠ **DF2 panel ITL definition**: the panel's "mean ITL" is per streaming chunk (each chunk carries multiple speculated tokens), so it is **not directly comparable** with non-speculative rows (per token); per-token equivalent ITL = output time/(outTok−1), consistent with output speed.
+- Leaderboard share_id: 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=aea434aa-0e2b-42b9-bc44-36f9e70b08ac); 4c `eceddd97-4602-4d78-9c87-3c89f00852a5` (https://gengchaogit.github.io/llm_speedtest/LLM_Speed_Test_v3_Leaderboard.html?id=eceddd97-4602-4d78-9c87-3c89f00852a5).
 
 ### Non-speculative panel nine-tier table (2026-12-19 window, configuration C)
 
@@ -79,7 +107,7 @@ Window: `Qwen4-35B-A3B-FP8` · TP8 + EP8 + **DCP4** · KV `fp8_e4m3` · **no spe
 | Speculation | **DFlash2 dflash n7** (`--speculative-config`) | none (`VLLM_SPEC_DECODE=0`) | none |
 | Context & batching | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 4 · long-prefill threshold 2048 (adaptive) | same | same |
 | Memory | gpu-memory-utilization 0.96 · **KV pool 3,613,279 tokens (3.45×)** | KV pool 4,562,540 tokens (4.35×) | KV pool 2,546,055 tokens (2.43×) |
-| Known cost | panel nine-tier pending | 12-22 four-tier direct-test window: 131072 prefill −7%; `en_fact` segment ΔPPL +5.57%; greedy 2/3 differs from FP8×FP8 (signed off) | none (FP8×FP8 baseline) |
+| Known cost | none (DF2 panel nine-tier 1c/4c measured, see above; 2026-12-22 panel window) | 12-22 four-tier direct-test window: 131072 prefill −7%; `en_fact` segment ΔPPL +5.57%; greedy 2/3 differs from FP8×FP8 (signed off) | none (FP8×FP8 baseline) |
 
 > KV pool readings in the table are from the 2026-12-22 startup-gate window; non-speculative cost readings are from the 2026-12-22 four-tier direct-test window (v3 ruler, 1c/4c × 8192/131072, out 1024).
 
@@ -113,7 +141,8 @@ This ledger lists all optimization work item by item: **in production (adopted)*
 | C11 WMMA paged prefill | repo-custom (adapts upstream P1.1 kernel) | QSA WMMA paged prefill (prefill only) | panel 1c/4c 131072 prefill +19~21%; greedy 2/3 (p_c divergence, knowingly accepted) | same-window A/B + precision sign-off | in production |
 | C4 Direct DCP | repo-custom (adapts upstream P1.2 idea) | decode DCP partial merge as single-step fp32 direct reduce | panel 1c/4c nine tiers (out512) ITL −0.19~−2.63%, output +0.26~+3.07% | same-window A/B | in production |
 | NVFP4 KV (r33dcdc3) | config + adaptation | FP8 weights × NVFP4 KV (288 B/token vs 512 B) | KV pool 4,562,540 (4.35×, 1.79×); cost: 131072 prefill −7%, `en_fact` ΔPPL +5.57%, greedy 2/3 (signed off) | precision gate + sign-off | in production (non-speculative) |
-| DF2 dflash n7 (r33df3) | repo-custom + config | DFlash2 draft model 7-token speculation (`--speculative-config`) | 1c 8192 smoke ~115.6 vs ~87.6 tok/s (+32%), acceptance 24.3%, Mean acceptance length 2.67, KV pool 3,613,279 (3.45×); panel nine-tier pending | gates + matrix | in production (final) |
+| DF2 dflash n7 (r33df3) | repo-custom + config | DFlash2 draft model 7-token speculation (`--speculative-config`) | 1c 8192 smoke ~115.6 vs ~87.6 tok/s (+32%), acceptance 24.3%, Mean acceptance length 2.67, KV pool 3,613,279 (3.45×); panel nine-tier 1c/4c measured (2026-12-22 panel window): 1c 8192 prefill 7629.59 / output 114.53, 131072 5994.62 / 99.41; 4c 8192 7686.61 / 204.51, 131072 6121.84 / 127.55 (panel ITL per chunk) | gates + matrix | in production (final) |
+| DF2 panel nine-tier (row 170) | final-production row measurement | final production row 1c/4c panel nine-tier (DF2 speculation on) | 1c prefill 2759.33→7629.59 (8192)→5994.62 (131072), output 98.57–128.36; 4c prefill 4956.39→7686.61→6121.84, output 127.55–250.42; panel ITL per chunk (per-token equivalent 1c 7.80–10.15 ms / 4c 15.99–31.39 ms) | panel speedtest | measured (2026-12-22 panel window) |
 
 ### Negative / not adopted (no gain or regression in measurements)
 
@@ -151,7 +180,6 @@ This ledger lists all optimization work item by item: **in production (adopted)*
 
 | Item | Mechanism | Status |
 |---|---|---|
-| DF2 panel nine-tier | final production row 1c/4c nine tiers | pending (only startup gates + 1c 8192 smoke so far) |
 | C09b decode WMMA | WMMA in decode CUDA Graph | same `.so` as C11; C3/C5 combination GPU test perf-neutral (UNKNOWN), phase two |
 | C3/C5 decode WMMA + fused_fragments | upstream P1.1 extension / P0.5b | gates PASS, perf neutral (ITL p50 Δ ≤0.53%), greedy 2/3 → UNKNOWN, not switched |
 | NVFP4 weights line remaining | upstream P0.3 (routed output scale), w13 Stream-K, drop EP, etc. | not in image; drop-EP control FAIL (131072 prefill −2.11%); evaluate later if needed |
