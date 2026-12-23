@@ -183,6 +183,9 @@ def main() -> int:
     check("data-sm75-sql-reset" in ot_txt and "data-sm75-sql-align" in ot_txt,
           "r31panel-sql-markers")
     check("sql_llm_benchmark_saved_configs" in ot_txt, "r31panel-sql-storage-key")
+    check("prefix+'/model/v1/chat/completions'" in ot_txt, "r31panel-same-origin-endpoint")
+    check("engineBase+'/v1/chat/completions'" not in ot_txt, "r31panel-no-engine-absolute-endpoint")
+    check("m.value!==want" in ot_txt, "r31panel-sql-model-overwrite")
     sa_txt = (Path("/opt/sm75-workbench/console") / "standalone.mjs").read_text()
     check("engineBaseFromEnv" in sa_txt, "r31panel-dsh-env-first")
     check("(?:172|10|192\\.168)" in sa_txt, "r31panel-dsh-regex-widened")
@@ -339,6 +342,12 @@ def main() -> int:
     sql_manifest = json.loads((sqlroot / "manifest.json").read_text(encoding="utf-8"))
     check(str(sql_manifest.get("commit", "")).startswith("d580a09d"),
           "r33df4-sql-manifest-commit:" + str(sql_manifest.get("commit", "<none>")))
+    # r33df4: SQL page reasoning_effort options aligned to Qwen4 value set (low/high/xhigh; OFF via chat_template_kwargs)
+    check('value="xhigh"' in sql_html, "r33df4-sql-reasoning-effort-xhigh")
+    check("reasoningEffort === 'off'" in sql_html and "enable_thinking: false" in sql_html,
+          "r33df4-sql-reasoning-off-chat-template-kwargs")
+    check('value="none"' not in sql_html and 'value="medium"' not in sql_html
+          and 'value="max"' not in sql_html, "r33df4-sql-reasoning-old-options-removed")
     check(Path("/usr/local/bin/node").is_file(), "node-bin")
     node_v = subprocess.check_output(["/usr/local/bin/node", "-v"], text=True).strip()
     # Panel line ships node from the pinned node:24-bookworm-slim image

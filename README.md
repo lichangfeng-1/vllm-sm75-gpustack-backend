@@ -21,13 +21,13 @@
 
 ### 当前生产终态（2026-12-24 起）：FP8 权重 × NVFP4 KV × DFlash2 n7 投机 × NVFP4 预填窗口门（ml8192）
 
-窗口：模型行 `Qwen4-35B-A3B-FP8-opt-r33df5-df2-ml8192` · 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5` · 后端版本 `sm75-qwen4-v017cn-r33df5-custom` · TP8＋EP8＋DCP4 · KV `nvfp4` · 投机解码 DFlash2（`dflash`，n7，草稿模型 `Qwen4-35B-A3B-Dflash2`）· 环境变量 `SM75_NVFP4_MAX_LOCAL=8192`（NVFP4 KV 预填窗口门：预填局部长度 > 8192 时走 WMMA paged，65536 档预填 +17%）· max-model-len 1,048,576 · max-num-seqs 4 · 显存 7000 MHz。
+窗口：模型行 `Qwen4-35B-A3B-FP8-opt-r33df6-df2-ml8192` · 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df6` · 后端版本 `sm75-qwen4-v017cn-r33df6-custom` · TP8＋EP8＋DCP4 · KV `nvfp4` · 投机解码 DFlash2（`dflash`，n7，草稿模型 `Qwen4-35B-A3B-Dflash2`）· 环境变量 `SM75_NVFP4_MAX_LOCAL=8192`（NVFP4 KV 预填窗口门：预填局部长度 > 8192 时走 WMMA paged，65536 档预填 +17%）· max-model-len 1,048,576 · max-num-seqs 4 · 显存 7000 MHz。
 
-- **起服门禁（2026-12-24，行 177）**：KV 池 **3,613,279 tokens（3.45×）**；DFlash2 草稿模型与 Eagle3 辅助层（20/24/28/32/36）加载正常；direct DCP merge 命中（7 行，无告警）；NVFP4 KV 覆盖 10 层；起服 warmup ok=6 fail=0；DSH 工作台 **0.3.0-rc.4**；`SM75_NVFP4_MAX_LOCAL=8192`。
-- **r33df5 相对 r33df3**：推理引擎线不变（r33df3），叠 r33df4/r33df5 平台升级——DSH 工作台 0.3.0-rc.4、SQL benchmark d580、hermes 验证器 pin d10a544c、DSH 本地插件标准安装（npm tgz ＋ `dsh plugin add` 形态）；推理配置与行 174 逐字同（args 30／env 73），三档面板九档数据同尺沿用各行原表（174／175／165）。
+- **起服门禁（2026-12-24，行 178）**：KV 池 **3,613,279 tokens（3.45×）**；DFlash2 草稿模型与 Eagle3 辅助层（20/24/28/32/36）加载正常；direct DCP merge 命中（7 行，无告警）；NVFP4 KV 覆盖 10 层；起服 warmup ok=6 fail=0；DSH 工作台 **0.3.0-rc.4**；`SM75_NVFP4_MAX_LOCAL=8192`；args 31（含 `--reasoning-effort-map`，不含 `--allowed-origins`）／env 73；容器内断言 original-tests.mjs `91509b6f…`／SQL 页 `75da4f09…`；1615 页面注入 SQL/speedtest endpoint 为同源相对路径 `/bench-app/<type>/model/v1/chat/completions`；同源代理冒烟 200（models 含新行名、`max` 带 reasoning、`enable_thinking:false` 返回 reasoning=null）。
+- **r33df6 相对 r33df3**：推理引擎线不变（r33df3），叠 r33df4/r33df5 平台升级——DSH 工作台 0.3.0-rc.4、SQL benchmark d580、hermes 验证器 pin d10a544c、DSH 本地插件标准安装（npm tgz ＋ `dsh plugin add` 形态）；**r33df6＝r33df5 ＋ ①SQL benchmark 页 `reasoning_effort` 选项对齐 Qwen4 值域**（`""`／`off`／`low`／`high`／`xhigh`；OFF 走 `chat_template_kwargs.enable_thinking=false`；旧 `none`／`medium`／`max` 移除）**＋ ②console 同源代理**（SQL/speedtest 页 endpoint 改同源相对路径 `/bench-app/<type>/model/v1/chat/completions`，不再由浏览器跨源直连引擎端口；console 服务端按 `SM75_ENGINE_URL` 变量转发，解 vLLM 0.35 默认 `allowed_origins=[]` 下的浏览器 CORS `Failed to fetch`）**＋ ③`--reasoning-effort-map`**（`{"max":"xhigh","medium":"high"}`，兼容旧客户端发送的 `max`／`medium` 思考等级；新页已直接发 `xhigh`／`high`／`low` 或走 OFF 路径）。推理配置＝行 174 同款 30 条 args ＋ 该映射条（args 31／env 73，与行 177 逐字同）；三档面板九档数据同尺沿用各行原表（174／175／165）。
 - **投机收益冒烟（1 并发 8192 档，行 170 窗口 12-22，单次冒烟仅参考）**：解码段 **~115.6 tok/s**（开 DF2）对 **~87.6 tok/s**（同尺无投机版），**+32%**；token 接受率 **24.3%**（drafts 126 / draft_tokens 882 / accepted 214）。
 - **数值一致性（行 170 窗口 12-22）**：短答贪心（temperature=0 / top_p=1 / seed）开/关投机输出逐字一致；长输出在 temperature=0 下开/关均存在引擎固有的数值非确定（关投机同样分叉），非投机特有。
-- **面板九档（1c/4c 全档，2026-12-22 面板窗口，行 174；行 177 同配置沿用）**：1c 预填 2833.64（512）→ 7580.72（8192）→ 6499.65（131072）tok/s、输出 89.24–124.63 tok/s；4c 预填 4954.56（512）→ 7711.98（8192）→ 6564.16（131072）tok/s、输出 121.59–257.10 tok/s；九档 9/9 并发成功（全表见下节）。⚠ 面板 ITL 按流式 chunk 计（每 chunk 含投机多 token，与无投机行不可直接比较），每 token 等效 ITL 1c 8.03–11.22 ms／4c 15.57–32.91 ms；本次未上传排行榜（行 174 数据留面板历史 1c id `1797949453983`、4c id `1797950019623`；行 170 首版曾上传 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`）。
+- **面板九档（1c/4c 全档，2026-12-22 面板窗口，行 174；行 178 同配置沿用）**：1c 预填 2833.64（512）→ 7580.72（8192）→ 6499.65（131072）tok/s、输出 89.24–124.63 tok/s；4c 预填 4954.56（512）→ 7711.98（8192）→ 6564.16（131072）tok/s、输出 121.59–257.10 tok/s；九档 9/9 并发成功（全表见下节）。⚠ 面板 ITL 按流式 chunk 计（每 chunk 含投机多 token，与无投机行不可直接比较），每 token 等效 ITL 1c 8.03–11.22 ms／4c 15.57–32.91 ms；本次未上传排行榜（行 174 数据留面板历史 1c id `1797949453983`、4c id `1797950019623`；行 170 首版曾上传 1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`）。
 
 ### DF2 投机版面板九档全表（2026-12-22 窗口，行 174）
 
@@ -141,7 +141,8 @@
 - **2026-12-19 配置 C**（DCP4＋EP8，W=0，seqs 4）：131072 档 1c 预填 **5454.7** / 4c **5424.1** tok/s（九档全表见上文「历史：无投机 fp8 KV 线」节）。
 - **2026-12-22 终态首版（行 170）**：FP8 权重 × NVFP4 KV × DFlash2 n7 投机，KV 池 3.61M tokens（3.45×），1c 8192 冒烟 +32%；面板九档（行 170）1c 预填 **7629.59**（8192）/ **5994.62**（131072）、输出 98.57–128.36 tok/s；4c 预填 **7686.61** / **6121.84**、输出 127.55–250.42 tok/s（share_id：1c `aea434aa-0e2b-42b9-bc44-36f9e70b08ac`、4c `eceddd97-4602-4d78-9c87-3c89f00852a5`；对比图见上节）。65536 档 1c 5842.89／4c 6040.83 存在凹陷（NVFP4 KV 预填窗口门默认 16384 恰等不触发、走 FA2 窗口）。
 - **2026-12-23 三档终态（行 174 切生产）**：NVFP4 KV 预填窗口门 `SM75_NVFP4_MAX_LOCAL=8192`——预填局部长度 > 8192 时改走 WMMA paged，65536 档面板预填 1c **6872.77**（+17.63%）／4c **7079.80**（+17.20%），131072 +8.42%/+7.23%，512–32768 ±2.7% 内；精度 S3 −0.26%/−0.46%、长上下文 NLL +0.13%/−0.20%、greedy 三题逐字同；**行 174 `…-r33df3-df2-ml8192` 切生产**。同时留档无投机最佳 **行 175 `…-r33dcdc3-ml8192`**（65536 直测 1c +17.05%／4c +17.70%）与 **行 165 `…-r33dcdc2`**（FP8×FP8 KV 回退）；三档九档全表见上文各节。
-- **2026-12-24 r33df5 切生产（行 177）**：主镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5`（`sha256:93f362a6a7af…`）＝ r33df3 推理引擎线 ＋ 平台升级（DSH 工作台 0.3.0-rc.4、SQL benchmark d580、hermes 验证器 pin d10a544c、DSH 本地插件标准安装）；**行 177 `…-r33df5-df2-ml8192` 切生产**（KV 池 3,613,279 tokens／3.45×；推理配置与行 174 逐字同，三档九档数据同尺沿用各行原表）；BenchLocal 验证器镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（`sha256:41b9efe59545…`，CPU-only）；回退面行 176（r33df4）／174（r33df3）。
+- **2026-12-24 r33df5 切生产（行 177）**：主镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5`（`sha256:93f362a6a7af…`）＝ r33df3 推理引擎线 ＋ 平台升级（DSH 工作台 0.3.0-rc.4、SQL benchmark d580、hermes 验证器 pin d10a544c、DSH 本地插件标准安装）；**行 177 `…-r33df5-df2-ml8192` 切生产**（KV 池 3,613,279 tokens／3.45×；推理配置与行 174 逐字同，三档九档数据同尺沿用各行原表；177 随后追加 `--reasoning-effort-map` 一条，args 31，由 178 继承）；BenchLocal 验证器镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（`sha256:41b9efe59545…`，CPU-only）；回退面行 176（r33df4）／174（r33df3）。
+- **2026-12-24 r33df6 切生产（行 178）**：主镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df6`（`sha256:d40a4b7b0ee2…`，37.91 GB，构建期 GATE 196/0）＝ r33df5 ＋ SQL benchmark 页 `reasoning_effort` 选项对齐 Qwen4（OFF 走 `chat_template_kwargs.enable_thinking=false`）＋ console 同源代理（SQL/speedtest 页 endpoint 改相对路径 `/bench-app/<type>/model/v1/chat/completions`，服务端按 `SM75_ENGINE_URL` 转发，解 CORS）；**行 178 `…-r33df6-df2-ml8192` 切生产**（KV 池 3,613,279 tokens／3.45×；args 31＝行 174 同款＋`--reasoning-effort-map={"max":"xhigh","medium":"high"}`；env 73 与行 174/177 逐字同；三档九档数据同尺沿用各行原表）；回退面行 177（r33df5）／176（r33df4）／174（r33df3）。
 
 以下 8 张为 12-15 四合一历史图：
 
@@ -160,20 +161,20 @@
 
 | 维度 | 终态生产（DF2 投机） | 无投机版 | 回退版 |
 |---|---|---|---|
-| 模型行名 | `Qwen4-35B-A3B-FP8-opt-r33df5-df2-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
-| 后端版本 | `sm75-qwen4-v017cn-r33df5-custom` | `sm75-qwen4-v017cn-r33dcdc3-custom` | `sm75-qwen4-v017cn-r33dcdc2-custom` |
-| 镜像 | `vllm-sm75-gpustack:v0.1.7-cn-r33df5` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc2` |
+| 模型行名 | `Qwen4-35B-A3B-FP8-opt-r33df6-df2-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192` | `Qwen4-35B-A3B-FP8-opt-r33dcdc2` |
+| 后端版本 | `sm75-qwen4-v017cn-r33df6-custom` | `sm75-qwen4-v017cn-r33dcdc3-custom` | `sm75-qwen4-v017cn-r33dcdc2-custom` |
+| 镜像 | `vllm-sm75-gpustack:v0.1.7-cn-r33df6` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc3` | `vllm-sm75-gpustack:v0.1.7-cn-r33dcdc2` |
 | 引擎 | vLLM 0.35（SM75 定制链） | 同左 | 同左 |
 | 并行 | TP8＋EP8＋DCP4（a2a，interleave 64） | 同左 | 同左 |
 | 精度 | FP8 权重 · FP16 激活 · **KV nvfp4** | 同左 | FP8 权重 · **KV fp8_e4m3** |
 | 投机解码 | **DFlash2 dflash n7**（`--speculative-config`） | 无（`VLLM_SPEC_DECODE=0`） | 无 |
 | 上下文与批 | max-model-len 1,048,576 · block 64 · batched 8192 · seqs 4 · 长预填阈值 2048（adaptive） | 同左 | 同左 |
 | 显存管理 | gpu-memory-utilization 0.96 · **KV 池 3,613,279 tokens（3.45×）** | KV 池 4,562,540 tokens（4.35×） | KV 池 2,546,055 tokens（2.43×） |
-| 已知代价 | 无（DF2 面板九档 1c/4c 已测，见上节；2026-12-22 面板窗口，行 174／177 同配置） | 12-22 四档直测窗口：`en_fact` 段 ΔPPL +5.57%；greedy 2/3 与 FP8×FP8 不同（已签字接受）；65536 档已由 ml8192 修复 | 无（FP8×FP8 基准；KV 池 2.43× 小于 NVFP4 KV 线 4.35×） |
+| 已知代价 | 无（DF2 面板九档 1c/4c 已测，见上节；2026-12-22 面板窗口，行 174／178 同推理配置；行 178 另带 `--reasoning-effort-map` 兼容映射） | 12-22 四档直测窗口：`en_fact` 段 ΔPPL +5.57%；greedy 2/3 与 FP8×FP8 不同（已签字接受）；65536 档已由 ml8192 修复 | 无（FP8×FP8 基准；KV 池 2.43× 小于 NVFP4 KV 线 4.35×） |
 
-> 表内 KV 池读数取 2026-12-22 起服门禁窗口（生产档 177 同值，2026-12-24 起服门禁行 177）；三档九档分别见上文各节（174＝12-22 面板窗口、175/165＝12-23 面板窗口）；无投机版代价读数取 2026-12-22 四档直测窗口（v3 尺，1c/4c × 8192/131072，out 1024）。
+> 表内 KV 池读数取 2026-12-22 起服门禁窗口（生产档 178 同值，2026-12-24 起服门禁行 178）；三档九档分别见上文各节（174＝12-22 面板窗口、175/165＝12-23 面板窗口）；无投机版代价读数取 2026-12-22 四档直测窗口（v3 尺，1c/4c × 8192/131072，out 1024）。
 >
-> 生产档回退面：行 176 `Qwen4-35B-A3B-FP8-opt-r33df4-df2-ml8192`（r33df4）与行 174 `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192`（r33df3），与 177 同推理配置，reps0 保留。
+> 生产档回退面：行 177 `Qwen4-35B-A3B-FP8-opt-r33df5-df2-ml8192`（r33df5，与 178 逐字同：args 31／env 73）、行 176 `Qwen4-35B-A3B-FP8-opt-r33df4-df2-ml8192`（r33df4）与行 174 `Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192`（r33df3，同引擎线前序档：args 30／env 73），reps0 保留。
 
 **终态配置开关清单（均已验证，env 可逐项回退）**：DCP4＋EP8（`--decode-context-parallel-size=4 --enable-expert-parallel`）／NVFP4 KV（`--kv-cache-dtype=nvfp4`）／DFlash2 n7（`--speculative-config`＋`VLLM_SM75_QWEN4_DFLASH=1`＋`VLLM_SPEC_DECODE=1`）／**NVFP4 KV 预填窗口门 `SM75_NVFP4_MAX_LOCAL=8192`（预填长档 49152/65536 走 WMMA paged，65536 预填 +17%）**／Direct DCP（`VLLM_SM75_DIRECT_DCP=1`）／FI AG/RS 选择性路由（`VLLM_SM75_DCP_FI_AGRS=1`）／WMMA paged 预填（`VLLM_SM75_QSA_ATTN_CUDA=1`）／起服 warmup（`VLLM_SM75_WARMUP_EXT` 默认开）／HC 融合 BM=4（`VLLM_SM75_HC_FUSION=1`、`VLLM_SM75_HC_FUSION_BM=4`）／HC-SP 形状门／QSA mixed prefill／1M GEMM 打分与 fp16 中间体／5 形状 GEMV M=1 overrides（`VLLM_SM75_CONFIG`）／`SM75_FP8_WINDOWS=0`／seq 4／batch-sharded sampling。
 
@@ -181,7 +182,7 @@
 
 本仓在 8×T10（SM75）上评估过的优化项按结论分三类（主要读数见上文各节表格与里程碑）：
 
-- **在役（已采纳）**：QSA FlashInfer 快路径、QSA mixed prefill、GDN_TC 张量核、RMSNorm Triton 单核、HC 融合 / BLOCK_M=4、HC-SP 形状门、1M GEMM 打分、GEMM fp16 中间体、FI PCIe-IPC 战术缓存（M=1）、DCP4（E3）、W=0（`SM75_FP8_WINDOWS=0`）、配置包 r27win＋5 形状 overrides、E4 batch-sharded sampling、seq 4、C09 DCP FI AG/RS 选择性路由、r31panel-v2 面板端口健壮性、r30warm 起服 warmup、C11 WMMA paged 预填、C4 Direct DCP、NVFP4 KV（r33dcdc3）、DF2 dflash n7（r33df3）、DF2 面板九档（行 170）、NVFP4 KV 预填窗口门（`SM75_NVFP4_MAX_LOCAL=8192`，65536 预填 +17%；行 174/177 生产）、r33df5 平台升级（DSH 0.3.0-rc.4／SQL benchmark d580／hermes 验证器 pin d10a544c／DSH 本地插件标准安装；行 177 生产）。
+- **在役（已采纳）**：QSA FlashInfer 快路径、QSA mixed prefill、GDN_TC 张量核、RMSNorm Triton 单核、HC 融合 / BLOCK_M=4、HC-SP 形状门、1M GEMM 打分、GEMM fp16 中间体、FI PCIe-IPC 战术缓存（M=1）、DCP4（E3）、W=0（`SM75_FP8_WINDOWS=0`）、配置包 r27win＋5 形状 overrides、E4 batch-sharded sampling、seq 4、C09 DCP FI AG/RS 选择性路由、r31panel-v2 面板端口健壮性、r30warm 起服 warmup、C11 WMMA paged 预填、C4 Direct DCP、NVFP4 KV（r33dcdc3）、DF2 dflash n7（r33df3）、DF2 面板九档（行 170）、NVFP4 KV 预填窗口门（`SM75_NVFP4_MAX_LOCAL=8192`，65536 预填 +17%；行 174/177/178 生产）、r33df5 平台升级（DSH 0.3.0-rc.4／SQL benchmark d580／hermes 验证器 pin d10a544c／DSH 本地插件标准安装；行 177/178 生产）、r33df6 平台修复（SQL 页 `reasoning_effort` 选项对齐 Qwen4 值域、console 同源代理解浏览器 CORS、行参数 `--reasoning-effort-map`；行 178 生产）。
 - **判负 / 未采纳**：W=1（DCP4 下）、r29wlim 长度门（FP8 窗口长度门变体）、C13 W=1 per-span 解耦、C23 HC 融合 M>32、C24 FI_AGRS fallback 占多数、C14 EP 组 MoE 通信探针、C15 logits all-gather 8c、C19 NCCL 大包旋钮四臂、C21 PLX 拓扑/hier2 AG/RS、D2 interleave 64→32、C4-512 mixed budget、PARAM MAX_SEQ 40960、C05 NCCL_ALGO=Tree、C2a batch 8192→9216、C2b threshold 2560、关 HC-SP、去 EP（TP8 关 EP）、LL128、C20 预填通信-计算重叠、C17/C18 16384 档 8c 异常、C06 Direct DCP 原版、SELPG selected-pages、C01 prefix-cache-eviction、C03 mixed budget 2048、C04 fused_fragments（早期评估）、NVFP4 权重线（r34nvfp4）、C26 FP8 MoE humming（单并发 decode +6.3%）。
 - **候选 / 未验证**：C09b decode WMMA、C3/C5 decode WMMA + fused_fragments、NVFP4 权重线剩余项、C22 greedy 首轮翻转。
 
@@ -227,13 +228,13 @@ cd vllm-sm75-gpustack-backend
 # 离线构建件两件必需，按 docker/gpustack/vendor/README.md 放置并校验 sha256
 python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx  # 仅组装白名单上下文（含 COPY 源解析断言）
 python3 docker/gpustack/build-gpustack.py --iidfile build.iid      # 组装→构建→构建后门
-# 或产出成品 tag：--tag vllm-sm75-gpustack:v0.1.7-cn-r33df5
+# 或产出成品 tag：--tag vllm-sm75-gpustack:v0.1.7-cn-r33df6
 # （脚本默认 TAG 为 vllm-sm75-gpustack:v0.1.7-cn-r33df4；终态镜像用 --tag 指定）
 ```
 
 成功标志：日志尾出现 `GATE_SUMMARY fails=0` 与 `BUILT sha256:…`。
 
-BenchLocal 验证器运行时层：`docker/gpustack/Dockerfile.bench` 以主镜像为基座（`--build-arg BASE_TAG=vllm-sm75-gpustack:v0.1.7-cn-r33df5`）叠加 Go／Rust／Chrome／hermes 验证器运行时，产出 CPU-only 的 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`；构建上下文只需 `benchlocal-verifiers/`、`benchlocal-entrypoint.py`、`Dockerfile.bench` 三件。
+BenchLocal 验证器运行时层：`docker/gpustack/Dockerfile.bench` 以主镜像为基座（`--build-arg BASE_TAG=vllm-sm75-gpustack:v0.1.7-cn-r33df6`，Dockerfile 默认 ARG 为 `r33df5`；已构建留档的验证器镜像为 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`，`sha256:41b9efe59545…`）叠加 Go／Rust／Chrome／hermes 验证器运行时，产出 CPU-only 的 `vllm-sm75-gpustack:v0.1.7-cn-r33df6-bench`；构建上下文只需 `benchlocal-verifiers/`、`benchlocal-entrypoint.py`、`Dockerfile.bench` 三件。
 
 **外部源由构建者自取**（不随仓提供）：基座镜像 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像（构建期拉取）；两件离线构建件的获取与校验见 `docker/gpustack/vendor/README.md`（harness 包 0.3.0-rc.4 在 `pkg-v1.20` Release 资产 `vendor-harness-0.3.0-rc.4.tar.gz` 里，duckdb 轮子走 PyPI）。
 
@@ -245,8 +246,8 @@ BenchLocal 验证器运行时层：`docker/gpustack/Dockerfile.bench` 以主镜�
 
 server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 控制面 :8180，worker 挂 GPU）。注册自定义后端版本时填：
 
-- **版本名**：`sm75-qwen4-v017cn-r33df5-custom`（数字形态＋`-custom` 后缀，告诉平台镜像内无 Ray）
-- **镜像**：`vllm-sm75-gpustack:v0.1.7-cn-r33df5`（或你 build 出的 tag）
+- **版本名**：`sm75-qwen4-v017cn-r33df6-custom`（数字形态＋`-custom` 后缀，告诉平台镜像内无 Ray）
+- **镜像**：`vllm-sm75-gpustack:v0.1.7-cn-r33df6`（或你 build 出的 tag）
 - **入口覆盖**：`python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve`（不设面板开关时行为与留空一致）
 - **框架**：CUDA
 
@@ -256,7 +257,7 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 在 GPUStack 模型行的「后端参数」与「环境变量」里整块粘贴：
 
-- 参数：`gpustack/args-paste-v1.txt`（30 行；Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8+DCP4 · NVFP4 KV · DFlash2 n7 投机 · 1M 上下文实跑配置，去掉部署特定地址/端口/对外名）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。末行 `--speculative-config` 为 DF2 投机契约值（草稿模型绝对路径按你的盘上位置改）。
+- 参数：`gpustack/args-paste-v1.txt`（30 行；Qwen4-35B-A3B-FP8 · 8×T10 · TP8+EP8+DCP4 · NVFP4 KV · DFlash2 n7 投机 · 1M 上下文实跑配置，去掉部署特定地址/端口/对外名）。一行一条，行内不得含空格或制表；值一律等号形，JSON 值必须 `--flag={…}` 紧贴等号。末行 `--speculative-config` 为 DF2 投机契约值（草稿模型绝对路径按你的盘上位置改）。生产行 178 另带 `--reasoning-effort-map={"max":"xhigh","medium":"high"}`（兼容旧客户端 `max`／`medium` 思考等级；新版 SQL 页与工作台已直接发 `xhigh`／`high`／`low` 或走 OFF 路径，不加也可用。若手工加入，须同步修改 `gpustack/lint-paste-v1.sh` 的 30 行契约与常量表，只改一处必红）。
 - 环境变量：`gpustack/env-paste-v1.txt`（70 行，含面板键与 `SM75_NVFP4_MAX_LOCAL=8192` 预填窗口门）。**`GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值是硬性项**，没有它们平台按启发式算出超额需求、模型一直排队且界面不报错；换机器按实测重算。
 - 调整点：`--max-model-len`／`--gpu-memory-utilization` 按显存与上下文需求改；`--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门；DCP4（`--decode-context-parallel-size=4`）为 8 卡长档聚合配置（`tp % dcp == 0`）；要关 DF2 投机时删掉 `--speculative-config` 行并把 `VLLM_SPEC_DECODE`／`VLLM_SM75_QWEN4_DFLASH` 置 0；不要面板时 `SM75_PANEL_AUTOSTART=0` 并删 `SM75_*CONSOLE*`／`SM75_EXTENSIONS` 组；`FIRECRAWL_URL`／`MINERU_URL` 指向你自己的搜索/解析服务（不用置空即可）。
 - 与上游语义一致的引擎参数（`--max-num-batched-tokens`、`--compilation-config` 等）以上游 vLLM 0.35 文档为准；本仓定制开关的权威源是 `docker/gpustack/engine/apply_*.py` 与 `docker/gpustack/payload/vllm_sm75/README.md`。
@@ -265,13 +266,13 @@ server / worker 用官方 `quay.io/gpustack/gpustack:v2.3.1` 镜像起（server 
 
 ## 四卡（4×T10，TP4）启动路径（保留兼容路径）
 
-适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋EP8＋DCP4，见上文）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内随仓的上游四卡配置卡（`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`）与上游 VLLM-SM75 v0.1.8 的启动脚本（`docker/v0.1.8/run.sh`，**不在本仓**，随上游发行提供）；**本仓镜像已在 4×T10 上实测通过**（2026-12-19，docker run 形态；起服约 2 分钟，`/v1/models`、短请求冒烟与 1c/4c 九档均正常；读数见文末「注意事项」）。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）为 8 卡终态口径（args 30 行 / env 70 行）；TP4 两块为 2026-12-19 四卡实测口径（args 28 行 / env 53 行），两者独立。
+适用：4 张 Tesla T10 16GB（SM75）。本仓实测与主推为 8×T10（TP8＋EP8＋DCP4，见上文）；TP4＋DCP2 是上游 VLLM-SM75 的原生四卡口径，本仓作为保留兼容路径提供。下表取值来自仓内随仓的上游四卡配置卡（`docker/vllm-sm75-beta7/profiles/qwen4-35b-a3b-fp8-tp4-dflash2-256k.json`）与上游 VLLM-SM75 v0.1.8 的启动脚本（`docker/v0.1.8/run.sh`，**不在本仓**，随上游发行提供）；**本仓镜像已在 4×T10 上实测通过**（2026-12-19，docker run 形态；起服约 2 分钟，`/v1/models`、短请求冒烟与 1c/4c 九档均正常；读数见文末「注意事项」）。8 卡粘贴块（`gpustack/args-paste-v1.txt` / `gpustack/env-paste-v1.txt`）为 8 卡终态口径（args 30 行 / env 70 行；生产行 178 另带 1 条 `--reasoning-effort-map` 兼容映射，见上）；TP4 两块为 2026-12-19 四卡实测口径（args 28 行 / env 53 行），两者独立。
 
 ### 模型行参数（在 8 卡块上只改这些）
 
 仓内已备好 TP4 成品块，可直接整块粘贴：`gpustack/args-paste-tp4-v1.txt`（28 行）与 `gpustack/env-paste-tp4-v1.txt`（53 行）；下表即两块相对 8 卡块的全部差异。`bash gpustack/lint-paste-v1.sh` 现在同时校验 8 卡与 TP4 四块（`--env`／`--args` 仍只换 8 卡夹具），改动任何一块后跑它做结构护栏。
 
-| 项 | 8 卡块（r33df5 终态） | TP4 改为 | 依据 |
+| 项 | 8 卡块（r33df6 终态） | TP4 改为 | 依据 |
 |---|---|---|---|
 | `--tensor-parallel-size` | `8` | `4` | 仓内上游四卡配置卡；上游启动脚本 `SM75_TP=4` |
 | `--decode-context-parallel-size` | `4` | `2` | 上游四卡配置卡（`tp % dcp == 0`） |
@@ -306,7 +307,7 @@ docker run --rm -d --name vllm-qwen4-tp4 \
   -e SM75_FOUR_WAY_PREFILL=1 -e SM75_FP8_WINDOWS=1 \
   -e VLLM_SM75_QSA_FLASHINFER_PREFILL=1 \
   -e NCCL_P2P_LEVEL=SYS -e NCCL_IB_DISABLE=1 -e NCCL_P2P_DISABLE=0 \
-  vllm-sm75-gpustack:v0.1.7-cn-r33df5 \
+  vllm-sm75-gpustack:v0.1.7-cn-r33df6 \
   /path/to/Qwen4-35B-A3B-FP8 \
     --trust-remote-code --dtype=float16 \
     --hf-overrides='{"dtype":"float16","architectures":["Qwen4ExpForConditionalGeneration"]}' \

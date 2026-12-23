@@ -521,6 +521,8 @@ RUN --network=none set -eux; \
     grep -q "SM75_CONSOLE_START_DELAY_S" /out/opt/vllm-sm75/panel-sidecar.py; \
     grep -q "data-sm75-sql-reset" /out/opt/sm75-workbench/console/original-tests.mjs; \
     grep -q "data-sm75-sql-align" /out/opt/sm75-workbench/console/original-tests.mjs; \
+    grep -q "model/v1/chat/completions" /out/opt/sm75-workbench/console/original-tests.mjs; \
+    grep -q "enable_thinking" /out/opt/sm75-workbench/extensions/sql/sql_benchmark.html; \
     grep -q "engineBaseFromEnv" /out/opt/sm75-workbench/console/standalone.mjs; \
     "$NODE_BIN" --check /out/opt/sm75-workbench/console/original-tests.mjs; \
     "$NODE_BIN" --check /out/opt/sm75-workbench/console/standalone.mjs; \

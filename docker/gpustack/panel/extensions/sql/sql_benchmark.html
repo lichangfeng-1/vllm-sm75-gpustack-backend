@@ -26,7 +26,7 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>LLM SQL Local Benchmark V1.2.6-sm75.1（20261223）</title>
+    <title>LLM SQL Local Benchmark V1.2.6-sm75.2（20261224）</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
 
@@ -1610,7 +1610,7 @@
 
         <div class="header-title">
 
-            <h1>LLM SQL Local Benchmark <span class="version-tag">V1.2.6-sm75.1（20261223）</span></h1>
+            <h1>LLM SQL Local Benchmark <span class="version-tag">V1.2.6-sm75.2（20261224）</span></h1>
 
             <p>1:1 本地独立测试模块 · AdventureWorks 数据集</p>
 
@@ -1766,19 +1766,17 @@
 
                 <label>Reasoning Effort (思考等级)</label>
 
-                <select id="api-reasoning-effort" title="不传时保持官方测试口径；OFF发送none显式关闭思考；其余选项设置思考等级。">
+                <select id="api-reasoning-effort" title="不传时保持官方测试口径；OFF通过 chat_template_kwargs.enable_thinking=false 关闭思考；其余选项设置 reasoning_effort=low/high/xhigh。">
 
                     <option value="">不传（官方口径）</option>
 
-                    <option value="none">OFF（显式关闭思考）</option>
+                    <option value="off">OFF（显式关闭思考）</option>
 
                     <option value="low">LOW</option>
 
-                    <option value="medium">MEDIUM</option>
-
                     <option value="high">HIGH</option>
 
-                    <option value="max">MAX</option>
+                    <option value="xhigh">XHIGH</option>
 
                 </select>
 
@@ -2376,7 +2374,7 @@
 
             if (!effort) return 'Not sent (official request shape)';
 
-            return effort === 'none' ? 'OFF' : effort.toUpperCase();
+            return effort === 'off' ? 'OFF' : effort.toUpperCase();
 
         }
 
@@ -3163,7 +3161,13 @@ First row: ${firstRowStr}`;
 
             // Keep the official request shape by default. When explicitly selected,
             // carry the same reasoning level through every Agent turn and retry.
-            if (reasoningEffort) body.reasoning_effort = reasoningEffort;
+            // Qwen4 accepts reasoning_effort in {low, high, xhigh}; OFF disables thinking
+            // via chat_template_kwargs (reasoning_effort="off" is rejected by the API schema).
+            if (reasoningEffort === 'off') {
+                body.chat_template_kwargs = { ...(body.chat_template_kwargs || {}), enable_thinking: false };
+            } else if (reasoningEffort) {
+                body.reasoning_effort = reasoningEffort;
+            }
 
 
 
@@ -5430,8 +5434,8 @@ function renderRoundMatrix() {
 
                     if (reasoningEffort) {
 
-                        logFn(reasoningEffort === 'none'
-                            ? '已显式关闭思考 reasoning_effort=none (OFF).'
+                        logFn(reasoningEffort === 'off'
+                            ? '已显式关闭思考（chat_template_kwargs.enable_thinking=false）(OFF).'
                             : `已请求思考等级 reasoning_effort=${reasoningEffort}.`, "info");
 
                     }
@@ -7225,7 +7229,7 @@ function renderRoundMatrix() {
 
                 }
 
-                if (['', 'none', 'low', 'medium', 'high', 'max'].includes(configs.reasoningEffort)) {
+                if (['', 'off', 'low', 'high', 'xhigh'].includes(configs.reasoningEffort)) {
 
                     document.getElementById('api-reasoning-effort').value = configs.reasoningEffort;
 

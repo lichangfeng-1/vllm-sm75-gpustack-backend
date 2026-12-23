@@ -3,8 +3,8 @@
  "commit": "d580a09dcd7b82c59fe955200716cf35af684d65",
  "files": {
   "manifest.json": {
-   "sha256": "ca7d51a122976539c857c07310927beecaf07115b6575aefa30cfd3f9a752c0d",
-   "bytes": 1250
+   "sha256": "60001e4076e99671cb835398f8d8e65c9e018f3ef35d70a33a3ffd89f09a360f",
+   "bytes": 1371
   },
   "run_server.py": {
    "sha256": "bb2a833aef4af439942c18401da5305c5150a336442684a99b1da41261e33af2",
