@@ -1,10 +1,10 @@
 {
  "project": "wangxian001/SQL_LLM_benchmark",
- "commit": "2aa49062f411928acd02d90ac8dddffe1b77a00e",
+ "commit": "d580a09dcd7b82c59fe955200716cf35af684d65",
  "files": {
   "manifest.json": {
-   "sha256": "fa99ca71efdde3e688a5d1061d0fe15a3d3661d6fbd7f50e8b143192f9968a1c",
-   "bytes": 935
+   "sha256": "ca7d51a122976539c857c07310927beecaf07115b6575aefa30cfd3f9a752c0d",
+   "bytes": 1250
   },
   "run_server.py": {
    "sha256": "bb2a833aef4af439942c18401da5305c5150a336442684a99b1da41261e33af2",
@@ -15,8 +15,8 @@
    "bytes": 2390
   },
   "sql_benchmark.html": {
-   "sha256": "f8209c2dd5421070be58ffac7b6bf4b0cd6c713f51ed4fec7f3ef4bf4abcf3fc",
-   "bytes": 194452
+   "sha256": "2e899893e769ef1a28c25b41284d1fb3d4928c9571508cf28acf8d462269d105",
+   "bytes": 197620
   },
   "deps/_duckdb.cpython-312-x86_64-linux-gnu.so": {
    "sha256": "1dc14d9f59acaf3e22da3863261b967e02868e22da8ebeaced3188c2943676fa",

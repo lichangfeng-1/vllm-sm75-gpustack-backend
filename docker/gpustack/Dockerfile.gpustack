@@ -461,11 +461,11 @@ FROM ${NODE_IMAGE} AS nodebin
 
 FROM ${NODE_IMAGE} AS harness
 WORKDIR /opt/harness
-# 离线 vendor（up-sync 到现役同版）：DSH 0.2.3-alpha.4 本地构建树
+# 离线 vendor（up-sync 到现役同版）：DSH 0.3.0-rc.4 本地构建树
 # （取自现役镜像 /opt/harness/node_modules，a5c80d0）。构建期零联网，sha 钉死。
-COPY vendor/harness/dsh-node_modules-0.2.3-alpha.4-linux-x64.tar.gz /tmp/nm.tgz
+COPY vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz /tmp/nm.tgz
 RUN --network=none set -eux; \
-    echo "628f71e841fafd17854b0870421d939f37a1cb778a5f683a34afe43cac3542c9  /tmp/nm.tgz" | sha256sum -c -; \
+    echo "0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce  /tmp/nm.tgz" | sha256sum -c -; \
     tar -xzf /tmp/nm.tgz -C /opt/harness; \
     rm -f /tmp/nm.tgz
 
@@ -478,7 +478,7 @@ RUN set -eu; \
     ln -s /opt/harness/node_modules/pnpm/bin/pnpm.mjs /out/usr/local/bin/pnpm; \
     test -f /out/opt/harness/node_modules/@deepseek-ai/dsh/lib/bin.js; \
     /out/usr/local/bin/node -e "const v=require('/out/opt/harness/node_modules/@deepseek-ai/dsh/package.json').version; \
-      if(v!=='0.2.3-alpha.4'){console.error('DSH '+v);process.exit(19)}; console.log('DSH_VERSION_OK',v)"
+      if(v!=='0.3.0-rc.4'){console.error('DSH '+v);process.exit(19)}; console.log('DSH_VERSION_OK',v)"
 
 COPY console/ /out/opt/sm75-workbench/console
 COPY panel-profiles/ /out/opt/sm75-workbench/profiles
@@ -509,6 +509,11 @@ RUN --network=none set -eux; \
     test -f /out/opt/sm75-workbench/extensions/speedtest/manifest.json; \
     test -f /out/opt/sm75-workbench/dsh-seed/plugins/dsh-firecrawl/index.js; \
     test -f /out/opt/sm75-workbench/dsh-seed/plugins/dsh-mineru/index.js; \
+    test -f /out/opt/sm75-workbench/dsh-seed/plugins-pkg/dsh-firecrawl-1.2.0.tgz; \
+    test -f /out/opt/sm75-workbench/dsh-seed/plugins-pkg/dsh-mineru-1.0.0.tgz; \
+    (cd /out/opt/sm75-workbench/dsh-seed/plugins-pkg && sha256sum -c SHA256SUMS); \
+    "$NODE_BIN" -e "const f=require('/out/opt/sm75-workbench/dsh-seed/plugins/dsh-firecrawl/package.json'); const m=require('/out/opt/sm75-workbench/dsh-seed/plugins/dsh-mineru/package.json'); if(f.engines?.dsh!=='^0.3.0-rc.4'||m.peerDependencies?.['@deepseek-ai/dsh-tools']!=='0.3.0-rc.4'){console.error('DSH_SEED_MANIFEST_BAD',JSON.stringify({firecrawl:f.engines,mineru:m.peerDependencies}));process.exit(20)}; console.log('DSH_SEED_MANIFEST_OK')"; \
+    "$NODE_BIN" --check /out/opt/sm75-workbench/console/dsh-seed.mjs; \
     test -f /out/opt/vllm-sm75/templates/qwen38-next-high-compat.jinja; \
     grep -q "sm75ToggleTheme" /out/opt/sm75-workbench/console/public/app.js; \
     grep -q "console_supervisor" /out/opt/vllm-sm75/panel-sidecar.py; \

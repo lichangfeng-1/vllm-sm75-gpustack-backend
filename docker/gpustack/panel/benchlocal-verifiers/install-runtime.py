@@ -8,7 +8,7 @@ from pathlib import Path
 import hashlib,json,os,shutil,subprocess,tarfile,tempfile,urllib.request,zipfile
 HERE=Path(__file__).resolve().parent
 TOOLS=Path('/opt/sm75-bench')
-COMMIT='ea74f61d983ebdfd6a863c45761d1b38081f1d08'
+COMMIT='d10a544c060287c43dba5a209e7b6c778906819b'
 REPOSITORY='https://github.com/nousresearch/hermes-agent.git'
 def run(*args,**kw):
  print('+',args[0],args[1] if len(args)>1 else '',flush=True)

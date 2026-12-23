@@ -14,7 +14,7 @@ vm.runInContext(questions+'\n'+between('function formatSchema(schema)', 'async f
 const {core}=context,rows=[];
 for(let round=0;round<(cfg.repeats||1);round++)for(const q of core.questionsList.filter(q=>cfg.questions.includes(q.id))){
  const trace=[],started=Date.now();let result;
- try{result=mode==='reference'?{queryResult:await executeSql(q.sql),generatedSql:q.sql}:await core.runQuestionBenchmark(q,cfg.url,process.env.SM75_BENCH_KEY,cfg.model,cfg.output,0,null,cfg.timeout*1000,3,new AbortController().signal,()=>{},step=>trace.push(step),()=>{});}
+ try{result=mode==='reference'?{queryResult:await executeSql(q.sql),generatedSql:q.sql}:await core.runQuestionBenchmark(q,cfg.url,process.env.SM75_BENCH_KEY,cfg.model,cfg.output,0,null,null,cfg.timeout*1000,3,new AbortController().signal,()=>{},step=>trace.push(step),()=>{});}
  catch(e){result={error:e.message};}
  const check=result.queryResult?core.verifyResults(q,result.queryResult):null;
  rows.push({question:q.id,title:q.question,round:round+1,success:!result.error&&core.isCorrect(check),elapsed_ms:Date.now()-started,...result,check,trace});

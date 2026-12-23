@@ -1,4 +1,6 @@
 <!-- Version: 2026-07-14T17:23:20+08:00 V1.2 -->
+<!-- 2026-10-28: sm75-finalanswer-v1 — score the identified final-answer query; fix firstRowMatch false positive when no expected column is present. -->
+<!-- 2026-10-29: sm75-prompt-audit-v1 — clarify fiscal period output format; truncate oversized tool-result cells. -->
 <!-- Description: Replicated LLM SQL Benchmark with DuckDB-Wasm. Changed styling, fonts, buttons, cards, and colors to match the original light-mode theme. Allows users to export all round CSV traces as a ZIP along with a summary markdown file. Displays overall accuracy, includes quick instructions, dynamically resolves table paths, and organizes configurations in two rows. Saves API endpoint, key, model, rounds, and cache-salt preference to this browser's localStorage after a benchmark starts. -->
 <!-- 2026-07-14: Preserve per-round detail snapshots and make heatmap inspection/highlighting round-aware. -->
 <!-- 2026-07-14: Match the inspector question/round label color to the current model label. -->
@@ -11,6 +13,8 @@
 <!-- 2026-08-04T18:45:00+08:00: Host DuckDB-Wasm and Worker files locally to prevent CDN network timeouts and support offline/LAN environments. -->
 <!-- 2026-08-04T18:55:00+08:00: Add focus/blur listeners to api-model input to temporarily clear value on focus to show all datalist options, and restore on cancel. -->
 <!-- 2026-08-04T20:05:00+08:00: Expand Max Tokens limit to 64k (65536) and save Max Tokens, Temperature, and Timeout to localStorage. -->
+<!-- 2026-11-02T09:39:42+08:00: Add an optional reasoning_effort selector (low/medium/high/max), persist it locally, and include it in every model request when selected. -->
+<!-- 2026-11-04T14:02:16+08:00: Add OFF mode, mapped to reasoning_effort=none so supported APIs explicitly disable thinking. -->
 
 <!DOCTYPE html>
 
@@ -22,7 +26,7 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>LLM SQL Local Benchmark V1.2.4（202608042005）</title>
+    <title>LLM SQL Local Benchmark V1.2.6-sm75.1（20261223）</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
 
@@ -226,6 +230,36 @@
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 
             gap: 16px;
+
+        }
+
+        .reasoning-options-grid {
+
+            grid-template-columns: minmax(200px, 320px) minmax(0, 1fr);
+
+            align-items: end;
+
+        }
+
+        .reasoning-options-grid .cache-option {
+
+            min-width: 0;
+
+        }
+
+        .reasoning-options-grid .cache-option .checkbox-item {
+
+            white-space: normal;
+
+        }
+
+        @media (max-width: 700px) {
+
+            .reasoning-options-grid {
+
+                grid-template-columns: 1fr;
+
+            }
 
         }
 
@@ -1576,7 +1610,7 @@
 
         <div class="header-title">
 
-            <h1>LLM SQL Local Benchmark <span class="version-tag">V1.2.4（202608042005）</span></h1>
+            <h1>LLM SQL Local Benchmark <span class="version-tag">V1.2.6-sm75.1（20261223）</span></h1>
 
             <p>1:1 本地独立测试模块 · AdventureWorks 数据集</p>
 
@@ -1726,11 +1760,33 @@
 
         </div>
 
-        <div class="config-grid" style="margin-top: 4px; border-top: 1px dashed rgba(28, 130, 173, 0.15); padding-top: 16px;">
+        <div class="config-grid reasoning-options-grid" style="margin-top: 4px; border-top: 1px dashed rgba(28, 130, 173, 0.15); padding-top: 16px;">
 
-            <div class="input-group" style="display: flex; flex-direction: row; align-items: center; gap: 8px;">
+            <div class="input-group">
 
-                <label class="checkbox-item" style="white-space: nowrap;" title="启用后通过vLLM cache_salt隔离题间前缀缓存：同一道题的Agent多轮调用及重试复用同一salt，下一题更换salt；不会调用全局reset接口。">
+                <label>Reasoning Effort (思考等级)</label>
+
+                <select id="api-reasoning-effort" title="不传时保持官方测试口径；OFF发送none显式关闭思考；其余选项设置思考等级。">
+
+                    <option value="">不传（官方口径）</option>
+
+                    <option value="none">OFF（显式关闭思考）</option>
+
+                    <option value="low">LOW</option>
+
+                    <option value="medium">MEDIUM</option>
+
+                    <option value="high">HIGH</option>
+
+                    <option value="max">MAX</option>
+
+                </select>
+
+            </div>
+
+            <div class="input-group cache-option" style="display: flex; flex-direction: row; align-items: center; gap: 8px;">
+
+                <label class="checkbox-item" title="启用后通过vLLM cache_salt隔离题间前缀缓存：同一道题的Agent多轮调用及重试复用同一salt，下一题更换salt；不会调用全局reset接口。">
 
                     <input type="checkbox" id="cache-salt-each-question"> Auto Reset Prefix Cache（前缀缓存隔离，当API地址为直连VLLM时勾选）
 
@@ -2314,6 +2370,16 @@
 
         let benchmarkCacheSaltEnabled = false;
 
+        let benchmarkReasoningEffort = '';
+
+        function formatReasoningEffort(effort) {
+
+            if (!effort) return 'Not sent (official request shape)';
+
+            return effort === 'none' ? 'OFF' : effort.toUpperCase();
+
+        }
+
         function cloneQuestionResult(result) {
             if (!result) return null;
 
@@ -2534,6 +2600,7 @@
             return `You are a SQL query generator for DuckDB.
 Generate SQL queries that answer the user's questions using DuckDB SQL syntax.
 Make sure you quote all field, column and table names.
+Preserve the original formatting of fiscal period labels: when a result column contains fiscal year or fiscal quarter values, return them exactly as stored in the source column (for example, FY2019 or FY2019 Q4); do not strip prefixes, convert them to integers, or reformat them.
 Think through the problem step by step before writing the query.
 
 Here is the database schema:
@@ -2545,7 +2612,7 @@ You have these tools available: run_sql_query(sql) - Execute a SQL query against
 Workflow:
 - Call run_sql_query with your SQL query. Important: only ever pass SQL to run_sql_query.
 - If the query returns an error, call run_sql_query with a corrected query.
-- When results look correct, call results_ok.`;
+- When results look correct, call results_ok and pass the exact SQL of the query whose result is your final answer in its optional "sql" argument.`;
 
         }
 
@@ -2566,6 +2633,8 @@ Workflow:
                     columnNamesMatch: false,
 
                     firstRowMatch: false,
+
+                    checkedFirstRowColumns: 0,
 
                     actualRowCount: null,
 
@@ -2607,6 +2676,8 @@ Workflow:
 
             const firstRowDiffs = [];
 
+            let checkedFirstRowColumns = 0;
+
             if (actual.rows.length > 0) {
 
                 const actualFirstRow = actual.rows[0];
@@ -2621,7 +2692,7 @@ Workflow:
 
                     if (!actualColKey) continue;
 
-
+                    checkedFirstRowColumns++;
 
                     const actualVal = actualFirstRow[actualColKey];
 
@@ -2681,7 +2752,9 @@ Workflow:
 
                 columnNamesMatch,
 
-                firstRowMatch: firstRowDiffs.length === 0 && actual.rows.length > 0,
+                firstRowMatch: firstRowDiffs.length === 0 && actual.rows.length > 0 && checkedFirstRowColumns > 0,
+
+                checkedFirstRowColumns,
 
                 actualRowCount: actual.numRows,
 
@@ -2702,6 +2775,86 @@ Workflow:
         function isCorrect(diffReport) {
 
             return diffReport && diffReport.rowCountMatch && diffReport.columnCountMatch && diffReport.columnNamesMatch && diffReport.firstRowMatch;
+
+        }
+
+
+
+        // sm75-finalanswer-v1: pick the query whose result is the model's final answer.
+        function cleanColumnKey(name) {
+
+            return String(name).toLowerCase().replace(/[^a-z0-9]/g, "");
+
+        }
+
+
+
+        function normalizeSqlForMatch(sql) {
+
+            return String(sql || "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim();
+
+        }
+
+
+
+        function resultShapeMatches(expected, actual) {
+
+            if (!actual || !Array.isArray(actual.columns) || !Array.isArray(actual.rows)) return false;
+
+            const actualColsMap = new Map(actual.columns.map(c => [cleanColumnKey(c), c]));
+
+            const expColsMap = new Map(expected.columns.map(c => [cleanColumnKey(c), c]));
+
+            const missingColumns = expected.columns.filter(c => !actualColsMap.has(cleanColumnKey(c)));
+
+            const extraColumns = actual.columns.filter(c => !expColsMap.has(cleanColumnKey(c)));
+
+            return actual.numRows === expected.row_count
+                && actual.columns.length === expected.columns.length
+                && missingColumns.length === 0
+                && extraColumns.length === 0;
+
+        }
+
+
+
+        function selectAnswerQuery(question, executed, explicitSql) {
+
+            if (!executed || executed.length === 0) {
+
+                return { query: null, rule: "none", candidateCount: 0, explicitUnmatched: false };
+
+            }
+
+            let explicitUnmatched = false;
+
+            if (explicitSql) {
+
+                const wanted = normalizeSqlForMatch(explicitSql);
+
+                for (let i = executed.length - 1; i >= 0; i--) {
+
+                    if (normalizeSqlForMatch(executed[i].sql) === wanted) {
+
+                        return { query: executed[i], rule: "explicit", candidateCount: executed.length, explicitUnmatched: false };
+
+                    }
+
+                }
+
+                explicitUnmatched = true;
+
+            }
+
+            const shaped = executed.filter(item => resultShapeMatches(question, item.result));
+
+            if (shaped.length > 0) {
+
+                return { query: shaped[shaped.length - 1], rule: "shape", candidateCount: executed.length, explicitUnmatched };
+
+            }
+
+            return { query: executed[executed.length - 1], rule: "last-executed", candidateCount: executed.length, explicitUnmatched };
 
         }
 
@@ -2759,7 +2912,17 @@ Workflow:
 
                         type: "object",
 
-                        properties: {},
+                        properties: {
+
+                            sql: {
+
+                                type: "string",
+
+                                description: "Optional: the exact SQL of the query whose result is your final answer. Use one of the SQL statements you already executed with run_sql_query."
+
+                            }
+
+                        },
 
                         required: []
 
@@ -2777,11 +2940,19 @@ Workflow:
 
         function formatResultSummary(e) {
 
+            const clip = (value, limit) => {
+
+                const text = value === null || value === undefined ? "NULL" : String(value);
+
+                return text.length > limit ? `${text.slice(0, limit)}… (${text.length} chars total)` : text;
+
+            };
+
             const firstRow = e.rows[0];
 
-            const firstRowStr = firstRow ? e.columns.map(col => `${col}=${firstRow[col] ?? "NULL"}`).join(", ") : "(empty)";
+            const firstRowStr = firstRow ? e.columns.map(col => `${col}=${clip(firstRow[col], 500)}`).join(", ") : "(empty)";
 
-            return `Query executed successfully. Verify these results match the request.
+            const summary = `Query executed successfully. Verify these results match the request.
 
 If they do, call results_ok.
 If they do not, call run_sql_query with a corrected query.
@@ -2789,6 +2960,8 @@ If they do not, call run_sql_query with a corrected query.
 Returned ${e.numRows} row(s).
 Columns: ${e.columns.join(", ")}
 First row: ${firstRowStr}`;
+
+            return summary.length > 4000 ? `${summary.slice(0, 4000)}… (truncated)` : summary;
 
         }
 
@@ -2908,7 +3081,7 @@ First row: ${firstRowStr}`;
 
         // exact same request body, matching the original benchmark behavior.
 
-        async function callLLM(endpoint, apiKey, model, systemPrompt, messages, maxTokens, temperature, cacheSalt, signal, onCallAttempt, onTokenUsage) {
+        async function callLLM(endpoint, apiKey, model, systemPrompt, messages, maxTokens, temperature, reasoningEffort, cacheSalt, signal, onCallAttempt, onTokenUsage) {
 
             const formattedMessages = [{ role: "system", content: systemPrompt }];
 
@@ -2987,6 +3160,10 @@ First row: ${firstRowStr}`;
             // This vLLM extension is opt-in; standard OpenAI requests remain unchanged.
 
             if (cacheSalt) body.cache_salt = cacheSalt;
+
+            // Keep the official request shape by default. When explicitly selected,
+            // carry the same reasoning level through every Agent turn and retry.
+            if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 
 
 
@@ -3104,7 +3281,7 @@ First row: ${firstRowStr}`;
 
         // Run benchmark question agent loop
 
-        async function runQuestionBenchmark(question, endpoint, apiKey, model, maxTokens, temperature, cacheSalt, timeoutMs, maxRetries, signal, onLog, onStepResult, onAttempt) {
+        async function runQuestionBenchmark(question, endpoint, apiKey, model, maxTokens, temperature, reasoningEffort, cacheSalt, timeoutMs, maxRetries, signal, onLog, onStepResult, onAttempt) {
 
             const systemPrompt = getSystemPrompt(dbSchema);
 
@@ -3127,6 +3304,8 @@ First row: ${firstRowStr}`;
             let outputTokens = 0;
 
             let stepCount = 0;
+
+            const executedQueries = [];
 
 
 
@@ -3205,6 +3384,8 @@ First row: ${firstRowStr}`;
                         maxTokens,
 
                         temperature,
+
+                        reasoningEffort,
 
                         cacheSalt,
 
@@ -3315,7 +3496,29 @@ First row: ${firstRowStr}`;
 
                             onStepResult(stepRecord);
 
-                            return { generatedSql, queryResult, error, attempts, inputTokens, outputTokens };
+                            const answerSelection = selectAnswerQuery(question, executedQueries, args.sql);
+                            if (answerSelection.query) {
+                                generatedSql = answerSelection.query.sql;
+                                queryResult = answerSelection.query.result;
+                            }
+                            if (answerSelection.explicitUnmatched) {
+                                onLog("results_ok 携带的 sql 未在已执行查询中命中，已回退到签名识别。", "warning");
+                            }
+                            onLog(`判分取第 ${answerSelection.query ? answerSelection.query.step : "-"} 步的查询（规则: ${answerSelection.rule}，共执行 ${answerSelection.candidateCount} 次）`, "info");
+                            return {
+                                generatedSql,
+                                queryResult,
+                                error,
+                                attempts,
+                                inputTokens,
+                                outputTokens,
+                                answerSelection: {
+                                    rule: answerSelection.rule,
+                                    step: answerSelection.query ? answerSelection.query.step : null,
+                                    candidateCount: answerSelection.candidateCount,
+                                    explicitUnmatched: answerSelection.explicitUnmatched
+                                }
+                            };
 
                         }
 
@@ -3340,6 +3543,8 @@ First row: ${firstRowStr}`;
                                 const resObj = await executeSql(sql);
 
                                 queryResult = resObj;
+
+                                executedQueries.push({ step: stepNo, sql, result: resObj });
 
                                 sqlFailures = 0;
 
@@ -3674,6 +3879,8 @@ First row: ${firstRowStr}`;
             summaryContent += `- **Model Name (模型名称)**: ${benchmarkModelName}\n`;
 
             summaryContent += `- **Prefix Cache Mode (前缀缓存模式)**: ${benchmarkCacheSaltEnabled ? 'vLLM cache_salt per question' : 'Standard OpenAI request'}\n`;
+
+            summaryContent += `- **Reasoning Effort (思考等级)**: ${formatReasoningEffort(benchmarkReasoningEffort)}\n`;
 
             summaryContent += `- **Start Time (开始时间)**: ${benchmarkStartTime || '-'}\n`;
 
@@ -4869,6 +5076,8 @@ function renderRoundMatrix() {
 
             const temperature = readNumericConfig('api-temperature', 0.1, { min: 0, max: 2 });
 
+            const reasoningEffort = document.getElementById('api-reasoning-effort').value;
+
             const timeoutSec = readNumericConfig('api-timeout', 120, { integer: true, min: 10, max: 600 });
 
             const maxRetries = readNumericConfig('api-retries', 2, { integer: true, min: 0, max: 5 });
@@ -4917,6 +5126,8 @@ function renderRoundMatrix() {
 
                 temperature,
 
+                reasoningEffort,
+
                 timeoutSec
 
             );
@@ -4942,6 +5153,8 @@ function renderRoundMatrix() {
             benchmarkModelName = model;
 
             benchmarkCacheSaltEnabled = cacheSaltEachQuestion;
+
+            benchmarkReasoningEffort = reasoningEffort;
 
             benchmarkStartTime = new Date().toLocaleString();
 
@@ -4998,6 +5211,8 @@ function renderRoundMatrix() {
             document.getElementById('api-maxtokens').disabled = true;
 
             document.getElementById('api-temperature').disabled = true;
+
+            document.getElementById('api-reasoning-effort').disabled = true;
 
             document.getElementById('api-timeout').disabled = true;
 
@@ -5147,6 +5362,8 @@ function renderRoundMatrix() {
 
                         queryResult: null,
 
+                        answerSelection: null,
+
                         elapsed: '0.00',
 
                         attempts: 0,
@@ -5211,6 +5428,14 @@ function renderRoundMatrix() {
 
                     }
 
+                    if (reasoningEffort) {
+
+                        logFn(reasoningEffort === 'none'
+                            ? '已显式关闭思考 reasoning_effort=none (OFF).'
+                            : `已请求思考等级 reasoning_effort=${reasoningEffort}.`, "info");
+
+                    }
+
 
 
                     const qStart = performance.now();
@@ -5230,6 +5455,8 @@ function renderRoundMatrix() {
                             maxTokens,
 
                             temperature,
+
+                            reasoningEffort,
 
                             questionCacheSalt,
 
@@ -5294,6 +5521,8 @@ function renderRoundMatrix() {
                         // Preserve the exact result that was scored. The inspector must
                         // never execute model SQL a second time just to render a preview.
                         runResults[q.id].queryResult = run.queryResult || null;
+
+                        runResults[q.id].answerSelection = run.answerSelection || null;
 
                         runResults[q.id].attempts = run.attempts;
 
@@ -5500,6 +5729,8 @@ function renderRoundMatrix() {
             document.getElementById('api-maxtokens').disabled = false;
 
             document.getElementById('api-temperature').disabled = false;
+
+            document.getElementById('api-reasoning-effort').disabled = false;
 
             document.getElementById('api-timeout').disabled = false;
 
@@ -6478,7 +6709,19 @@ function renderRoundMatrix() {
 
                         <span style="font-weight: 600; color: ${report.firstRowMatch ? 'var(--success)' : 'var(--danger)'};">
 
-                            ${report.firstRowMatch ? '数值完全吻合' : '存在字段数值不符'}
+                            ${report.firstRowMatch ? '数值完全吻合' : (report.checkedFirstRowColumns === 0 ? '期望列缺失，未比对首行（判为不匹配）' : '存在字段数值不符')}
+
+                        </span>
+
+                    </div>
+
+                    <div class="diff-item">
+
+                        <span class="diff-label">判分所用查询 (Scored Query)</span>
+
+                        <span style="font-weight: 600;">
+
+                            ${res.answerSelection && res.answerSelection.step ? ('第 ' + res.answerSelection.step + ' 步 · ' + res.answerSelection.rule) : '末发（上游口径）'}
 
                         </span>
 
@@ -6890,7 +7133,7 @@ function renderRoundMatrix() {
 
 
 
-        function saveConfigsToLocalStorage(endpoint, apiKey, model, rounds, cacheSaltEachQuestion, maxTokens, temperature, timeoutSec) {
+        function saveConfigsToLocalStorage(endpoint, apiKey, model, rounds, cacheSaltEachQuestion, maxTokens, temperature, reasoningEffort, timeoutSec) {
 
             const configs = {
 
@@ -6907,6 +7150,8 @@ function renderRoundMatrix() {
                 maxTokens: maxTokens,
 
                 temperature: temperature,
+
+                reasoningEffort: reasoningEffort,
 
                 timeoutSec: timeoutSec
 
@@ -6977,6 +7222,12 @@ function renderRoundMatrix() {
                 if (configs.temperature !== undefined) {
 
                     document.getElementById('api-temperature').value = configs.temperature;
+
+                }
+
+                if (['', 'none', 'low', 'medium', 'high', 'max'].includes(configs.reasoningEffort)) {
+
+                    document.getElementById('api-reasoning-effort').value = configs.reasoningEffort;
 
                 }
 

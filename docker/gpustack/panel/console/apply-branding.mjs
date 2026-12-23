@@ -5,9 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const supportedHarnessVersion = "0.2.2-rc.5";
 // Adaptation anchors are verified against a fixed release set instead of one
-// pinned release: the 0.2.2 baseline plus the validated 0.2.3-alpha.4 candidate.
+// pinned release: the 0.2.2 baseline plus the 0.2.3-alpha.4 and 0.3.0-rc.4 candidates.
 // Every anchor check below stays fail-closed, so any other release still throws.
-export const supportedHarnessVersions = [supportedHarnessVersion, "0.2.3-alpha.4"];
+export const supportedHarnessVersions = [supportedHarnessVersion, "0.2.3-alpha.4", "0.3.0-rc.4"];
 
 export function harnessVersion(base = "/opt/harness/node_modules") {
   try { return JSON.parse(fs.readFileSync(path.join(base, "@deepseek-ai/dsh/package.json"), "utf8")).version; }

@@ -321,7 +321,7 @@ def main() -> int:
     check((Path("/opt/harness/node_modules/@deepseek-ai/dsh/lib/bin.js")).is_file(), "dsh-runtime")
     check(Path("/opt/sm75-workbench/benchlocal-native/catalog.json").is_file(), "benchlocal-catalog")
     dshv = json.loads(Path("/opt/harness/node_modules/@deepseek-ai/dsh/package.json").read_text())["version"]
-    check(dshv == "0.2.3-alpha.4", "dsh-version:" + dshv)
+    check(dshv == "0.3.0-rc.4", "dsh-version:" + dshv)
     import duckdb
     check(duckdb.__version__ == "1.5.6", "duckdb-version:" + duckdb.__version__)
     sqlroot = Path("/opt/sm75-workbench/extensions/sql")
@@ -330,6 +330,15 @@ def main() -> int:
         "SELECT count(*) FROM read_csv_auto(?)", [str(sqlroot / "tables/Sales.csv")]
     ).fetchone()
     check(row and row[0] > 0, "sql-smoke:%s" % (row,))
+    # r33df4: SQL benchmark upgraded to d580a09d with sm75 patches re-applied
+    sql_html = (sqlroot / "sql_benchmark.html").read_text(encoding="utf-8")
+    check("sm75-finalanswer" in sql_html, "r33df4-sql-sm75-finalanswer")
+    check('id="api-reasoning-effort"' in sql_html, "r33df4-sql-reasoning-effort")
+    sql_runner = (console / "sql-benchmark-runner.mjs").read_text(encoding="utf-8")
+    check("0,null,null,cfg.timeout*1000" in sql_runner, "r33df4-sql-runner-14-arg")
+    sql_manifest = json.loads((sqlroot / "manifest.json").read_text(encoding="utf-8"))
+    check(str(sql_manifest.get("commit", "")).startswith("d580a09d"),
+          "r33df4-sql-manifest-commit:" + str(sql_manifest.get("commit", "<none>")))
     check(Path("/usr/local/bin/node").is_file(), "node-bin")
     node_v = subprocess.check_output(["/usr/local/bin/node", "-v"], text=True).strip()
     # Panel line ships node from the pinned node:24-bookworm-slim image
@@ -341,10 +350,31 @@ def main() -> int:
     if fc_pkg.is_file():
         ver = json.loads(fc_pkg.read_text())["version"]
         check(ver >= "1.2.0", "firecrawl-version:" + ver)
+        check(json.loads(fc_pkg.read_text()).get("engines", {}).get("dsh") == "^0.3.0-rc.4",
+              "firecrawl-engines-dsh")
+    mu_pkg = Path("/opt/sm75-workbench/dsh-seed/plugins/dsh-mineru/package.json")
+    check(mu_pkg.is_file(), "mineru-plugin")
+    if mu_pkg.is_file():
+        check(json.loads(mu_pkg.read_text()).get("peerDependencies", {}).get("@deepseek-ai/dsh-tools")
+              == "0.3.0-rc.4", "mineru-peer-dsh-tools")
     fc_js = Path("/opt/sm75-workbench/dsh-seed/plugins/dsh-firecrawl/index.js")
     if fc_js.is_file():
         body = fc_js.read_text()
         check("v0/scrape" not in body and "v1/map" not in body, "firecrawl-endpoints-v2")
+    for tgz_name in ("dsh-firecrawl-1.2.0.tgz", "dsh-mineru-1.0.0.tgz"):
+        tgz = Path("/opt/sm75-workbench/dsh-seed/plugins-pkg") / tgz_name
+        check(tgz.is_file(), "seed-pkg-" + tgz_name)
+    sums = Path("/opt/sm75-workbench/dsh-seed/plugins-pkg/SHA256SUMS")
+    check(sums.is_file(), "seed-pkg-sums")
+    if sums.is_file():
+        for line in sums.read_text().splitlines():
+            digest, name = line.split()
+            tgz = sums.parent / name
+            ok = tgz.is_file() and hashlib.sha256(tgz.read_bytes()).hexdigest() == digest
+            check(ok, "seed-pkg-sha-" + name)
+    seed_mjs = console / "dsh-seed.mjs"
+    check(seed_mjs.is_file() and "plugin" in seed_mjs.read_text() and "plugins-pkg" in seed_mjs.read_text(),
+          "dsh-seed-standard-install")
 
     leaks = subprocess.run(
         ["grep", "-rIl", "file:///out", "/opt/harness/node_modules/@deepseek-ai", "/opt/sm75-workbench/console"],

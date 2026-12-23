@@ -10,8 +10,8 @@
 | 字段（界面名 ／ 接口键） | 填什么 | 为什么 |
 |---|---|---|
 | 后端类型 type | 自定义（custom） | 不走内置镜像目录，镜像由这个仓构建 |
-| 版本名 backend_version | `sm75-qwen4-v017cn-r33df3-custom` | 数字形态＋`-custom` 后缀。GPUStack 用版本名是否含 `-custom` 判断镜像内有无 Ray：不含一律回落 Ray，而标准镜像不带 Ray。加 `-custom` 就是把"镜像里没有 Ray"告诉平台 |
-| 镜像名称 image_name | `vllm-sm75-gpustack:v0.1.7-cn-r33df3`（或你 build 出的 tag） | 完整 tag 写进这一个字段，不拆成"仓库＋标签"两处。镜像含面板负载与扩展模块，同一枚可承担"跑模型／起面板／起校验容器／工作台"多种角色 |
+| 版本名 backend_version | `sm75-qwen4-v017cn-r33df5-custom` | 数字形态＋`-custom` 后缀。GPUStack 用版本名是否含 `-custom` 判断镜像内有无 Ray：不含一律回落 Ray，而标准镜像不带 Ray。加 `-custom` 就是把"镜像里没有 Ray"告诉平台 |
+| 镜像名称 image_name | `vllm-sm75-gpustack:v0.1.7-cn-r33df5`（或你 build 出的 tag） | 完整 tag 写进这一个字段，不拆成"仓库＋标签"两处。镜像含面板负载与扩展模块，同一枚可承担"跑模型／起面板／起校验容器／工作台"多种角色 |
 | 框架 custom_framework | `CUDA` | 该字段用于部署与兼容性检查 |
 | 入口覆盖 entrypoint | 推荐 `python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve` | GPUStack 用这一格**整条覆盖**镜像 ENTRYPOINT。包装只在模型行设了 `SM75_PANEL_AUTOSTART=1` 时先把面板拉到后台，其余时候原样 exec serve，所以不设开关时行为与"留空"完全一致。**留空**仍是合法形态（只有模型、没有面板） |
 | 执行命令 run_command | 留空 | 留空＝沿用 GPUStack 内置默认命令与版本门参数；填了才进替换分支，内置拼装被顶掉 |
@@ -43,13 +43,13 @@ vllm serve  <模型路径>  <GPUStack 版本门参数>  <后端参数粘贴块> 
 
 | 字段 | 填什么 |
 |---|---|
-| 后端版本 | `sm75-qwen4-v017cn-r33df3-custom` |
+| 后端版本 | `sm75-qwen4-v017cn-r33df5-custom` |
 | 后端参数 | 整块粘贴 `gpustack/args-paste-v1.txt`（30 行；终态实跑配置：Qwen4-35B-A3B-FP8·8×T10·TP8+EP8+DCP4·NVFP4 KV·DFlash2 n7 投机·1M 上下文）。一行一条，**行内任何位置不得含空格或制表**；值一律等号形，JSON 值必须写成 `--flag={…}` 紧贴等号，不许写 `--flag {…}`；末行 `--speculative-config` 的草稿模型路径按你的盘上位置改 |
 | 环境变量 | 整块粘贴 `gpustack/env-paste-v1.txt`（70 行；一行一条 `KEY=VALUE`，含 NVFP4 KV 预填窗口门 `SM75_NVFP4_MAX_LOCAL=8192`，含 `GPUSTACK_MODEL_VRAM_CLAIM`／`GPUSTACK_MODEL_RAM_CLAIM` 两项申报值，**不许省**：没有它们，平台按启发式算出超额显存需求，模型会一直排队、界面不报错也不给原因。换机器按实测重算） |
 | 投机解码 | 对话框不勾选；由参数行 `--speculative-config`（DF2 dflash n7）开启 |
 | 副本数／worker | 1 台 8 卡 worker，`--tensor-parallel-size=8` 已在参数块里 |
 
-> 终态三档（2026-12-23）：生产＝`Qwen4-35B-A3B-FP8-opt-r33df3-df2-ml8192`（bv `sm75-qwen4-v017cn-r33df3-custom`，镜像 `v0.1.7-cn-r33df3`，DF2 投机＋NVFP4 KV＋`SM75_NVFP4_MAX_LOCAL=8192`）／无投机＝`Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192`（bv `…-r33dcdc3-custom`，镜像 `v0.1.7-cn-r33dcdc3`，NVFP4 KV＋ml8192，无 `--speculative-config`）／回退＝`Qwen4-35B-A3B-FP8-opt-r33dcdc2`（bv `…-r33dcdc2-custom`，镜像 `v0.1.7-cn-r33dcdc2`，KV `fp8_e4m3`）。相对生产档：无投机档删 `--speculative-config` 行并把 env `VLLM_SPEC_DECODE=1`→`0`（`VLLM_SM75_QWEN4_DFLASH` 一并置 0）；回退档再把 `--kv-cache-dtype=nvfp4`→`fp8_e4m3`（`SM75_NVFP4_MAX_LOCAL` 对 fp8 KV 无作用，可留可删）。
+> 终态三档（2026-12-24）：生产＝`Qwen4-35B-A3B-FP8-opt-r33df5-df2-ml8192`（bv `sm75-qwen4-v017cn-r33df5-custom`，镜像 `v0.1.7-cn-r33df5`，DF2 投机＋NVFP4 KV＋`SM75_NVFP4_MAX_LOCAL=8192`；回退面行 176 r33df4／174 r33df3）／无投机＝`Qwen4-35B-A3B-FP8-opt-r33dcdc3-ml8192`（bv `…-r33dcdc3-custom`，镜像 `v0.1.7-cn-r33dcdc3`，NVFP4 KV＋ml8192，无 `--speculative-config`）／回退＝`Qwen4-35B-A3B-FP8-opt-r33dcdc2`（bv `…-r33dcdc2-custom`，镜像 `v0.1.7-cn-r33dcdc2`，KV `fp8_e4m3`）。相对生产档：无投机档删 `--speculative-config` 行并把 env `VLLM_SPEC_DECODE=1`→`0`（`VLLM_SM75_QWEN4_DFLASH` 一并置 0）；回退档再把 `--kv-cache-dtype=nvfp4`→`fp8_e4m3`（`SM75_NVFP4_MAX_LOCAL` 对 fp8 KV 无作用，可留可删）。
 
 这些写法是硬性的，因为 GPUStack 会把表单里的每一行再用 shlex 切一遍，而 JSON 掩码**只在 `=` 紧跟 `{` 或 `[` 时才触发**。从别处档位抄来的空格形 `--engram-config {"cpu_offload":true}` 会拆成两个 token、值退化成非法 JSON；引擎不一定报错，只是把这一项吃掉——静默降能。抄完先跑 §五 的护栏。
 

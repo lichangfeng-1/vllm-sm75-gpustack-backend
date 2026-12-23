@@ -1,6 +1,6 @@
-628f71e841fafd17854b0870421d939f37a1cb778a5f683a34afe43cac3542c9  harness/dsh-node_modules-0.2.3-alpha.4-linux-x64.tar.gz
-0a2d88f460bc89cada84db068bf690d7b51683ce0860b327fbf9fa70c72fa755  harness/package.json
-b10643ab36f4a95adba5c3eb22f3a39a3a1b8f7b0db902e455827b9fbfc844ff  harness/package-lock.json
+0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce  harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz
+7ce1e12a7824563fd761cc2aa4ab261d2ebf09c5d227c74183bd4f1ae86d12d6  harness/package.json
+2e425595ca95e20a26bc76ad23d17383c777fc387f87b5dcfb6b8274f13a2e94  harness/package-lock.json
 e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  node/node-v24.24.0-linux-x64.tar.xz
 b32739fdcdf461db1b6a446350f9fbc8fe147e65bc38976015c6553181de21cb  node/SHASUMS256.txt
 deafa7ec98a1218b6a047289b92fbe2395c1e22d3495bb711653013218ee15ee  pnpm/pnpm-11.7.0.tgz

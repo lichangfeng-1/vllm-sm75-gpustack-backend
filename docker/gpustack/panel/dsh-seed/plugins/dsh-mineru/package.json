@@ -16,7 +16,7 @@
     "icon.svg"
   ],
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {

@@ -429,14 +429,17 @@ export class Standalone {
       fs.chownSync(dir, 1000, 1000);
       fs.chmodSync(dir, 0o700);
     }
-    // Out-of-the-box plugin/skill seeding (裁182 甲). A failure must not block the
+    // Out-of-the-box plugin seeding: local plugins are installed as standard
+    // profile packages (tgz + DSH plugin manager). A failure must not block the
     // engine: record a panel-visible warning and continue starting the harness.
     try {
       const seed = seedDshPlugins({ home, work, writeFile: writeHarnessFile });
       this.seedWarning = null;
-      if (seed.seeded) console.log('[sm75-seed] 已播种 SearXNG 搜索插件与 MinerU 技能（开箱即用）');
+      if (seed.seeded)
+        console.log('[sm75-seed] 本地插件已按标准插件形态就绪（安装：' + (seed.installed.join(', ') || '无') +
+          '；备份旧副本：' + (seed.backups.length || 0) + '）');
     } catch (error) {
-      this.seedWarning = '插件开箱即用播种失败（搜索引擎/MinerU 技能可能需手动配置）：' + (error?.message || String(error));
+      this.seedWarning = '本地插件播种/标准安装失败（dsh-firecrawl/dsh-mineru 可能需手动安装）：' + (error?.message || String(error));
       console.error('[sm75-seed] ' + this.seedWarning);
     }
     const config = managedHarnessConfig(p);
