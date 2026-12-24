@@ -184,7 +184,17 @@ def main() -> int:
           "r31panel-sql-markers")
     check("sql_llm_benchmark_saved_configs" in ot_txt, "r31panel-sql-storage-key")
     check("prefix+'/model/v1/chat/completions'" in ot_txt, "r31panel-same-origin-endpoint")
-    check("engineBase+'/v1/chat/completions'" not in ot_txt, "r31panel-no-engine-absolute-endpoint")
+    check("sqlOpenaiUrl=this.external?prefix" in ot_txt, "r31panel-sql-still-relative")
+    # RT-P2 D2 (Q10 甲): external speedtest injects the ABSOLUTE engine URL (httpx
+    # backend cannot use relative); SQL keeps the same-origin relative form.
+    check(ot_txt.count("this.engineUrl+'/v1/chat/completions'") == 2,
+          "rtpanelv2-absolute-url-twice:%d" % ot_txt.count("this.engineUrl+'/v1/chat/completions'"))
+    check("const openaiUrl=this.external?this.engineUrl+'/v1/chat/completions'" in ot_txt,
+          "rtpanelv2-speedtest-openaiurl-absolute")
+    check("const openaiUrl=this.external?prefix" not in ot_txt,
+          "rtpanelv2-no-relative-speedtest-url")
+    check("'http://'+ip+':8000/v1/chat/completions'" in ot_txt,
+          "rtpanelv2-nonexternal-unchanged")
     check("m.value!==want" in ot_txt, "r31panel-sql-model-overwrite")
     sa_txt = (Path("/opt/sm75-workbench/console") / "standalone.mjs").read_text()
     check("engineBaseFromEnv" in sa_txt, "r31panel-dsh-env-first")
