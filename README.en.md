@@ -1,6 +1,6 @@
 # vLLM-SM75 × GPUStack Custom Backend
 
-Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack as a custom backend, so Turing-class cards such as the Tesla T4 / T10 can run large models inside GPUStack. This repository is a **source-only delivery repo**: inference capability comes from upstream vLLM and the VLLM-SM75 project; this repo only provides adaptation, packaging and build recipes, and does not redistribute model weights.
+Bring the SM75 build of vLLM (optimized for NVIDIA Turing cards) into GPUStack as a custom backend, so Turing-class cards such as the Tesla T4 / T10 can run large models inside GPUStack. This repository is a **source-only delivery repo**: inference capability comes from upstream vLLM and the [VLLM-SM75](https://github.com/fishensw/VLLM-SM75) project (v0.1.7, by fishensw); this repo only provides adaptation, packaging and build recipes, and does not redistribute model weights.
 
 ## Why GPUStack? Why vLLM?
 
@@ -348,4 +348,4 @@ docker run --rm -d --name vllm-qwen4-tp4 \
 
 ## License and attribution
 
-All inference capability comes from upstream projects (vLLM, VLLM-SM75, FlashInfer, etc.); this repo only adapts and packages. Upstream files stay verbatim and their license headers are preserved. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
+All inference capability comes from upstream projects (vLLM, [VLLM-SM75](https://github.com/fishensw/VLLM-SM75), FlashInfer, etc.); this repo only adapts and packages. Upstream files stay verbatim and their license headers are preserved. See [NOTICE](NOTICE) and [LICENSE](LICENSE).

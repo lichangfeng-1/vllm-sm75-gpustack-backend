@@ -1,6 +1,6 @@
 # vLLM-SM75 × GPUStack 自定义后端
 
-把 SM75 版 vLLM（面向 NVIDIA Turing 老卡优化）接入 GPUStack 自定义后端，让 Tesla T4 / T10 这类 Turing 卡在 GPUStack 里跑大模型。本仓是**纯源码交付仓**：推理能力来自上游 vLLM 与 VLLM-SM75 项目，本仓只做适配、打包与构建配方，不重新分发模型权重。
+把 SM75 版 vLLM（面向 NVIDIA Turing 老卡优化）接入 GPUStack 自定义后端，让 Tesla T4 / T10 这类 Turing 卡在 GPUStack 里跑大模型。本仓是**纯源码交付仓**：推理能力来自上游 vLLM 与 [VLLM-SM75](https://github.com/fishensw/VLLM-SM75)（v0.1.7，作者 fishensw）项目，本仓只做适配、打包与构建配方，不重新分发模型权重。
 
 ## 为什么是 GPUStack？为什么是 vLLM？
 
@@ -348,4 +348,4 @@ docker run --rm -d --name vllm-qwen4-tp4 \
 
 ## 许可与归属
 
-推理侧能力全部来自上游项目（vLLM、VLLM-SM75、FlashInfer 等），本仓只做适配与打包；上游文件保持原样、许可声明保留在文件头。详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
+推理侧能力全部来自上游项目（vLLM、[VLLM-SM75](https://github.com/fishensw/VLLM-SM75)、FlashInfer 等），本仓只做适配与打包；上游文件保持原样、许可声明保留在文件头。详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
