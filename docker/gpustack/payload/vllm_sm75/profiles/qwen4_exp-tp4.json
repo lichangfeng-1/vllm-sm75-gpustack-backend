@@ -1,0 +1,49 @@
+{
+  "id": "qwen4_exp-tp4",
+  "schema": 1,
+  "match": {
+    "model_type": ["qwen4_exp", "qwen4_exp_text"],
+    "architectures": ["Qwen4ExpForConditionalGeneration"],
+    "tp": [4]
+  },
+  "meta": {
+    "scope": "upstream-preserved-4card",
+    "status": "v1-draft-unverified-on-our-image",
+    "sources": [
+      "upstream beta2 sm75_config full + card-rules TP4",
+      "public profiles qwen4-35b-a3b-fp8-tp4-dflash2-256k.json"
+    ]
+  },
+  "items": {
+    "hcsp_shaped": false,
+    "hc_fusion": false,
+    "hc_fusion_bm": false,
+    "hc_tp": false,
+    "qsa_cublas_indexer": true,
+    "qsa_flashinfer_prefill": true,
+    "qsa_selected_pages_prefill": false,
+    "qsa_mixed_prefill": false,
+    "qsa_prefill_logits_gemm": false,
+    "qsa_prefill_gemm_fp16": false,
+    "qwen38_hc_gemv": false,
+    "sm75_fp8_windows": true,
+    "sm75_four_way_prefill": true,
+    "sm75_fit_fp8_per_seq": false
+  },
+  "params": {
+    "next_mixed_token_budget": 0,
+    "qsa_mixed_target_tp": 8
+  },
+  "launch": {
+    "tensor_parallel_size": 4,
+    "decode_context_parallel_size": 2,
+    "max_num_batched_tokens": 4096,
+    "long_prefill_token_threshold": 1920,
+    "max_num_seqs": 4,
+    "max_model_len": 262144,
+    "gpu_memory_utilization": 0.91,
+    "kv_cache_dtype": "fp8_e4m3",
+    "block_size": 64,
+    "cp_kv_cache_interleave_size": 64
+  }
+}

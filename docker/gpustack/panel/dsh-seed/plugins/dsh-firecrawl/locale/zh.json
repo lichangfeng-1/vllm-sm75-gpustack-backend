@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Firecrawl 搜索与网页抓取",
+    "description": "通过 Firecrawl 实例进行网页搜索、抓取网页和爬取网站，并为内置 web_search 工具提供 firecrawl 搜索提供方。",
+    "detail": "docs/DETAIL.md"
+  }
+}

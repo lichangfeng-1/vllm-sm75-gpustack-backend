@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1.7
+# 窗口SM75-PFIX（2026-12-25）：在 r33df6 生产镜像上派生面板修复层，旧 tag 不动。
+# D2：overlay 公开仓 d2756f7 patched original-tests.mjs（external 绝对 URL＋SQL 同源相对保留）。
+# P8：按 RT-P3 实证回迁链件——libnvidia-api.so.1（宿主 620.70.10 同版）＋pstate-supervisor.sh
+#     （RT panel-v2 实证版 880e2e7b，state+command 全链）＋nvidia-pstated v1.0.9（RT 镜像
+#     内合法二进制，GPL-3.0-only，NOTICE 随附）。standalone.mjs:271/294 既有代码消费，无需改 entrypoint。
+ARG BASE_IMAGE=vllm-sm75-gpustack:v0.1.7-cn-r33df6
+FROM ${BASE_IMAGE}
+ARG LIB_SHA256
+ARG SUP_SHA256
+ARG OT_SHA256
+USER root
+
+COPY original-tests.mjs /opt/sm75-workbench/console/original-tests.mjs
+COPY pstate-supervisor.sh /opt/vllm-sm75/pstate-supervisor.sh
+COPY nvidia-pstated /usr/local/bin/nvidia-pstated
+COPY libnvidia-api.so.1 /usr/local/nvidia/lib64/libnvidia-api.so.1
+COPY nvidia-pstated.NOTICE /opt/vllm-sm75/nvidia-pstated.NOTICE
+
+RUN set -eux; \
+    # D2 断言（与 RT-P2/P3 同判据）
+    F=/opt/sm75-workbench/console/original-tests.mjs; \
+    echo "${OT_SHA256}  $F" | sha256sum -c -; \
+    test "$(grep -cF "this.engineUrl+'/v1/chat/completions'" "$F")" -eq 2; \
+    ! grep -qF "const openaiUrl=this.external?prefix" "$F"; \
+    grep -qF "sqlOpenaiUrl=this.external?prefix+'/model/v1/chat/completions'" "$F"; \
+    node --check "$F"; \
+    # P8 断言
+    L=/usr/local/nvidia/lib64/libnvidia-api.so.1; \
+    test -s "$L"; \
+    echo "${LIB_SHA256}  $L" | sha256sum -c -; \
+    S=/opt/vllm-sm75/pstate-supervisor.sh; \
+    echo "${SUP_SHA256}  $S" | sha256sum -c -; \
+    chmod 0755 "$S" /usr/local/bin/nvidia-pstated; \
+    bash -n "$S"; \
+    grep -q "pstate-command.json" "$S"; \
+    grep -q "pstate-state.json" "$S"; \
+    test -s /opt/vllm-sm75/nvidia-pstated.NOTICE; \
+    # 不回归断言
+    python3 -c 'import pynvml; print("pynvml import OK")'
+
+LABEL io.sm75.gpustack.layer="sm75-panel-fix-v1" \
+      io.sm75.gpustack.base="${BASE_IMAGE}" \
+      io.sm75.gpustack.fixes="D2-absolute-engine-url,P8-chain-backport" \
+      io.sm75.gpustack.supervisor_sha="880e2e7b" \
+      io.sm75.gpustack.libnvidia_api_sha="8724655c"
+# 不设 ENTRYPOINT：bv 键 entrypoint 不变（python3 /opt/vllm-sm75/panel-sidecar.py python3 -m vllm.entrypoints.cli.main serve）

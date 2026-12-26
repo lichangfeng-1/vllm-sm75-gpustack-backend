@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# mockbin/nvidia-pstated｜RT-P3 零卡验证假件：记录调用轨迹（含 -psl 值，供 active→idle 断言），长驻模拟钉频守护。
+echo "$(date +%s) $*" >> /tmp/mock-pstated.log
+exec sleep 86400

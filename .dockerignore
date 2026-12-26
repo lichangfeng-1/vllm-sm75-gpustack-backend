@@ -1,0 +1,16 @@
+/.git
+/.env
+/.env.*
+__pycache__/
+*.py[cod]
+.mypy_cache
+.pytest_cache
+.ruff_cache
+**/node_modules
+
+# Offline build items are placed locally under docker/gpustack/vendor/ and are
+# never part of an image build context assembled by build-gpustack.py.
+docker/gpustack/vendor/harness/*.tar.gz
+docker/gpustack/vendor/python/*.whl
+docker/gpustack/vendor/node/*.tar.xz
+docker/gpustack/vendor/pnpm/*.tgz

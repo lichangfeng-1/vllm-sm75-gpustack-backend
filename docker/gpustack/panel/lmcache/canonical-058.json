@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "name": "sm75-lmcache-058-canonical",
+  "version": "0.5.8",
+  "upstream": {
+    "commit": "651617efcd556edf27387b646997869a2805fad2",
+    "release": "https://github.com/LMCache/LMCache/releases/tag/v0.5.8",
+    "sdist": {
+      "filename": "lmcache-0.5.8.tar.gz",
+      "url": "https://github.com/LMCache/LMCache/releases/download/v0.5.8/lmcache-0.5.8.tar.gz",
+      "sha256": "c6931babdeb938aef11d1db4839d3aa066dc41b17bc8179ab89a021382f18dd2"
+    },
+    "officialWheel": {
+      "filename": "lmcache-0.5.8-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "4ec775bda3a8c5f1f5b1ef0bbc441b666db86b57c3c2a7bcba47a4f6550b07cd",
+      "usable": false,
+      "reason": "官方 wheel 与基座 Torch 2.14.0+cu130 ABI 不符；必须使用下方 SM75 重编 wheel。"
+    }
+  },
+  "build": {
+    "python": "3.12",
+    "platform": "linux-x86_64",
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "vllm": "0.34.0",
+    "cudaArch": "7.5",
+    "cxxStandard": "20",
+    "wheel": {
+      "filename": "lmcache-0.5.8-cp312-cp312-linux_x86_64.whl",
+      "sha256": "47dea5f7409a491ec1199436004afd2245e927500f7d0275013b0b1c16cc22bb",
+      "bytes": 4492685
+    },
+    "nativeLibraries": [
+      {
+        "filename": "cuda_ops.cpython-312-x86_64-linux-gnu.so",
+        "sha256": "02b5cf412129e56cb701ba3381fe6a697fc19668aa04c28fc013e9b2b2133c85",
+        "bytes": 8333328
+      },
+      {
+        "filename": "lmcache_fs.cpython-312-x86_64-linux-gnu.so",
+        "sha256": "1787725a4416c953b880422684eb9d1b9496e92c167bb604443fd14e61009f6c",
+        "bytes": 479896
+      },
+      {
+        "filename": "lmcache_native.cpython-312-x86_64-linux-gnu.so",
+        "sha256": "1e898430bbeb43555b07d13115e603087aa6847a2702e26b510e88242550210b",
+        "bytes": 648704
+      },
+      {
+        "filename": "lmcache_redis.cpython-312-x86_64-linux-gnu.so",
+        "sha256": "4b81b2a3f36723b6e64fc3d57d46e0adcbc242e04e228285ccf2de0b26cf41a4",
+        "bytes": 447120
+      }
+    ],
+    "wheelMembers": {
+      "lmcache/integration/vllm/kv_cache_group_edits.py": "f6302f31edae102c3f913ce9e0ff3d73987a0d120a0b4cfadc750fa12101349d",
+      "lmcache/integration/vllm/lmcache_mp_connector.py": "2b13faa8446d004d689bf7d91cc69e1617edd86c3cd9215677690f3f98938fb1"
+    }
+  },
+  "runtime": {
+    "connectorModule": "lmcache.integration.vllm.lmcache_mp_connector",
+    "serverModule": "lmcache.v1.multiprocess.http_server",
+    "engineConnector": {
+      "kv_connector": "LMCacheMPConnector",
+      "kv_role": "kv_both",
+      "kv_connector_module_path": "lmcache.integration.vllm.lmcache_mp_connector",
+      "kv_connector_extra_config": {
+        "lmcache.mp.host": "tcp://127.0.0.1",
+        "lmcache.mp.port": 8100,
+        "lmcache.mp.isolated_ipc": true
+      }
+    },
+    "server": {
+      "chunkSize": 400,
+      "l1GiB": 24,
+      "l2GiB": 120,
+      "rpcPort": 8100,
+      "httpPort": 8101,
+      "transport": "zmq",
+      "instanceId": "sm75-lmcache-row48-v1",
+      "evictionPolicy": "LRU",
+      "triggerWatermark": 0.8,
+      "evictionRatio": 0.2,
+      "observability": false
+    }
+  },
+  "retired": [
+    "install.py 与 install-lock.json 的 0.30/0.5.5 路线保留作历史，不参与 v0.34 工作台构建。",
+    "docker/helpers/lmcache-launch.py 与 console/lmcache_probe.py 的 0.30/0.5.5 同容器包装不参与生产 B 档；生产 B 档由外部 server 直启，发动机连接器显式指向 0.5.8 模块。"
+  ]
+}

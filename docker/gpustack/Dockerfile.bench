@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1.7
+#
+# Dockerfile.bench —— BenchLocal verifier 运行时层（以 r33df5 主镜像为基座）
+#
+# 作用：在 vllm-sm75-gpustack 主镜像之上补齐 BenchLocal 验证器运行时
+#   （apt 依赖、Go 1.21.13、Rust 1.78.0、Chrome 155.0.8059.39、agent-browser 0.27.0、
+#   hermes-agent d10a544c 浅克隆＋/opt/hermes-venv、uid 10001 verifier、entrypoint），
+#   供 sm75-bench-{bugfind,cli,hermes} 三个无 GPU 验证器容器使用。
+#
+# 构建（上下文＝仅含 benchlocal-verifiers/、benchlocal-entrypoint.py、Dockerfile.bench）：
+#   docker build --build-arg BASE_TAG=vllm-sm75-gpustack:v0.1.7-cn-r33df5 \
+#     -t vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench -f ctx/Dockerfile.bench ctx
+#   构建期需要网络（apt / go.dev / static.rust-lang.org / storage.googleapis.com /
+#   registry.npmjs.org / github.com / pypi.org）。
+#
+# 不写 ENTRYPOINT/CMD：容器由 benchlocal-containers-v2.sh 以
+#   --entrypoint python3 "$IMAGE" /opt/vllm-sm75/benchlocal-entrypoint.py 启动。
+
+ARG BASE_TAG=vllm-sm75-gpustack:v0.1.7-cn-r33df5
+FROM ${BASE_TAG}
+# 跨 FROM 的 ARG 不继承：重声明后下方 LABEL 的 base 证据值才非空。
+ARG BASE_TAG
+USER root
+COPY benchlocal-verifiers /opt/sm75-workbench/benchlocal-verifiers
+COPY benchlocal-entrypoint.py /opt/vllm-sm75/benchlocal-entrypoint.py
+RUN python3 /opt/sm75-workbench/benchlocal-verifiers/install-runtime.py
+LABEL io.sm75.benchlocal.unified="1" \
+      sm75.gpustack.layer="bench" \
+      sm75.gpustack.component="benchlocal-testrig" \
+      sm75.gpustack.base="${BASE_TAG}"

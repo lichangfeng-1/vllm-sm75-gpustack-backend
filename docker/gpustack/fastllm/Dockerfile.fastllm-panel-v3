@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1.7
+# 窗口FL-P4 v3（2026-12-25）：在 FL panel-v1（sm75-fastllm:v1-gpustack-panel-v1＝624d58698afb）上
+# 产出 tag `sm75-fastllm:v1-gpustack-panel-v2`，旧镜像/旧 tag 一律不动。两处修复：
+# D2（known issue 闭环）：overlay 公开仓 feature/rt-panel-v2-20261225 @ cb0bd3c 的
+#    patched original-tests.mjs（external speedtest 注入绝对 engineUrl；SQL 仍同源相对）。
+#    补丁源对拍＝/home/laryyli/rt-panel-v2-20261225/original-tests.mjs sha d38e79b1…（RT-P2 同文件）。
+# P8 链补回（Q13 同 RT-P3 方向，不用禁用代替修复）：
+#    ①COPY 宿主 libnvidia-api.so.1（NvAPI shim，宿主 /usr/lib/x86_64-linux-gnu/ 828776B
+#      sha 8724655c…，2026-12-13 落盘）到 /usr/local/nvidia/lib64/——console 启动检查＋
+#      nvidia-pstated dlopen 双双需要（pstated strings 实证 dlopen libnvidia-api.so.1）；
+#    ②入口适配换 fl-runtime-entrypoint-v3.py（镜像内路径不变＝bv 键 entrypoint 不改）：
+#      POWER_MODE=pstate 时后台起 /opt/vllm-sm75/pstate-supervisor.sh（FL panel-v1 已含
+#      4782B Dec-14 版，本窗不换版，与 FL v5 基座配套实证）。
+#      根因：外部模式 start() 抛「GPUStack 托管模型由平台启停」⇒ supervisor 无人拉起。
+# 断言：D2 四条＋node --check；lib ELF magic＋体积；supervisor 可执行＋pstated 在位；
+#       翻译干跑三断言（同 FL-P3 v2 口径）；pynvml/ftllm 运行时在基座已断言，不重复。
+# Build（100.10，本目录为上下文；上下文含 original-tests.mjs＋libnvidia-api.so.1＋适配器）：
+#   docker build -f Dockerfile.fastllm-panel-v3 -t sm75-fastllm:v1-gpustack-panel-v2 .
+ARG FL_PANEL_V1_IMAGE=sm75-fastllm:v1-gpustack-panel-v1
+
+FROM ${FL_PANEL_V1_IMAGE}
+ARG FL_PANEL_V1_IMAGE
+USER root
+
+# D2: 补丁 console 单文件（workbench 其余不动）
+COPY original-tests.mjs /opt/sm75-workbench/console/original-tests.mjs
+RUN set -eux; \
+    F=/opt/sm75-workbench/console/original-tests.mjs; \
+    test "$(grep -cF "this.engineUrl+'/v1/chat/completions'" "$F")" -eq 2; \
+    grep -qF "const openaiUrl=this.external?this.engineUrl+'/v1/chat/completions'" "$F"; \
+    grep -qF "const openaiUrl=this.external?prefix" "$F" && exit 1 || true; \
+    grep -qF "sqlOpenaiUrl=this.external?prefix+'/model/v1/chat/completions'" "$F"; \
+    grep -qF "'http://'+ip+':8000/v1/chat/completions'" "$F"; \
+    node --check "$F"
+
+# P8①: libnvidia-api.so.1（NvAPI shim，随宿主驱动 620.70.10 世代；驱动大版本更换时随派生重建）
+COPY libnvidia-api.so.1 /usr/local/nvidia/lib64/libnvidia-api.so.1
+RUN set -eux; \
+    chmod 0644 /usr/local/nvidia/lib64/libnvidia-api.so.1; \
+    test "$(stat -c %s /usr/local/nvidia/lib64/libnvidia-api.so.1)" -ge 100000; \
+    head -c 4 /usr/local/nvidia/lib64/libnvidia-api.so.1 | od -An -tx1 | grep -q "7f 45 4c 46"; \
+    echo /usr/local/nvidia/lib64 > /etc/ld.so.conf.d/sm75-nvidia-lib64.conf; \
+    ldconfig; \
+    test -x /opt/vllm-sm75/pstate-supervisor.sh; \
+    test -f /usr/local/bin/nvidia-pstated
+
+# P8②: 入口适配 v3（路径不变，键 entrypoint 不改）
+COPY fl-runtime-entrypoint-v3.py /opt/sm75-flp/fl-runtime-entrypoint.py
+RUN set -eux; \
+    chmod 0755 /opt/sm75-flp/fl-runtime-entrypoint.py; \
+    python3 -m py_compile /opt/sm75-flp/fl-runtime-entrypoint.py; \
+    FLP_TRANSLATE_ONLY=1 python3 /opt/sm75-flp/fl-runtime-entrypoint.py /models/x \
+      --disable-access-log-for-endpoints /metrics --tensor-parallel-size=4 \
+      --served-model-name dryrun | grep -q '"--model_name", "dryrun"'; \
+    FLP_TRANSLATE_ONLY=1 python3 /opt/sm75-flp/fl-runtime-entrypoint.py /models/x \
+      --disable-access-log-for-endpoints /metrics --tensor-parallel-size=4 \
+      --served-model-name dryrun | grep -q '"--tp", "auto"'; \
+    FLP_TRANSLATE_ONLY=1 python3 /opt/sm75-flp/fl-runtime-entrypoint.py /models/x \
+      --tensor-parallel-size=4 --served-model-name dryrun | grep -q '"-m", "ftllm.cli", "server"'
+
+LABEL io.sm75.gpustack.layer="fastllm-panel-v2" \
+      io.sm75.gpustack.base="${FL_PANEL_V1_IMAGE}" \
+      io.sm75.gpustack.fixes="D2-speedtest-absolute-url,P8-libnvidia-api-and-supervisor-autostart" \
+      io.vllm-sm75.engine="fastllm"
+# 不设 ENTRYPOINT 覆盖：bv 键 entrypoint 显式给
+#   python3 /opt/vllm-sm75/panel-sidecar.py /opt/sm75-flp/fl-runtime-entrypoint.py

@@ -1,0 +1,77 @@
+{
+  "id": "qwen4_exp-tp8",
+  "schema": 1,
+  "match": {
+    "model_type": ["qwen4_exp", "qwen4_exp_text"],
+    "architectures": ["Qwen4ExpForConditionalGeneration"],
+    "tp": [8]
+  },
+  "meta": {
+    "scope": "primary-8card",
+    "status": "v1-baseline-row101-plus-e4-r27win",
+    "pending": ["windowD:E1", "windowD:E2"],
+    "notes": {
+      "launch.decode_context_parallel_size": "4 = adopted DCP4 (row 101 in service, DCP4+EP kept); r27win aligns declared launch with actual so SM75_CONFIG_LAUNCH_DIFF stays silent",
+      "params.gemv_m1_plans": "C02 7-shape table from window G dev-time microbench (raw/out-c02-gemv-dev-result-20261219.json, pass_dev_plans); user decision 2026-12-19 morning: use all 7 shapes. Known: greedy p_c divergence on 2176x2048/2048x64 (L2 != 0) — accepted by user ruling; config.py builtin default stays at the original 3 shapes"
+    }
+  },
+  "items": {
+    "hcsp_shaped": true,
+    "hc_fusion": true,
+    "hc_fusion_bm": true,
+    "hc_tp": false,
+    "layernorm_fused": true,
+    "qsa_cublas_indexer": true,
+    "qsa_flashinfer_prefill": true,
+    "qsa_selected_pages_prefill": true,
+    "qsa_mixed_prefill": true,
+    "qsa_prefill_logits_gemm": true,
+    "qsa_prefill_gemm_fp16": true,
+    "qwen38_hc_gemv": true,
+    "sm75_fp8_windows": true,
+    "sm75_fit_fp8_per_seq": true,
+    "batch_sharded_sampling": true
+  },
+  "params": {
+    "hc_sp_min_tokens": 128,
+    "hc_fusion_bm_size": 4,
+    "next_mixed_token_budget": 0,
+    "qsa_prefill_gemm_rows": 256,
+    "hc_fusion_max_m": 32,
+    "hc_fusion_max_n": 16384,
+    "hc_fusion_max_lowrank": 512,
+    "hc_fusion_rows": 4,
+    "gemv_m1_plans": {
+      "1536x2048": [1, 1024, 4],
+      "8x2048": [1, 2048, 4],
+      "2176x2048": [1, 4096, 4],
+      "128x2048": [2, 1024, 8],
+      "2048x64": [8, 64, 4],
+      "1x2048": [1, 2048, 8],
+      "256x2048": [1, 512, 4]
+    },
+    "hc_gemv_next_shapes": [[336, 10240, 1, 8], [320, 10240, 4, 4], [10240, 320, 1, 8]],
+    "qsa_prefill_gemm_min_seq": 32768,
+    "qsa_prefill_gemm_col_slab": 4096,
+    "qsa_mixed_min_tokens": 128,
+    "qsa_short_prefill_max_seq": 16384,
+    "qsa_long_prefill_max_seq": 262144,
+    "qsa_cublas_raw_score_bytes": 33554432
+  },
+  "launch": {
+    "tensor_parallel_size": 8,
+    "decode_context_parallel_size": 4,
+    "enable_expert_parallel": true,
+    "max_num_batched_tokens": 8192,
+    "long_prefill_token_threshold": 2048,
+    "long_prefill_token_threshold_adaptive": true,
+    "max_num_seqs": 4,
+    "max_model_len": 1048576,
+    "gpu_memory_utilization": 0.96,
+    "kv_cache_dtype": "fp8_e4m3",
+    "block_size": 64,
+    "cp_kv_cache_interleave_size": 64,
+    "dcp_comm_backend": "a2a",
+    "enable_hc_sp": true
+  }
+}

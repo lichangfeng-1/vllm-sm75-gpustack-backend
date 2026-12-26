@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1.7
+# 窗口RT-P3 v3（2026-12-25）：在 panel-v2（2870dfcd…）上补 P8 链，旧 tag 不删。
+# Q13（用户批注）：SM75 面板 P8 链在 v017cn 重建链（df4/df5/df6）整体缺件；
+# RT-P2 D3 用 SM75_PSTATE_DISABLE=1 禁用＝错修。本层把链补成真可用形态（超越 178 现状）：
+# P8-a 烘入宿主驱动同版 libnvidia-api.so.1 → /usr/local/nvidia/lib64/
+#      （standalone.mjs:271 与 server.mjs:1403 的硬检查路径；nvidia-pstated 的 NvAPI 依赖）
+# P8-b rt-pstate-entrypoint.sh 升 v3：supervisor 接线（写 state/吃 command/按活动切 8↔16）
+#      ＋metrics URL 从引擎 argv 推导；无 supervisor 时回退 v2 裸 pstated。
+# P8-c 适配器升 v3：取消 SM75_PSTATE_DISABLE=1 强制（行 env 显式 1 仍可回退）。
+# 不回归断言：D1 pynvml、D2 original-tests.mjs 绝对 URL（与 v2 同判据）继续通过。
+ARG PANEL_V2_IMAGE=vllm-sm75-rt:v0.2.0.0-standard-gpustack-panel-v2
+ARG DRIVER_VERSION=unknown
+
+FROM ${PANEL_V2_IMAGE}
+ARG PANEL_V2_IMAGE
+ARG DRIVER_VERSION
+USER root
+
+# P8-a: libnvidia-api.so.1 + 许可说明
+COPY libnvidia-api.so.1 /usr/local/nvidia/lib64/libnvidia-api.so.1
+COPY nvidia-pstated.NOTICE /opt/vllm-sm75/nvidia-pstated.NOTICE
+RUN set -eux; \
+    L=/usr/local/nvidia/lib64/libnvidia-api.so.1; \
+    test -s "$L"; \
+    sha256sum "$L"; \
+    if [ "$DRIVER_VERSION" != "unknown" ]; then \
+      grep -aqF "$DRIVER_VERSION" "$L" || { echo "libnvidia-api 内嵌版本与宿主驱动 $DRIVER_VERSION 不符"; exit 1; }; \
+    fi; \
+    test -s /opt/vllm-sm75/nvidia-pstated.NOTICE
+
+# P8-b: entrypoint v3（镜像内路径不变＝上游调用链不改）
+COPY rt-pstate-entrypoint-v3.sh /opt/vllm-sm75/rt-pstate-entrypoint.sh
+RUN set -eux; \
+    chmod 0755 /opt/vllm-sm75/rt-pstate-entrypoint.sh; \
+    bash -n /opt/vllm-sm75/rt-pstate-entrypoint.sh; \
+    grep -q "pstate-supervisor.sh" /opt/vllm-sm75/rt-pstate-entrypoint.sh; \
+    grep -q "PSTATE_METRICS_URL" /opt/vllm-sm75/rt-pstate-entrypoint.sh; \
+    test -x /opt/vllm-sm75/pstate-supervisor.sh; \
+    bash -n /opt/vllm-sm75/pstate-supervisor.sh; \
+    test -x /usr/local/bin/nvidia-pstated
+
+# P8-c: 适配器 v3（镜像内路径不变＝bv 键 entrypoint 不改）
+COPY rt-runtime-entrypoint-v3.py /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py
+RUN set -eux; \
+    chmod 0755 /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py; \
+    python3 -m py_compile /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py; \
+    ! grep -q 'setdefault("SM75_PSTATE_DISABLE"' /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py; \
+    grep -q "rt-entrypoint.sh" /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py
+
+# 不回归：D1/D2 断言与 v2 同判据
+RUN set -eux; \
+    python3 -c 'import pynvml; print("pynvml import OK")'; \
+    F=/opt/sm75-workbench/console/original-tests.mjs; \
+    test "$(grep -cF "this.engineUrl+'/v1/chat/completions'" "$F")" -eq 2; \
+    grep -qF "sqlOpenaiUrl=this.external?prefix+'/model/v1/chat/completions'" "$F"; \
+    node --check "$F"
+
+LABEL io.sm75.gpustack.layer="rt-panel-v3" \
+      io.sm75.gpustack.base="${PANEL_V2_IMAGE}" \
+      io.sm75.gpustack.fixes="P8-libnvidia-api-baked,P8-supervisor-wired,P8-disable-reverted" \
+      io.sm75.gpustack.driver_match="${DRIVER_VERSION}" \
+      io.vllm-sm75.engine="sm75-rt"
+# ENTRYPOINT 仍不设：bv 键 entrypoint 显式给
+#   python3 /opt/vllm-sm75/panel-sidecar.py /opt/sm75-rt-gpustack/rt-runtime-entrypoint.py

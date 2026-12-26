@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# mockbin/nvidia-smi｜RT-P3 零卡验证假件：只应答 supervisor 的两种查询（index/utilization），输出 0 空闲。
+case "$*" in
+  *"--query-gpu=index"*) echo 0; echo 1 ;;
+  *"--query-gpu=utilization.gpu"*) echo 0 ;;
+  *) echo "mock nvidia-smi: $*" >&2 ;;
+esac
+exit 0
