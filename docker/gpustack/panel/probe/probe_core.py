@@ -554,7 +554,7 @@ def build_model_access(env, frame_model=None, ts=None):
 
 # ---------- r5：interval 钳制＋引擎启动参数白名单上报 ----------
 
-INTERVAL_MIN_S, INTERVAL_MAX_S, INTERVAL_DEFAULT_S = 1.0, 4.0, 2.0
+INTERVAL_MIN_S, INTERVAL_MAX_S, INTERVAL_DEFAULT_S = 0.5, 4.0, 2.0
 
 
 def _stderr_log(*a):
@@ -562,7 +562,7 @@ def _stderr_log(*a):
 
 
 def clamp_interval_s(raw, log=None):
-    """SM75_PROBE_INTERVAL_S → 钳制到 [1,4] 秒（r5）。
+    """SM75_PROBE_INTERVAL_S → 钳制到 [0.5,4] 秒（r5 定 [1,4]；r6c 下限 1.0→0.5）。
 
     float/int 字符串均接受；缺失/空/非法/NaN → 默认 2；越界 → 钳到边界并写一行
     "[sm75-probe] interval clamped ..."（非法值写 "interval invalid ..."）。返回 float。
@@ -971,7 +971,7 @@ class HostSampler:
     """r6：主机指标采样。proc_root/sys_root 可注入（单测 mock 目录）。
 
     cpu_usage_pct＝/proc/stat 双采样差值：首帧无前快照 → null，此后每 tick 与上一 tick
-    快照作差——采样节奏即探针主循环节拍（钳制 [1,4]s），无额外阻塞。
+    快照作差——采样节奏即探针主循环节拍（钳制 [0.5,4]s），无额外阻塞。
     """
 
     def __init__(self, proc_root="/proc", sys_root="/sys", statvfs=None):
@@ -1225,7 +1225,7 @@ def env_from_os(environ=None):
         "engine_model": (e.get("SM75_ENGINE_MODEL") or "").strip(),
         "engine_key": e.get("SM75_ENGINE_KEY") or "",
         "model_access": (e.get("SM75_PROBE_MODEL_ACCESS") or "1") == "1",
-        # r5：钳制 [1,4]（原 [1,10]），非法→默认 2，越界钳制并写日志
+        # r5：钳制（原 [1,10]；r6c 下限 1.0→0.5，即 [0.5,4]），非法→默认 2，越界钳制并写日志
         "interval_s": clamp_interval_s(e.get("SM75_PROBE_INTERVAL_S")),
         # r5：entrypoint 翻译后的启动参数（env 备胎源；proc1 优先）
         "startup_args_env": (e.get("SM75_ENGINE_STARTUP_ARGS") or "").strip(),

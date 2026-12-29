@@ -12,6 +12,21 @@ export function metricLevel(value, limits = [50, 75, 90]) {
     : value >= limits[0] ? "medium" : "low";
 }
 
+// v46：顶部 KPI 条主机指标派生（探针帧 host 17 键；null/缺失→null，不伪造）。
+// CPU/内存分级复用 metricLevel([50,75,90])；CPU 温度分级 [60,75,85]（与 GPU 温度同梯度）。
+export function hostSummaryMetrics(host) {
+  const h = host && typeof host === "object" ? host : null;
+  const total = h ? Number(h.mem_total_kib) : null;
+  const used = h ? Number(h.mem_used_kib) : null;
+  const memPct = Number.isFinite(total) && total > 0 && Number.isFinite(used)
+    ? Math.max(0, Math.min(100, (used / total) * 100)) : null;
+  return {
+    hostCpu: h && Number.isFinite(h.cpu_usage_pct) ? h.cpu_usage_pct : null,
+    hostMem: memPct,
+    hostTemp: h && Number.isFinite(h.cpu_temp_c) ? h.cpu_temp_c : null,
+  };
+}
+
 export function engineStatus(data = {}) {
   if (data.running === false) return { text: "模型未运行", tone: "unknown", power: "" };
   if (data.running !== true) return { text: "状态待确认", tone: "unknown", power: "" };
@@ -58,11 +73,17 @@ export function mountLiveSummary(
     .item[data-metric=prefill]{--label-width:2.2em;--number-width:calc(3ch + 1em);--unit-width:2.5em}
     .item[data-metric=decode]{--label-width:2.2em;--number-width:calc(3ch + 1em);--unit-width:2.5em}
     .item[data-metric=kv]{--label-width:2.5ch;--number-width:4ch;--unit-width:1em}
+    .item[data-metric=hostCpu]{--label-width:2.6em;--number-width:4ch;--unit-width:1em}
+    .item[data-metric=hostMem]{--label-width:2.2em;--number-width:4ch;--unit-width:1em}
+    .item[data-metric=hostTemp]{--label-width:3.4em;--number-width:3ch;--unit-width:1.5em}
     @media (min-width:1600px){.group{gap:calc(8px * var(--ui-fs,1))}.group + .group{padding-left:calc(10px * var(--ui-fs,1))}}
     /* P1-1：宽屏（≥1700）分组间距加大/分隔线留白，避免指标全挤在左侧。 */
     @media (min-width:1700px){.bar{min-width:100%;gap:calc(16px * var(--ui-fs,1))}.group{gap:calc(12px * var(--ui-fs,1))}.group + .group{padding-left:calc(20px * var(--ui-fs,1))}}
     @media (max-width:1450px){.bar{gap:calc(4px * var(--ui-fs,1))}.group{gap:calc(4px * var(--ui-fs,1))}.group + .group{padding-left:calc(5px * var(--ui-fs,1))}.status{display:inline-grid;grid-template-columns:6px 3em;gap:calc(4px * var(--ui-fs,1));flex:0 0 auto;width:calc(3em + 17px * var(--ui-fs,1));padding-right:calc(6px * var(--ui-fs,1))}.status .engine,.status .power{display:none}.status .short{display:inline;overflow:hidden;text-overflow:ellipsis}}
     @media (max-width:1050px){.item[data-metric=kv],.item[data-metric=cacheHit],.item[data-metric=prefill],.item[data-metric=decode]{display:none}}
+    /* 主机次要项窄屏隐藏（≤1450 隐藏温度；≤1050 再隐藏内存，保留 CPU 使用率；≥1600 全显） */
+    @media (max-width:1450px){.item[data-metric=hostTemp]{display:none}}
+    @media (max-width:1050px){.item[data-metric=hostMem]{display:none}}
     [data-level=low]{color:var(--gpu-low,var(--dsw-alias-state-success-primary,#087f69))}
     [data-level=medium]{color:var(--gpu-medium,var(--dsw-alias-state-warn-primary,#8a6500))}
     [data-level=elevated]{color:var(--gpu-elevated,#c2680a)}
@@ -108,9 +129,13 @@ export function mountLiveSummary(
       "%",
       "最近最多 60 秒前缀缓存查询命中率；无查询显示 —",
     ],
+    ["hostCpu", "CPU", "%", "主机 CPU 使用率（探针 host 帧 /proc/stat 跨 tick；非 GPU）"],
+    ["hostMem", "内存", "%", "主机内存占用率（已用 / 总量；探针 host 帧）"],
+    ["hostTemp", "CPU温", "°C", "主机 CPU 温度（thermal/hwmon；容器内常不可读 → —）"],
   ];
   const groupDefs = [
     ["thermal", "温度功耗与 GPU 负载", ["temperature", "power", "utilization", "memory"]],
+    ["host", "主机资源", ["hostCpu", "hostMem", "hostTemp"]],
     ["throughput", "吞吐（Prefill / Decode）", ["prefill", "decode"]],
     ["cache", "KV 缓存与前缀命中", ["kv", "cacheHit"]],
   ];
@@ -188,25 +213,46 @@ export function mountLiveSummary(
       : "";
     for (const { key, cell, value, title } of cells) {
       const isRate = key === "prefill" || key === "decode";
-      value.textContent = !Number.isFinite(data[key]) ? "—"
-        : isRate && Math.abs(data[key]) >= 999.5 ? compactRate(data[key])
-        : isRate || key === "temperature" || key === "power" ? String(Math.round(data[key]))
-        : data[key].toLocaleString(undefined, {maximumFractionDigits: 1});
-      if (Number.isFinite(data[key]) && Math.abs(data[key]) < 1e-9) value.dataset.zero = "1";
+      const host = data.host && typeof data.host === "object" ? data.host : null;
+      const hm = hostSummaryMetrics(host);
+      const hostMemPct = hm.hostMem;
+      const raw = Object.prototype.hasOwnProperty.call(hm, key) ? hm[key] : data[key];
+      const isHost = key === "hostCpu" || key === "hostMem" || key === "hostTemp";
+      value.textContent = !Number.isFinite(raw) ? "—"
+        : isRate && Math.abs(raw) >= 999.5 ? compactRate(raw)
+        : isRate || key === "temperature" || key === "power" || key === "hostTemp" ? String(Math.round(raw))
+        : raw.toLocaleString(undefined, {maximumFractionDigits: 1});
+      if (Number.isFinite(raw) && Math.abs(raw) < 1e-9) value.dataset.zero = "1";
       else delete value.dataset.zero;
-      if (["temperature", "kv", "utilization", "memory"].includes(key))
-        value.dataset.level = metricLevel(data[key], key === "temperature" ? [60, 75, 85] : [50, 75, 90]);
-      else if (!Number.isFinite(data[key])) value.dataset.level = "unknown";
+      if (["temperature", "kv", "utilization", "memory", "hostCpu", "hostMem", "hostTemp"].includes(key))
+        value.dataset.level = metricLevel(raw, key === "temperature" || key === "hostTemp" ? [60, 75, 85] : [50, 75, 90]);
+      else if (!Number.isFinite(raw)) value.dataset.level = "unknown";
       else delete value.dataset.level;
+      const fmtHost1 = (v) => Number.isFinite(v) ? (Math.round(v * 10) / 10).toString() : "—";
+      const fmtHostGib = (kib) => Number.isFinite(kib) ? (kib / 1048576).toFixed(1) + " GiB" : "—";
+      const hostTooltip = host
+        ? [
+            "主机资源（探针 host 帧）",
+            "CPU：" + (host.cpu_model || "—") + " · 使用率 " + (Number.isFinite(host.cpu_usage_pct) ? host.cpu_usage_pct.toFixed(1) + "%" : "—") +
+              " · 频率 " + (Number.isFinite(host.cpu_freq_mhz) ? Math.round(host.cpu_freq_mhz) + " MHz" : "—") +
+              " · 温度 " + (Number.isFinite(host.cpu_temp_c) ? Math.round(host.cpu_temp_c) + " °C" : "—"),
+            "负载：1m " + fmtHost1(host.load1) + " · 5m " + fmtHost1(host.load5) + " · 15m " + fmtHost1(host.load15),
+            "内存：已用 " + fmtHostGib(host.mem_used_kib) + " / 总 " + fmtHostGib(host.mem_total_kib) + "（可用 " + fmtHostGib(host.mem_available_kib) + "，占用 " + (hostMemPct == null ? "—" : hostMemPct.toFixed(1) + "%") + "）",
+            "Swap：已用 " + fmtHostGib(host.swap_used_kib) + " / 总 " + fmtHostGib(host.swap_total_kib) + " · 运行 " + (Number.isFinite(host.uptime_s) ? (host.uptime_s / 86400).toFixed(1) + " 天" : "—"),
+            "主机名：" + (host.hostname || "—") + " · 网络 ↓ " + (Number.isFinite(host.net_rx_kib_s) ? Math.round(host.net_rx_kib_s) + " KiB/s" : "—") + " ↑ " + (Number.isFinite(host.net_tx_kib_s) ? Math.round(host.net_tx_kib_s) + " KiB/s" : "—"),
+            Array.isArray(host.disk) && host.disk.length ? "磁盘：" + host.disk.map((d) => `${d.mount || "?"} ${Number.isFinite(Number(d.used_pct)) ? Math.round(Number(d.used_pct)) + "%" : "—"}（${fmtHostGib(Number(d.used_kib))} / ${fmtHostGib(Number(d.total_kib))}）`).join("；") : "磁盘：—",
+          ].join("\n")
+        : "主机资源：探针未上报 host 帧";
       cell.title =
-        title + (isRate && Number.isFinite(data[key]) ? `\n当前值：${data[key]} tok/s` : "") +
+        title + (isRate && Number.isFinite(raw) ? `\n当前值：${raw} tok/s` : "") +
         (key === "cacheHit" && data.cacheSeconds
           ? `（实际窗口 ${data.cacheSeconds} 秒）`
           : "") +
         // Q134-①：cacheHit 若来自 metrics 累计计数器兜底，标注口径（非 60 秒窗口）。
         (key === "cacheHit" && data.cacheHitScope === "metrics-cumulative"
           ? "（自进程启动累计口径，由引擎指标推导）"
-          : "");
+          : "") +
+        (isHost ? "\n" + hostTooltip : "");
       if ((key === "temperature" || key === "power") && data.gpus?.length)
         cell.title +=
           "\n" +

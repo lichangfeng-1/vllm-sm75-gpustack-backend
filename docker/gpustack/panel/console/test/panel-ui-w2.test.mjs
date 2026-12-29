@@ -1,6 +1,6 @@
 // PANEL-v37（窗口UI-W2-IMPL）单测：host 透传/17 键/null/disk 容忍、metricLevel 复用、engineAutoHintText 4 态、
 // 主机格式化（GiB/GHz/uptime/swap=未启用/「—」）、提频常量与退避、banner 选择器、#hostSection 静态断言。
-// 零卡、无浏览器、无外部依赖。改既有断言（header-layout/panel-ui-w1）已写理由见回投。
+// 零卡、无浏览器、无外部依赖。改既有断言（header-layout/panel-ui-w1）已写理由见对应测试说明。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -215,19 +215,17 @@ test("w2-⑥ #hostSection 静态断言：3 卡结构/待探针增补/数据滞�
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(hostCss), "host CSS 不得新增裸 hex 色值");
 });
 
-test("w2-⑦ speedtest Star banner 修法：隐藏组追加 data-sm75-benchmark-notice（保留 fffbf0 兜底），同组 display:none!important", () => {
+test("w2-⑦ 恢复 speedtest 原页上半截：不再隐藏 #langToggle/黄色横幅/Leaderboard/benchmark-notice；仍隐藏手填 API 输入", () => {
   const defaults = speedtestTargetDefaults({ available: true, api: "openai-completions", baseUrl: "http://10.0.0.5:40000/v1", model: "m1", apiKey: "sk-1", note: "n" }, "m-arg");
-  const speedHtml = "<html><head><title>t</title></head><body><div class=\"container\"><h1>大模型 Prefill &amp; Decode 性能测试工具<button id=\"langToggle\">English</button></h1><div style=\"background: #fffbf0\">banner <a href=\"LLM_Speed_Test_v3_Leaderboard.html\">查看测速排行榜</a></div></div><input id=\"backendUrl\" value=\"\"></body></html>";
+  const speedHtml = "<html><head><title>t</title></head><body><div class=\"container\"><h1>大模型 Prefill &amp; Decode 性能测试工具<button id=\"langToggle\">English</button></h1><div style=\"background: #fffbf0\">banner <a href=\"LLM_Speed_Test_v3_Leaderboard.html\">查看测速排行榜</a></div><div class=\"api-selector\"></div><div id=\"apiDescription\"></div></div><input id=\"backendUrl\" value=\"\"><input id=\"apiUrl\"><input id=\"apiKey\"><input id=\"modelName\"></body></html>";
   const out = applySpeedtestPage(speedHtml, defaults, { prefix: "/bench-app/speedtest", engine: "" });
-  assert.ok(out.includes("body:has(#backendUrl) .container>div[data-sm75-benchmark-notice]"), "追加稳定属性选择器（scaleDeclaration 改写 style 后仍命中）");
-  assert.ok(out.includes('body:has(#backendUrl) .container>div[style*="fffbf0"]'), "保留首帧字面兜底");
-  // v41 改既有断言理由（Q201 用户批注「这个测速原来的标头呢？」）：隐藏组起始选择器改为 #langToggle；h1 标头恢复显示。
-  const ruleStart = out.indexOf("body:has(#backendUrl) #langToggle");
-  const ruleEnd = out.indexOf("{display:none!important}", ruleStart);
-  const rule = ruleEnd > ruleStart ? out.slice(ruleStart, ruleEnd + 25) : "";
-  assert.ok(rule.includes("data-sm75-benchmark-notice") && rule.includes('div[style*="fffbf0"]') && rule.includes("{display:none!important}"), "同一 display:none!important 隐藏组（新旧选择器并列）");
-  assert.ok(!rule.includes(".container>h1"), "Q201：h1 标头不再隐藏（恢复原测速大标头）");
-  assert.ok(out.includes("body h1{font-size:calc(18px*var(--ui-fs,1))!important"), "恢复的 h1 走共享 18px*fs 层级");
+  for (const sel of ["body:has(#backendUrl) #langToggle", 'body:has(#backendUrl) .container>div[style*="fffbf0"]', "body:has(#backendUrl) .container>div[data-sm75-benchmark-notice]", 'body:has(#backendUrl) a[href*="Leaderboard"]']) {
+    assert.ok(!out.includes(sel), "原页上半截不再被隐藏：" + sel);
+  }
+  assert.ok(!out.includes(".api-selector,#apiDescription"), "不再隐藏 .api-selector/#apiDescription");
+  assert.ok(out.includes(".form-group:has(#apiUrl)") && out.includes(".form-group:has(#apiKey)") && out.includes(".form-group:has(#modelName)"), "手填 API 输入区仍隐藏");
+  assert.ok(out.includes("body:has(#backendUrl) .container{max-width:100%!important"), "壳布局样式保留（container 100%）");
+  assert.ok(out.includes("body h1{font-size:calc(18px*var(--ui-fs,1))!important"), "h1 走共享 18px*fs 层级");
   assert.ok(origSrc.includes("data-sm75-target-error"), "目标不可用红条用另一属性，不受影响（不误伤）");
 });
 
@@ -257,6 +255,7 @@ test("w2-⑧ 提频设计常量与退避接线：REFRESH_MS=1000/超时 2500/退
   const timerLine = appSrc.slice(appSrc.indexOf("const refreshTimer = setInterval"), appSrc.indexOf("const refreshTimer = setInterval") + 1200);
   assert.ok(timerLine.includes("}, 5000);"), "app.js refreshTimer 保持 5000ms（分频 1s/5s）");
   assert.ok(appSrc.includes("document.hidden") || summarySrc.includes("document.hidden"), "document.hidden 暂停保留（live-summary.js）");
-  // 既有 header-layout 的 hardwareStamp「每 5 秒更新」属 5s 分频的硬件卡口径，不受影响
-  assert.ok(appSrc.includes('"每 5 秒更新 · "'), "hardwareStamp 仍 5s 分频口径（未改）");
+  // v45：hardwareStamp 改 0.5s 口径（独立 500ms hardwareTimer；refreshTimer 仍 5000 分频）
+  assert.ok(appSrc.includes('"每 0.5 秒更新 · "'), "hardwareStamp 0.5s 口径（v45）");
+  assert.ok(appSrc.includes("const hardwareTimer = setInterval") && appSrc.includes("}, 500);"), "独立 500ms hardwareTimer");
 });

@@ -284,7 +284,17 @@ const nativeCaches = new Map();
 const pendingStarts = new Set();
 let shuttingDown = false;
 const history = new Map();
-const telemetry = new Telemetry(path.join(root, "metrics"));
+const historyNum = (name, fallback) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : fallback; };
+const HISTORY_RETENTION_H = historyNum("SM75_HISTORY_RETENTION_H", 24) > 0 ? historyNum("SM75_HISTORY_RETENTION_H", 24) : 24;
+const HISTORY_SAMPLE_MS = process.env.SM75_HISTORY_SAMPLE_MS === "0" ? 0 : Math.max(200, historyNum("SM75_HISTORY_SAMPLE_MS", 2000));
+const HISTORY_MAX_BYTES = historyNum("SM75_HISTORY_MAX_BYTES", 48 * 1024 * 1024) || 48 * 1024 * 1024;
+const HISTORY_SAVE_MS = historyNum("SM75_HISTORY_SAVE_MS", 30000);
+// v47：监控时序按引擎滚动沉淀（默认保留 24h；最近 15min 全量，更早 2min 桶降采样；48MB 上限；重启从 metrics/<id>.json 恢复）。
+const telemetry = new Telemetry(path.join(root, "metrics"), {
+  retentionMs: HISTORY_RETENTION_H * 3600 * 1000,
+  maxBytes: HISTORY_MAX_BYTES,
+  saveMs: HISTORY_SAVE_MS,
+});
 const host = process.env.SM75_CONSOLE_HOST || "127.0.0.1",
   port = Number(process.env.SM75_CONSOLE_PORT || 1616);
 const harnessName = "sm75-v015-test-harness",
@@ -693,7 +703,7 @@ async function stop(p) {
   throw Error("面板不再停止引擎；启停由 GPUStack 或引擎独立启动脚本负责");
 }
 
-async function proxyUrl(req, res, url, fetchHeaders, payload) {
+async function proxyUrl(req, res, url, fetchHeaders, payload, onText) {
   const abort = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) abort.abort();
@@ -708,18 +718,22 @@ async function proxyUrl(req, res, url, fetchHeaders, payload) {
     "Content-Type": upstream.headers.get("content-type") || "text/plain",
     "Cache-Control": "no-store",
   });
+  const captured = onText ? [] : null;
   if (upstream.body)
     for await (const chunk of upstream.body) {
+      if (captured) captured.push(Buffer.from(chunk));
       if (res.destroyed) break;
       res.write(chunk);
     }
   res.end();
+  // v47：页面请求代理 /metrics 成功时同步记录时序（页面不开则由后台定时采样）。
+  if (onText) { try { onText(Buffer.concat(captured).toString("utf8")); } catch {} }
 }
-async function proxy(req, res, p, suffix, payload) {
+async function proxy(req, res, p, suffix, payload, onText) {
   return proxyUrl(req, res, endpoint(p) + suffix, {
     Authorization: `Bearer ${engineKey()}`,
     "Content-Type": "application/json",
-  }, payload);
+  }, payload, onText);
 }
 // A21 PANEL-MONFIX：监控指标源按选中引擎解析（/metrics、/monitor/spec_decode、/history）。
 // 规则（不混引擎数据）：
@@ -730,8 +744,7 @@ async function proxy(req, res, p, suffix, payload) {
 //     不同 origin（如 B 引擎）→ 该 origin，绝不回退 endpoint(p)（防止显示 A 数据）；
 // - 选中引擎无 model_access.baseUrl：仅单引擎（旧行为）按主引擎处理；多引擎无法证明是主引擎 → unavailable（503），不混 A。
 // 返回 { eng, error?, source: "main"|"origin"|"unavailable", base, origin, engine_id, keyed, hasKey?, message? }。
-function metricsSourceFor(req, p, payload) {
-  const eng = requestEngine(req, payload);
+function metricsSourceForEngine(eng, p) {
   if (eng.error === "unknown_engine")
     return { eng, error: "unknown_engine", engine_id: eng.engine_id || null };
   const base = endpoint(p);
@@ -767,6 +780,14 @@ function metricsSourceFor(req, p, payload) {
     hasKey,
     message: `引擎 ${selectedId} 未上报指标源（model_access.baseUrl），无法定位指标端点；不回退主引擎数据`,
   };
+}
+function metricsSourceFor(req, p, payload) {
+  return metricsSourceForEngine(requestEngine(req, payload), p);
+}
+function telemetryKeyFor(src, p) {
+  if (!src || src.error) return null;
+  if (src.source === "main" || src.source === "origin") return src.engine_id || p?.id || null;
+  return null;
 }
 // A21 PANEL-MONFIX＋B1FIX(S1)：指标源请求头。主引擎 Key 只发主引擎 origin（src.keyed）；
 // 不同 origin 一律不发 Authorization——面板没有该引擎的 Key，不能把主引擎 Key 外发（即使帧 model_access.hasKey=true）。
@@ -2003,15 +2024,28 @@ const server = http.createServer(async (req, res) => {
       if (action === "history") {
         const src = metricsSourceFor(req, p);
         if (src.error === "unknown_engine") return unknownEngine(res, src.eng);
-        // A21 PANEL-MONFIX：历史由主引擎 /metrics 采集（单主引擎历史）；选中不同 origin/无来源引擎时返回空点集，不混入 A 历史。
-        if (src.source !== "main")
+        if (src.source === "unavailable")
           return json(res, {
             points: [],
             engine_id: src.engine_id || null,
             source: src.source,
             ...(src.message ? { message: src.message } : {}),
           });
-        return json(res, { points: telemetry.read(p.id) });
+        // v47：按选中引擎键读取持久化时序（探针/外部引擎同样有历史；不同引擎按 engine_id 分存不混）；{t,m,...} 原样供 dashboard 消费。
+        const key = telemetryKeyFor(src, p);
+        let points = key ? telemetry.read(key) : [];
+        if (key) telemetry.flushIfDirty(key);
+        const hours = Number(u.searchParams.get("hours") || u.searchParams.get("window_h") || 0);
+        if (Number.isFinite(hours) && hours > 0) {
+          const since = Date.now() - hours * 3600 * 1000;
+          points = points.filter((x) => x.t >= since);
+        }
+        return json(res, {
+          points,
+          engine_id: src.engine_id || p.id,
+          retention_h: HISTORY_RETENTION_H,
+          ...(src.source !== "main" ? { source: src.source } : {}),
+        });
       }
       if (action === "preview" && isExternalProfile(p))
         return json(res, {
@@ -2060,7 +2094,9 @@ const server = http.createServer(async (req, res) => {
         if (src.error === "unknown_engine") return unknownEngine(res, src.eng);
         if (src.source === "unavailable")
           return json(res, { error: "metrics_source_unavailable", engine_id: src.engine_id, message: src.message }, 503);
-        if (src.source === "main") return await proxy(req, res, p, "/metrics");
+        const recKey = telemetryKeyFor(src, p);
+        const recordMetrics = (text) => { if (!recKey) return; try { telemetry.observe(recKey, text); } catch { telemetry.miss(recKey); } };
+        if (src.source === "main") return await proxy(req, res, p, "/metrics", undefined, recordMetrics);
         let r;
         try {
           r = await fetch(src.base + "/metrics", {
@@ -2084,12 +2120,16 @@ const server = http.createServer(async (req, res) => {
           "Content-Type": r.headers.get("content-type") || "text/plain",
           "Cache-Control": "no-store",
         });
+        const chunks = [];
         if (r.body)
           for await (const chunk of r.body) {
+            chunks.push(Buffer.from(chunk));
             if (res.destroyed) break;
             res.write(chunk);
           }
-        return res.end();
+        res.end();
+        if (!res.destroyed) recordMetrics(Buffer.concat(chunks).toString("utf8"));
+        return;
       }
       if (action === "monitor") {
         const eng = requestEngine(req);
@@ -2515,14 +2555,35 @@ server.on("upgrade", (req, socket, head) => {
   bridge.emit("upgrade", req, socket, head);
 });
 let collecting = false;
-const collectTimer = setInterval(async () => {
+async function collectHistoryOnce() {
   if (collecting) return;
   collecting = true;
   try {
+    const state = engineReport.getState();
+    const probeIds = listEngines(state).map((e) => e.engine_id).filter(Boolean);
+    const sampled = new Set();
+    for (const engineId of probeIds) {
+      const p = profiles.find((x) => x.id === engineId) || externalEngine?.profile || profiles[0] || null;
+      if (!p) continue;
+      const eng = { state, requested: engineId, engine_id: engineId, error: null };
+      const src = metricsSourceForEngine(eng, p);
+      if (src.error || src.source === "unavailable" || !src.base) { telemetry.miss(engineId); continue; }
+      const frame = probeFor(engineId)?.frame;
+      if (frame && frame.engine && frame.engine.up === false) continue;
+      try {
+        const r = await fetch(src.base + "/metrics", { headers: metricsSourceHeaders(src), signal: AbortSignal.timeout(3000) });
+        if (!r.ok) throw Error("metrics");
+        telemetry.observe(engineId, await r.text());
+        sampled.add(engineId);
+      } catch { telemetry.miss(engineId); }
+    }
     for (const p of profiles) {
+      if (sampled.has(p.id)) continue;
+      if (isExternalProfile(p) && probeIds.length) continue;
       try {
         if (!(await status(p)).running) continue;
         const r = await fetch(endpoint(p) + "/metrics", {
+          headers: isExternalProfile(p) ? { Authorization: `Bearer ${engineKey()}` } : undefined,
           signal: AbortSignal.timeout(2500),
         });
         if (!r.ok) throw Error("metrics");
@@ -2534,7 +2595,8 @@ const collectTimer = setInterval(async () => {
   } finally {
     collecting = false;
   }
-}, 5000);
+}
+const collectTimer = HISTORY_SAMPLE_MS > 0 ? setInterval(collectHistoryOnce, HISTORY_SAMPLE_MS) : null;
 process.on("SIGTERM", async () => {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -2548,7 +2610,7 @@ process.on("SIGTERM", async () => {
   for (const [id, cache] of nativeCaches) if (!native.has(id)) await cache.stop();
   await Promise.all([...pendingStarts]);
   if (standalone) await standalone.close();
-  for (const p of profiles) telemetry.flush(p.id);
+  telemetry.flushAll([...profiles.map((p) => p.id), ...listEngines(engineReport.getState()).map((e) => e.engine_id)]);
   for (const [id, c] of native) {
     const cache = nativeCaches.get(id);
     if (cache) { await terminateLMCacheProcess(c); await cache.stop(); }

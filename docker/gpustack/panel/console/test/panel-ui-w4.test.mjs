@@ -1,7 +1,7 @@
 // PANEL-v42（窗口UI-W4 / Q209）：DeepSeek Harness 风格＋毛玻璃（glassmorphism）静态断言：
 // ①glass 设计令牌（暗/浅各自取值）＋@supports not(backdrop-filter)/prefers-reduced-transparency 回退实底＋reduced-motion；
 // ②应用面（全局壳/卡片/快速会话/浮层/控件/focus-visible/轻过渡）＋避免滚动大区/每行元素 blur＋零新增裸 hex/外网资源＋对比度；
-// ③Q201–Q207 不回归（h1 可见/BenchLocal 铺满/chat 左对齐同宽/输入可调高/思考档位/逐消息 meta）。
+// ③Q201–Q207 不回归（h1 可见/BenchLocal 铺满/chat 左对齐同宽/输入可调高/思考档位/逐消息 meta）；改既有断言：dock 移框外（无顶边框）＋输入框自定把手（resize:none）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -91,7 +91,7 @@ test("w4-② 应用面：毛玻璃只给结构性表面/浮层，控件圆角与
     "#chat #chatForm {\n  background: var(--glass-bg-strong);\n  box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-border);",
     "#chat .message.user {\n  background: color-mix(in srgb, var(--chat-bubble) 84%, transparent);",
     "#chat .message.assistant details.thinking .thinking-body {",
-    "#chat .chat-dock { border-top-color: var(--glass-border); }",
+    "#chat .composer-resize-handle {",
   ]) assert.ok(w4.includes(needle), "快速会话玻璃规则：" + needle.slice(0, 42));
   // 控件统一：圆角/过渡/focus-visible/禁用弱化保留
   assert.ok(w4.includes("button, select, input, textarea {\n  border-radius: var(--glass-radius-control);"), "控件柔和圆角");
@@ -117,12 +117,12 @@ test("w4-② 应用面：毛玻璃只给结构性表面/浮层，控件圆角与
 
 test("w4-③ Q201–Q207 不回归（标头/BenchLocal 铺满/chat 左对齐/输入可调高/思考档/逐消息 meta）", () => {
   // Q201：h1 不在隐藏组
-  assert.ok(origSrc.includes("body:has(#backendUrl) #langToggle") && !origSrc.includes("body:has(#backendUrl) .container>h1"), "Q201 h1 可见");
+  assert.ok(!origSrc.includes("body:has(#backendUrl) #langToggle") && !origSrc.includes("body:has(#backendUrl) .container>h1"), "Q201/h1 与上半截可见（#langToggle/横幅/Leaderboard 不再隐藏）");
   // Q202：报告铺满
   assert.ok(styleSrc.includes(".bl-result-width{width:100%;max-width:none;box-sizing:border-box}"), "Q202 BenchLocal 报告 100%");
   // Q203/Q204
   assert.ok(styleSrc.includes("#chat #prompt {\n  /* W3/Q204"), "Q204 prompt 规则段在册");
-  assert.ok(styleSrc.includes("resize: vertical;"), "Q204 可拖高");
+  assert.ok(styleSrc.includes("resize: none;") && styleSrc.includes("composer-resize-handle"), "Q204/输入框可拖高（改自定把手，向下拖增高）");
   // Q205/Q207：模块能力与 meta 纯函数
   const cfg = read("chat-config.mjs");
   assert.ok(cfg.includes("export const THINKING_LEVELS=['off','minimal','low','medium','high','xhigh','max'];") && cfg.includes("export function chatThinkingCapabilities(p)"), "Q205 思考档位能力");

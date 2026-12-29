@@ -49,4 +49,4 @@
 
 - **ztxz16/fastllm**：https://github.com/ztxz16/fastllm ，master（基线 tag v1.9.3），Apache License 2.0（NOTICE 已登记归属；`pkg-v1.21-fl` 起发布包显式署名）。
 - **shenyan-008/fastllm**：https://github.com/shenyan-008/fastllm ——社区四卡复现分支（首版记录 `ea62074e`；现行重建基线 `pr/qwen4-sm75-fp8-nvfp4-ssd-v5`@`1c5ffcf8a`），含官方无的私有旋钮；本线按该记录认领 TP4 形态。
-- 面板负载与 SM75 线同源（DSH、llm_speedtest、SQL_LLM_benchmark 等，见 [NOTICE](../../NOTICE)）。
+- 面板负载与 SM75 线同源（DSH、llm_speedtest、SQL_LLM_benchmark 等，见 [NOTICE.md](../../NOTICE.md)）。

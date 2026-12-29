@@ -124,6 +124,8 @@ async function startPanel(env = {}) {
     SM75_CONSOLE_PORT: String(port),
     SM75_CONSOLE_HOST: "127.0.0.1",
     SM75_PROBE_TOKEN: PROBE_TOKEN,
+    // v47：旧 MONFIX 精确命中计数测试关闭后台历史采样器（新 v47 测试单独开启采样验证持久化）。
+    SM75_HISTORY_SAMPLE_MS: "0",
     ...env,
   });
   const child = spawn(process.execPath, ["server.mjs"], {
@@ -193,7 +195,11 @@ test("MONFIX0 静态：指标源按引擎解析 helper 在册，metrics/monitor/
   assert.ok(serverSrc.includes('action === "metrics"') && serverSrc.includes("metricsSourceFor(req, p)"), "metrics 路由解析选中引擎");
   assert.ok(serverSrc.includes("const engineQuery = eng.requested"), "monitor HTML 带 engine query");
   assert.ok(serverSrc.includes('metricsSourceFor(req, p, req.method === "POST" ? b : undefined)'), "spec GET/POST 按选中引擎");
-  assert.ok(serverSrc.includes("metricsSourceFor(req, p)") && serverSrc.includes("points: []"), "history 非主引擎不混 A 历史");
+  // v47：history 改为按选中引擎键读取持久化时序（非主引擎不再固定空点集；不可用源才空并带 source/message）。
+  assert.ok(serverSrc.includes("function metricsSourceForEngine(eng, p)") && serverSrc.includes("function metricsSourceFor(req, p, payload)"), "指标源解析 engine 参数化（后台采样复用）");
+  assert.ok(serverSrc.includes("function telemetryKeyFor(src, p)") && serverSrc.includes("telemetry.flushIfDirty(key)"), "history 按引擎键读取并落盘");
+  assert.ok(serverSrc.includes("retention_h: HISTORY_RETENTION_H") && serverSrc.includes('SM75_HISTORY_RETENTION_H') && serverSrc.includes('SM75_HISTORY_SAMPLE_MS'), "v47：保留 24h/采样间隔可配");
+  assert.ok(serverSrc.includes("async function collectHistoryOnce()") && serverSrc.includes("metricsSourceForEngine(eng, p)"), "后台按探针 engine_id 采样沉淀");
   assert.ok(!serverSrc.includes('fetch(endpoint(p) + "/monitor/spec_decode"'), "spec 不得固定打 endpoint(p)");
   assert.ok(!serverSrc.includes("src.keyed || src.hasKey"), "B1FIX(S1)：跨 origin hasKey 不得发主引擎 Key");
   assert.ok(serverSrc.includes("if (src.keyed) headers.Authorization = `Bearer ${engineKey()}`;"), "仅同源主源（src.keyed）带 Authorization");
@@ -430,7 +436,7 @@ test("MONFIX3 monitor HTML 带 engine 参数；无 engine 向后兼容；HTML �
   }
 });
 
-test("MONFIX4 /spec GET/POST 按 engine 定向（含 body.engine_id 优先）；history 非主引擎不混 A 历史", { timeout: 40000 }, async () => {
+test("MONFIX4 /spec GET/POST 按 engine 定向（含 body.engine_id 优先）；v47 history 按引擎分存不混 A 历史", { timeout: 40000 }, async () => {
   const upA = await mockEngine("A");
   const upB = await mockEngine("B");
   const panel = await startPanel({
@@ -487,19 +493,31 @@ test("MONFIX4 /spec GET/POST 按 engine 定向（含 body.engine_id 优先）；
     assert.equal(aPost.headers["x-api-key-hash"], sha256hex(ENGINE_KEY), "主引擎 POST 沿用 x-api-key-hash");
     assert.equal(specHits(upB, "POST"), 2);
 
-    // history：B（不同 origin）返回空点集，不混主引擎历史；A/无参数走主引擎旧路径
+    // v47：history 按引擎键持久化（经 /metrics 代理记录）——B 只含 B 数据、A 只含 A 数据、独立不混；未知 engine 404。
+    let mb = await panel.get(`${PROFILE}/metrics?engine=eng-b`);
+    assert.equal(mb.status, 200);
+    assert.ok(mb.text.includes("B_METRICS_MARKER"));
+    let ma = await panel.get(`${PROFILE}/metrics?engine=eng-a`);
+    assert.equal(ma.status, 200);
+    assert.ok(ma.text.includes("A_METRICS_MARKER"));
     r = await panel.get(`${PROFILE}/history?engine=eng-b`);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.d.points, [], "B 引擎不返回主引擎采集历史");
+    assert.ok(Array.isArray(r.d.points) && r.d.points.length > 0, "B 引擎 history 返回 B 持久化点集（不再空）");
     assert.equal(r.d.engine_id, "eng-b");
     assert.equal(r.d.source, "origin");
+    assert.ok(r.d.points.every((x) => typeof x.t === "number" && x.m && typeof x.m === "object"), "点形 {t,m,...}");
+    assert.ok(r.d.points.some((x) => x.m.B_METRICS_MARKER), "B 历史含 B 指标");
+    assert.ok(!r.d.points.some((x) => x.m.A_METRICS_MARKER), "B 历史不混 A 指标");
     r = await panel.get(`${PROFILE}/history?engine=eng-a`);
     assert.equal(r.status, 200);
-    assert.ok(Array.isArray(r.d.points), "主引擎 history 仍为旧 shape");
-    assert.equal(r.d.source, undefined);
+    assert.ok(Array.isArray(r.d.points) && r.d.points.length > 0, "主引擎 history 返回持久化点集");
+    assert.equal(r.d.engine_id, "eng-a");
+    assert.equal(r.d.source, undefined, "主引擎保持旧 shape（无 source 字段）");
+    assert.ok(r.d.points.some((x) => x.m.A_METRICS_MARKER));
+    assert.ok(!r.d.points.some((x) => x.m.B_METRICS_MARKER), "A 历史不混 B 指标");
     r = await panel.get(`${PROFILE}/history`);
     assert.equal(r.status, 200);
-    assert.ok(Array.isArray(r.d.points));
+    assert.ok(Array.isArray(r.d.points) && r.d.points.length > 0, "无 engine 默认第一引擎（A）历史");
     r = await panel.get(`${PROFILE}/history?engine=ghost`);
     assert.equal(r.status, 404);
     assert.equal(r.d.error, "engine_not_found");

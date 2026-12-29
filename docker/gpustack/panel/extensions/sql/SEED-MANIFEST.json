@@ -3,8 +3,8 @@
  "commit": "d580a09dcd7b82c59fe955200716cf35af684d65",
  "files": {
   "manifest.json": {
-   "sha256": "60001e4076e99671cb835398f8d8e65c9e018f3ef35d70a33a3ffd89f09a360f",
-   "bytes": 1371
+   "sha256": "1182b310a2ceadf04edf931f8794abefe92904f44d7b3239786238fdaadec5ff",
+   "bytes": 1790
   },
   "run_server.py": {
    "sha256": "bb2a833aef4af439942c18401da5305c5150a336442684a99b1da41261e33af2",
@@ -15,8 +15,8 @@
    "bytes": 2390
   },
   "sql_benchmark.html": {
-   "sha256": "2e899893e769ef1a28c25b41284d1fb3d4928c9571508cf28acf8d462269d105",
-   "bytes": 197620
+   "sha256": "f3a0a288f4c87f77bab8fba6ab75b8322528fe178fb7f04c76963246b16c3eb6",
+   "bytes": 208617
   },
   "deps/_duckdb.cpython-312-x86_64-linux-gnu.so": {
    "sha256": "1dc14d9f59acaf3e22da3863261b967e02868e22da8ebeaced3188c2943676fa",

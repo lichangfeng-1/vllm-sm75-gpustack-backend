@@ -68,7 +68,7 @@ SM75_ENGINE_MODEL=<模型名>
 ## 测试
 
 ```bash
-bash tests/test_p8_supervisor.sh        # 19 项（mock）
+bash tests/test_p8_supervisor.sh        # 20 项（mock；T1–T7，r6c 增 T7 curl 不可用→python3 ready）
 python -I tests/smoke_test.py           # 既有 26 项
 python -I tests/test_probe_commands.py  # 既有 18 项
 python -I tests/test_probe_p2p.py       # 既有 24 项

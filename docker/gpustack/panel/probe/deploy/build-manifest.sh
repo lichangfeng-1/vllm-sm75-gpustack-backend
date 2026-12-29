@@ -46,10 +46,10 @@ root = os.environ["PROBE_DIR"]
 check_only = os.environ["CHECK"] == "1"
 
 PROBE_VERSION = "1.1.0"
-PACKAGE_VERSION = "1.1.0-r6b"
+PACKAGE_VERSION = "1.1.0-r6c"
 PROTOCOL = "sm75.probe.v1"
 PANEL_RELEASE = "panel-v15"
-EXPECTED_CORE_SHA = "988e5abc9f49b10f4582f0fc9ea28eac046a2e6612d3fa2a01b0b2af75ce5df0"
+EXPECTED_CORE_SHA = "8c4585e212c73106452fb36d285eede36ecb8599c3d9e0bfd7be7d3e825e5a32"
 PSTATED_VERSION = "1.0.9"
 EXPECTED_PSTATED_SHA = "4bf5b5eba202c65f5955e2981d184b4b4baa833d1d5df36b062445d736d1eda6"
 PSTATED_SOURCE = "https://github.com/sasha0552/nvidia-pstated"

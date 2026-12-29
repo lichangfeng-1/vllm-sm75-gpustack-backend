@@ -69,10 +69,29 @@ max_util() {
 }
 
 metrics_total() {
+  # r6c 修复：RT 容器无 curl/wget（仅 /usr/bin/python3）→ 原 curl 实现恒失败
+  # → ready 恒 0 → 手动 P8 下一轮被「activity detected」打回 active、自动 idle 永不触发。
+  # 改 python3 urllib（纯 stdlib）优先抓取解析；无 python3 才回退旧 curl 管道。其余监督逻辑不动。
   local t
-  t=$(curl -s -m 3 "$METRICS_URL" 2>/dev/null | awk '
-      /^vllm:(prompt_tokens_total|generation_tokens_total|request_success_total)/ { s += $NF }
-      END { if (NR > 0) printf "%d", s + 0 }') || return 1
+  if command -v python3 >/dev/null 2>&1; then
+    t=$(python3 - "$METRICS_URL" 2>/dev/null <<'PYEOF'
+import re, sys, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=3) as r:
+        body = r.read().decode("utf-8", "replace")
+except Exception:
+    sys.exit(1)
+pat = re.compile(r"^vllm:(?:prompt_tokens_total|generation_tokens_total|request_success_total)\s+([0-9.eE+-]+)", re.M)
+if not body.strip():
+    sys.exit(1)
+print("%d" % int(sum(float(x) for x in pat.findall(body))))
+PYEOF
+) || return 1
+  else
+    t=$(curl -s -m 3 "$METRICS_URL" 2>/dev/null | awk '
+        /^vllm:(prompt_tokens_total|generation_tokens_total|request_success_total)/ { s += $NF }
+        END { if (NR > 0) printf "%d", s + 0 }') || return 1
+  fi
   [[ -n "$t" ]] || return 1
   echo "$t"
 }

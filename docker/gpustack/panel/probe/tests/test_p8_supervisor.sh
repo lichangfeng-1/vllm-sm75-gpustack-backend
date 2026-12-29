@@ -102,6 +102,17 @@ start_sup
 wait_for m_idle "T5 metrics 不变＋util=0 → 自动 idle（idle=2s）" 20
 grep -q -- '-psl 8' "$LOG" && ok "T5 自动 idle 再次 -psl 8" || bad "T5 自动 idle 再次 -psl 8"
 
+# ---------- T7（r6c）：curl 不可用（RT 容器无 curl/wget 场景）→ python3 urllib 仍能读到 metrics → ready ----------
+stop_sup
+mkdir -p "$WORK/shim"   # 桩放临时目录——绝不写 mockbin（入包资产，写入即污染 manifest）
+printf '#!/bin/sh\nexit 127\n' > "$WORK/shim/curl"   # 打断 curl（等价容器无 curl：python3 优先后根本不触它）
+chmod +x "$WORK/shim/curl"
+: > "$SUP_LOG"
+m_ready(){ grep -q "engine ready" "$SUP_LOG"; }
+PATH="$WORK/shim:$PATH" start_sup
+wait_for m_ready "T7 curl 不可用：supervisor 经 python3 urllib 置 ready（r6c 修复锁）" 20
+stop_sup
+
 # ---------- T6 清理 ----------
 stop_sup
 # Windows 下 rm 对刚写文件常成"挂起删除"：unlink 返回 0 但目录项要等外部句柄（Defender 扫描）释放，实测可迟 ~30s；

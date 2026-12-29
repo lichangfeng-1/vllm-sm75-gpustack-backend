@@ -2,7 +2,7 @@
 
 统一引擎探针：一份包三线共用（SM75 vLLM / RT / fastllm），面板监测数据全部经探针上报，面板不直连引擎取指标。
 协议：schema `sm75.probe.v1`（帧 JSON 见下）。
-**状态：v1.1.0-r6b 已集成进镜像 `vllm-sm75-rt:v0.2.1-clean-probe-r6b` 并部署；v1.1.0 起新增跨机 `SM75_ENGINE_ADVERTISE_URL/HOST` 覆盖 `model_access.baseUrl`（内部抓取仍用 `SM75_ENGINE_URL`）。**
+**状态：v1.1.0-r6c 已集成进镜像 `vllm-sm75-rt:v0.2.1-clean-probe-r6c` 并部署；v1.1.0 起新增跨机 `SM75_ENGINE_ADVERTISE_URL/HOST` 覆盖 `model_access.baseUrl`（内部抓取仍用 `SM75_ENGINE_URL`）。**
 
 ## 文件表
 
@@ -12,7 +12,7 @@
 | `adapters_vllm.py` | vLLM 适配器（SM75 与 RT 共用）：解析 `vllm:*` 全指标＋60s 滚动窗口算速率/命中率；直方图给当前累计快照 |
 | `adapters_fastllm.py` | fastllm 适配器：仅 3 指标（`fastllm_requests_total/active_requests/last_request_unix_seconds`），其余 null |
 | `sm75_engine_probe.py` | 入口薄壳（等价 `python -m probe_core` 亦可） |
-| `pstate-supervisor.sh` | 容器内 P-State 监督器：消费命令文件 `p8/active/config`，写状态文件，起停 `nvidia-pstated` |
+| `pstate-supervisor.sh` | 容器内 P-State 监督器：消费命令文件 `/tmp/pstate-command.json`（`PSTATE_CMD_FILE` 可覆盖，默认见 `pstate-supervisor.sh` 头部），写状态文件，起停 `nvidia-pstated` |
 | `deploy/` | 部署脚本 `deploy-probe.sh`（sidecar/overlay/check/uninstall/verify-bundle）、wrapper `probe-entrypoint.sh`、`build-manifest.sh`、`README.md` |
 | `p8/` | P8 离线件：`nvidia-pstated` v1.0.9（sha `4bf5b5eb…`，GPL-3.0-only）＋`NOTICE`/`nvidia-pstated.NOTICE`＋`LICENSE-GPL-3.0.txt`＋`env.p8.example` |
 | `manifest.json` | 探针包清单（`sm75.probe.bundle.v1`；版本/逐件 sha/P8/compat；由 `deploy/build-manifest.sh` 生成） |
@@ -22,7 +22,7 @@
 | `tests/test_probe_model_access.py` | 模型接入（model_access）测试：帧顶层 `model_access`（URL 归一化／env 缺失→null／model 回退链／hasKey／不泄 Key／开关 0／⑧跨机 advertise URL/HOST 覆盖与抓取分离） |
 | `tests/test_panel_sidecar_advertise.py` | panel-sidecar 测试：`engine_environment`/`launch_engine_sidecars` 透传 advertise env 且内部 `SM75_ENGINE_URL` 仍映射 127.0.0.1 |
 | `tests/test_deploy_probe.sh` | deploy-probe.sh/wrapper/P8 打包/manifest 单测（mock docker） |
-| `tests/test_p8_supervisor.sh` | mock 全链路：supervisor T1–T6（PATH 前置 mockbin，不触真实 nvidia 工具） |
+| `tests/test_p8_supervisor.sh` | mock 全链路：supervisor T1–T7（PATH 前置 mockbin，不触真实 nvidia 工具；T7 为 r6c curl 不可用→python3 ready） |
 | `tests/mockbin/nvidia-pstated`、`nvidia-smi` | 测试桩：记录 argv／固定 util=0；绝不触真实 GPU |
 | `tests/sample_vllm_metrics.txt` | 生产 `/metrics` 真实样本子集（17 指标族，脱敏仅指标文本） |
 | `tests/test_probe_frame_fields.py` | 帧字段契约测试：gpus 全卡＋gpu_ids 行标记＋scope＋ssd_kv/cacheSeconds＋engine_url 派生 |
@@ -44,7 +44,7 @@
 | `SM75_ENGINE_MODEL` | 空 | 模型接入上报的优先模型名；缺失回退 `/metrics` 模型名，再回退 `SM75_ENGINE_ID` |
 | `SM75_ENGINE_KEY` | 空 | 引擎 Bearer key（实测 /metrics 匿名可读）；帧内只上报 `hasKey` 布尔，不含值 |
 | `SM75_PROBE_MODEL_ACCESS` | 1 | 帧 `model_access` 开关；显式 `0` 时发 `null`（回退面） |
-| `SM75_PROBE_INTERVAL_S` | 2 | 钳制 1–4s |
+| `SM75_PROBE_INTERVAL_S` | 2 | 钳制 [0.5,4]s（默认 2；r6c 起下限 0.5；非法→2，越界钳制并写日志） |
 | `SM75_PROBE_P2P` | 1 | 启动采一次 P2P 能力矩阵＋topology 并缓存、随每帧上报（字段形状见下）；显式 `0` 关闭（帧 `p2p:[]`/`topology:{}`） |
 | `SM75_PROBE_CMD_LOG` | `/tmp/sm75-probe-commands.jsonl` | 命令桩记录（JSONL：ts/id/op/args；仅 stub 模式写） |
 | `SM75_PROBE_IDLE_TIMEOUT_S` | 1800 | 帧 `power.idle_timeout_s` 透传值（无 state 文件时的缺省） |
@@ -59,8 +59,10 @@ supervisor 侧 env（`pstate-supervisor.sh`）：`PSTATE_CMD_FILE`／`PSTATE_STA
 镜像内放 `/opt/sm75-workbench/probe/`，entrypoint 后台拉起、不阻塞引擎：
 
 ```sh
-python3 -I /opt/sm75-workbench/probe/sm75_engine_probe.py >>/var/log/sm75-probe.log 2>&1 &
+python3 -I -c "import sys; sys.path.insert(0, '/opt/sm75-workbench/probe'); from probe_core import main; sys.exit(main())" >>/var/log/sm75-probe.log 2>&1 &
 ```
+
+> `-I` 隔离模式不把脚本目录加入 `sys.path`，故用 `-c` 显式 `sys.path.insert`（与 `deploy/probe-entrypoint.sh` 同款）；`sm75_engine_probe.py` 薄壳适合不带 `-I` 的 `python3 sm75_engine_probe.py`（或 `PYTHONPATH=. python3 -m probe_core`）。
 
 ## 命令面
 
@@ -120,7 +122,7 @@ SM75_ENGINE_ADVERTISE_URL=http://<GPU机>:8000         # 帧 model_access.baseUr
 |---|---|---|
 | `cpu_model` | `/proc/cpuinfo` 首个 `model name` | 型号串；无（如 ARM）→ null |
 | `cpu_freq_mhz` | `/sys/.../cpu0/cpufreq/scaling_cur_khz` 优先，否则 cpuinfo `cpu MHz` 全核均值 | MHz，一位小数 |
-| `cpu_usage_pct` | `/proc/stat` 首行 `cpu ` 双采样差值 | busy=total−idle−iowait（top 口径）；**跨 tick 作差**（节奏＝探针 interval 钳 [1,4]s），首帧 null；钳 [0,100] 一位小数 |
+| `cpu_usage_pct` | `/proc/stat` 首行 `cpu ` 双采样差值 | busy=total−idle−iowait（top 口径）；**跨 tick 作差**（节奏＝探针 interval 钳 [0.5,4]s），首帧 null；钳 [0,100] 一位小数 |
 | `load1/load5/load15` | `/proc/loadavg` 前三值 | float，逐项独立容错 |
 | `mem_total_kib` / `mem_available_kib` | `/proc/meminfo` `MemTotal`/`MemAvailable` | KiB 整数 |
 | `mem_used_kib` | 派生 `total − available` | available 缺失 → null（不降级用 MemFree 造近似） |
@@ -154,22 +156,27 @@ mountns 内可见宿主挂载取决于 GPUStack 容器挂载配置，故 `disk` 
 ## 测试
 
 ```
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/smoke_test.py            # 26 PASS / 0 FAIL
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_commands.py   # 18 PASS / 0 FAIL（命令实接＋power 段）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_p2p.py        # 24 PASS / 0 FAIL（P2P 矩阵＋topology＋随帧上报）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_model_access.py  # 62 PASS / 0 FAIL（model_access 默认接入＋跨机 advertise 覆盖）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_panel_sidecar_advertise.py  # 20 PASS / 0 FAIL（panel-sidecar 透传 advertise）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_frame_fields.py  # 17 tests OK（帧字段契约）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_startup_args.py  # 20 tests OK（engine.startup 白名单）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_host_metrics.py  # 21 tests OK（r6 主机指标；/proc·/sys mock 夹具）
-PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_probe_host_ext.py      # 16 tests OK（r6b hostname/net/disk；statvfs 注入）
-bash tests/test_p8_supervisor.sh         # 19 PASS / 0 FAIL（T1–T6，PATH 前置 mockbin）
+python3 -B -I tests/smoke_test.py            # 26 PASS / 0 FAIL
+python3 -B -I tests/test_probe_commands.py   # 18 PASS / 0 FAIL（命令实接＋power 段）
+python3 -B -I tests/test_probe_p2p.py        # 24 PASS / 0 FAIL（P2P 矩阵＋topology＋随帧上报）
+python3 -B -I tests/test_probe_model_access.py  # 62 PASS / 0 FAIL（model_access 默认接入＋跨机 advertise 覆盖）
+python3 -B -I tests/test_panel_sidecar_advertise.py  # 20 PASS / 0 FAIL（panel-sidecar 透传 advertise）
+python3 -B -I tests/test_probe_frame_fields.py  # 17 tests OK（帧字段契约）
+python3 -B -I tests/test_probe_startup_args.py  # 20 tests OK（engine.startup 白名单＋interval [0.5,4] 边界）
+python3 -B -I tests/test_probe_host_metrics.py  # 21 tests OK（r6 主机指标；/proc·/sys mock 夹具）
+python3 -B -I tests/test_probe_host_ext.py      # 16 tests OK（r6b hostname/net/disk；statvfs 注入）
+bash tests/test_p8_supervisor.sh         # 20 PASS / 0 FAIL（T1–T7，PATH 前置 mockbin）
 bash tests/test_deploy_probe.sh          # 223 PASS / 0 FAIL（deploy-probe/wrapper/P8/manifest；mock docker）
-# 合计 466 项：224 项 Python 测试（smoke 26＋命令 18＋P2P 24＋model_access 62＋sidecar 20＋帧字段 17＋启动参数 20＋主机指标 21＋主机增补 16）＋242 项 shell（19＋223）；全部 0 FAIL。
+# 合计 467 项：224 项 Python 测试（smoke 26＋命令 18＋P2P 24＋model_access 62＋sidecar 20＋帧字段 17＋启动参数 20＋主机指标 21＋主机增补 16）＋243 项 shell（20＋223）；全部 0 FAIL。跑完测试先删除 __pycache__ 再执行 check --bundle/verify-bundle（检查器把 __pycache__/*.pyc 判为全集外文件；-B 已禁写字节码）。
 ```
 
 ## CHANGELOG
 
+- **1.1.0-r6c（2026-12-29）**：① `pstate-supervisor.sh` `metrics_total()` 改 python3 urllib 优先
+  （RT 镜像无 curl/wget：原 curl 实现恒失败 → ready 恒 0 → 手动 P8 被「activity detected」打回、
+  自动 idle 永不触发），无 python3 才回退 curl；其余监督逻辑零改动；
+  ② `SM75_PROBE_INTERVAL_S` 钳制下限 1.0→0.5（[0.5,4]，默认 2／上限 4 不变；面板 0.5s 轮询配套）；
+  ③ `tests/test_p8_supervisor.sh` 增 T7（curl 不可用→python3 urllib ready 仍置位）。
 - **1.1.0-r6b（2026-12-29）**：`host` 顶层追加 `hostname`、
   `net_rx_kib_s`/`net_tx_kib_s`（/proc/net/dev 跨 tick 双采样÷Δt÷1024，排除 lo，首帧 null，
   负差回退 null 重基线）、`disk[]`（/proc/mounts＋statvfs；设备去重；排除虚拟与网络 fs；

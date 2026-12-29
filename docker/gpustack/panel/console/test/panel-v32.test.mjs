@@ -367,7 +367,7 @@ test("v32-⑧ 顶栏靠左＋相对锚定＋缩放兼容（--ui-fs）＋四视�
   assert.ok(!/justify-content:\s*(space-between|flex-end)/.test(header), "顶栏不得右推（space-between/flex-end）");
   assert.ok(!header.includes("margin-left:auto") && !header.includes("margin-left: auto"), "顶栏不得 margin-left:auto 右推");
   assert.ok(!header.includes("nowrap"), "基础规则不得 nowrap");
-  const title = block("#appHeader #title", "flex:0 1 auto");
+  const title = block("#appHeader #title", "flex:0 0 auto"); // 标题固定不压缩（max-width+ellipsis 仍在）
   assert.ok(title.includes("min-width:0") && title.includes("text-overflow:ellipsis") && title.includes("white-space:nowrap"), "标题可收缩省略");
   assert.ok(!title.includes("flex:1 1 220px"), "标题不再撑满推右");
   // 面板相对锚定（wrap relative；panel top:100%；宽度 clamp/vw/--ui-fs，无裸 px 偏移）

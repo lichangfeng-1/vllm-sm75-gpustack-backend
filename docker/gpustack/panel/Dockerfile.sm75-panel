@@ -1,3 +1,48 @@
+# sm75-panel:v49 — 窗口UI-FIX-V49：Q231 输入框拖拽把手置顶＋向上拖增高/向下拖缩小＋ArrowUp 增高/ArrowDown 减小＋最高硬上限 min(40vh,360px*--ui-fs)（2026-12-29；基于 v48 源；构建不部署，生产 v48 勿动）
+#   + index.html：`#promptResizeHandle` 移到 `<textarea id="prompt">` 之前（卡片顶边拖拽条；DOM 顺序 把手→textarea→底部行）；title/aria 改「向上拖动增高，双击复位」；role=separator/aria-orientation/grip/class 保留；Q227 底部行布局未动。
+#   + app.js：onPromptMove 方向反转 `setPromptHeight(promptDragging.startH - (e.clientY - promptDragging.startY))`（向上拖 clientY 减小→增高；向下拖→缩小；底锚定观感直观）；keydown ArrowUp +24 增高 / ArrowDown -24 减小；promptLimits maxH=`Math.max(minH, Math.min(Math.round(window.innerHeight * 0.4), Math.round(360 * fs)))`（fs 读 --ui-fs 缺省 1；大屏 4K fs2 → 720 而非 864）；autoGrowPrompt/setPromptHeight 同钳 [minH,maxH]（拖到上限停住、文本内部滚动 overflow-y:auto）；双击复位/发送清空 resetPromptHeight 保留；min 2 行 52px*fs 不变。
+#   + 测试：改 panel-ui-v47（v47-③ 把手置顶与方向/ArrowUp 断言，理由 Q231）＋panel-ui-w3（w3-④ 方向公式，理由 Q231）；新增 panel-ui-v49.test.mjs 2 例（v49-① 把手置顶 DOM/文案/样式；v49-② 方向/ArrowUp/硬上限公式与钳制/公式期望值）；本机 395/394/0/1→397/396/0/1。
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 395→397；SHAS_OK 同步 app.js/index.html/panel-ui-v47/panel-ui-w3＋新增 panel-ui-v49.test.mjs；node --check 增 panel-ui-v49.test.mjs；style.css 未改（沿用 v47 把手/灰态样式）。
+#   + 禁区复核：零卡；仅 Q231 三处；不部署/不切行；不改 217/.env/引擎；不 push/不 commit；不读凭据；不改 SQL/测速；不动 Q228 发送逻辑；不删既有断言（改均写理由）；旧 tag v21–v48 全留；14 层不增
+# sm75-panel:v48 — 窗口UI-FIX-V48：Q228 遗留修复——空输入/无附件时发送按钮禁用（灰态可辨）；有文字/附件启用主色实心圆白箭头（2026-12-29；基于 v47 源；构建不部署，生产 v47 勿动）
+#   + app.js syncSendState()：hasContent = prompt.value.trim().length>0 || selectedImages.length>0 || selectedVideos.some(v=>v&&v.status==="ready")；disabled = busy || !chatModelReady || !hasContent（空输入/无附件→禁用；v47 灰圆 1px 边线样式已就绪，不改布局/样式令牌/onsubmit 语义）。
+#   + 接线：$("prompt") input 监听加 syncSendState（另有 compositionend）；发送清空链路（clearSelectedMedia 末尾已有 syncSendState）→ 回禁用；finally 复原显示前再 syncSendState()。
+#   + 测试：新增 panel-ui-v48.test.mjs 2 例（v48-① 提取 syncSendState 行为级：空/空白→禁用、有字/有图/ready 视频→启用、processing/未就绪→禁用；v48-② 接线/早退不变/灰态 CSS 在册）；本机 393/392/0/1→395/394/0/1。
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 393→395；SHAS_OK 同步 app.js＋新增 panel-ui-v48.test.mjs；node --check 增 panel-ui-v48.test.mjs。
+#   + 禁区复核：零卡；只此一件；不部署/不切行；不改 217/.env/引擎；不 push/不 commit；不读凭据；不改 SQL/测速；不删既有断言；旧 tag v21–v47 全留；14 层不增
+# sm75-panel:v47 — 窗口UI-FIX-V47：Q225-A 监控时序按引擎持久化＋Q227 输入框仿 DSH 重排（自定向下拖高把手）＋Q228 发送按钮三态辨识度（2026-12-29；基于 v46 源；构建不部署，生产 v46 勿动）
+#   + Q225-A 持久化：console/telemetry.mjs 改造（per-engine 滚动时序；默认保留 24h 可配 SM75_HISTORY_RETENTION_H；最近 15min 全量＋更早按 2min 桶降采样（保留桶内最后一点）；48MB 文件上限 SM75_HISTORY_MAX_BYTES；flush 落盘 metrics/<engine_id>.json（安全文件名），read() 重启恢复；行形保留 {t,m,prefill,decode,gap,kv,waiting}）；
+#     console/server.mjs：metricsSourceForEngine 参数化；telemetryKeyFor(src,p)=选中 engine_id；history 路由对探针/外部引擎按引擎键返回持久化点集（不再对非 main 返回空；不可用源才空）；后台采样器默认 2000ms（SM75_HISTORY_SAMPLE_MS，0=关闭）按探针 engine_id 逐个采样（同步保留本地 profiles 路径）；/metrics 代理成功同步记录（main 流式捕获＋origin 分支捕获）；history 读取时 flushIfDirty；SIGTERM flushAll；
+#   + Q227 输入框仿 DSH：public/index.html #chatForm 重排为 textarea（上）→ #promptResizeHandle 明显把手（role=separator/三线 grip）→ .chat-controls 底部行（左 .chat-attach-group：＋/视频/生成参数/模态 pill/新会话；右 .chat-right-group：模型选择＋思考强度＋.composer-actions 停止/发送）；.chat-dock 统计/字数/Enter 提示移到 form 外下方；
+#     public/style.css：resize:none（去原生 resize）；.composer-resize-handle cursor:ns-resize＋grip；#chatForm 顶部留白；dock 无顶边框独立行（chatStats:empty 仍隐藏，无孤行）；app.js：删 prompt ResizeObserver，改 pointerdown/move/up 自定手柄 height=startH+(clientY-startY)（向下拖增高，minH..40vh）、键盘 ArrowUp/Down±24、双击复位、发送/清空 resetPromptHeight；根因：原生 resize:vertical 与 autoGrow/ResizeObserver 互相回弹＋原生角标不明显；
+#   + Q228 发送按钮：#sendChat 改内联 SVG ↑ 白箭头（stroke currentColor 2.4）+ 36px*fs 圆；启用 bg var(--chat-send) 白箭头、hover var(--chat-send-hover)、active scale(.94)、禁用 opacity:1＋灰圆（color-mix tertiary 20%）＋1px 可见边线＋可辨箭头；根因补丁：动态主题 css() 的 `main button:not(...)!important`/`button.primary!important` 曾压过按钮颜色（实测渲染成 var(--field) 灰底深箭头），PANEL-v47 末尾用更高特异性 ID+!important 恢复三态；
+#   + 测试：新增 panel-ui-v47.test.mjs 4 例（v47-① Telemetry 持久化/降采样/24h/上限/安全文件名；v47-② 服务端后台采样→history 非空→重启恢复；v47-③ Q227 布局/把手；v47-④ Q228 三态）；改 monitor-engine（history 按引擎分存不混＋旧精确命中测试 SM75_HISTORY_SAMPLE_MS=0 关闭后台采样）、panel-ui-w1/w3/w4（Q227 dock 框下/输入框自定把手）；本机 389/388/0/1→393/392/0/1；
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 389→393；SHAS_OK 同步 app.js/index.html/style.css/server.mjs/panel-ui-w1/panel-ui-w3/panel-ui-w4＋新增 telemetry.mjs/panel-ui-v47.test.mjs；node --check 增 telemetry.mjs/panel-ui-v47.test.mjs；
+#   + 禁区复核：零卡；不部署/不切行；不改 217/.env/引擎；不 push；不读凭据；不改 SQL/测速页；不新增外链/重依赖；不删无关断言；不降级毛玻璃；旧 tag v21–v46 全留；14 层不增
+# sm75-panel:v46 — 窗口UI-FIX-V46：Q220 顶栏布局重排＋Q221 SQL 评测页视觉重绘＋Q224 顶部 KPI 主机资源组＋Q226 顶栏视觉令牌对齐 #liveSummary（2026-12-29；基于 v45 源；构建不部署，生产 v45 勿动）
+#   + Q220 顶栏布局：style.css #appHeader 基础规则 padding 0 横向→calc(8px*fs) calc(16px*fs)（文字不顶框边沿）；#title flex:0 0 auto；.engine-picker flex:1 1 0；.engine-auto-hint flex:1 1 auto/nowrap/ellipsis（≤1500px flex-basis:100% 整行换行）；.header-overflow-wrap margin-left:auto（⋯ 永远贴右同一行）；Q213 z-index:20 保留；app.js engineAutoHintText 中性化「已按在线探针引擎自动选择：…」（4 态语义不变）；依据 modern-web-guidance toolbar/css-layout/typography；
+#   + Q221 SQL 视觉：extensions/sql/sql_benchmark.html 追加 sm75-v46 CSS 段（light 细节打磨＋html[data-sm75-color-mode=dark] 暗色主题；沿用 javier think-fork 渐变 body/卡片/stat-card/按钮视觉；保留 V1.2.6 JS/题目/补丁；无新增外链；js/css 逻辑零改）；original-tests.mjs benchShellSqlCss 置最小空 style（不再注入 common/config-card 扁平覆写）；app.js scan 对 data-sm75-sql iframe 跳过壳主题 CSS 并同步 data-sm75-color-mode；extensions/sql/manifest.json＋SEED-MANIFEST.json sha/bytes 同步；
+#   + Q224 主机 KPI：console/public/live-summary.js 新增 host 分组（hostCpu CPU%/hostMem 内存%/hostTemp CPU温°C；来源 data.host.*，null→「—」不伪造；阈值 CPU/内存 [50,75,90]、温度 [60,75,85]；hostSummaryMetrics 纯函数；tooltip 含 cpu_model/负载/swap/uptime/磁盘；≤1450 隐藏温度、≤1050 再隐藏内存、保留 CPU）；暗/浅 token；
+#   + Q226 顶栏视觉对齐：style.css W4 玻璃段 #appHeader 改为与 #liveSummary 同令牌（background:var(--glass-bg)/完整 border:1px solid var(--glass-border)!important/border-radius:var(--glass-radius-card)!important/box-shadow:var(--glass-shadow-soft)/margin:0 0 calc(8px*var(--ui-fs,1))；去仅 border-bottom＋ring 阴影；保留 Q220 16px*fs 横向 padding、Q213 z-index:20、溢出面板定位）；
+#   + 测试：改 header-layout（Q220 padding/title/picker/KPI 读数 needle）、panel-v32/panel-v34（Q220 顶栏）、panel-ui-w1/panel-ui-v45（Q221 SQL 壳最小化）、新增 panel-ui-v46.test.mjs 5 例（v46-① Q220 / v46-② Q221 壳 / v46-③ SQL sha/manifest/SEED / v46-④ Q224 / v46-⑤ Q226）；本机 383/382/0/1→389/388/0/1；
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 384→389；SHAS_OK 同步 app.js/style.css/live-summary.js/original-tests.mjs/header-layout/panel-v32/panel-v34/panel-ui-w1/panel-ui-v45＋新增 panel-ui-v46.test.mjs；node --check 增 panel-ui-v46.test.mjs；
+#   + 禁区复核：零卡；不部署/不切行；不改 217/.env/引擎/probe；不 push；不读凭据；不改 SQL 判分/题目/JS 逻辑；不新增外链；不删无关断言；不降级毛玻璃；旧 tag v21–v45 全留；14 层不增
+# sm75-panel:v45 — 窗口UI-FIX-V45：Q215 完整思考等级＋Q216 回复气泡美化＋Q218-UI GPU 实时状态 0.5s 刷新（2026-12-29；基于 v44 源；构建不部署，生产 v44 勿动）
+#   + Q215 思考等级：chat-config.mjs harnessThinking() qwen4 reasoningEfforts 4 档→7 档全映射 {off:null,minimal:'low',low:'low',medium:'medium',high:'high',xhigh:'xhigh',max:'xhigh'}（模板接受 xhigh/medium/low＋high→xhigh 别名；minimal→low、max→xhigh 归并；off→enable_thinking:false 不传 effort）；下拉 8 项（模型默认/关闭/极低/低/中/高/极高/最大）；app.js 请求映射不改（effortMap[effort]||effort）；
+#   + Q216 回复气泡：style.css 追加 PANEL-v45 段 `#chat .message.assistant` 卡片气泡（border-radius:var(--glass-radius-card)/background:var(--glass-bg)/1px 边框/var(--glass-shadow-soft)/padding 12×16*fs；暗/浅 token；不加 backdrop-filter，W4 blur 排除项语义不变）；
+#   + Q218-UI GPU 0.5s：app.js 新增独立 hardwareTimer 500ms（互斥 hwRefreshing/refreshHardwareOnce＋monitor 可见页＋document.visibilityState＋dispose clearInterval）；hardwareStamp 文案「每 5 秒更新」→「每 0.5 秒更新」；gpuHistory cap 60→600（300s 窗/同帧去重保留）；refreshTimer 5s 分频保留；
+#   + Q219（16:0x 批注并入）：original-tests.mjs benchShellSqlCss 去 SQL 页头隐藏/压缩（`header-title h1{display:none}`/`body:has(#api-endpoint)>header` padding/p 覆盖），恢复 h1＋版本 tag＋副标题；保留 config-card/Quick Start 与 common 字阶；测试 w1/v44/v45 同步（SQL 头恢复断言）；
+#   + 测试：改 panel-ui-w3 ⑤（qwen4 四档→七档＋labels＋effortMap）、header-layout/w2（hardwareStamp 5s→0.5s＋hardwareTimer 断言）＋新增 panel-ui-v45.test.mjs 3 例（Q215/Q216/Q218-UI）；本机 380/379/0/1→383/382/0/1；
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 380→384；SHAS_OK 同步 chat-config.mjs/public/style.css/public/app.js/panel-ui-w3/header-layout/panel-ui-w2＋新增 panel-ui-v45.test.mjs；node --check 增 panel-ui-v45.test.mjs；
+#   + 禁区复核：零卡；不改 217/.env/引擎/probe（Q217 不归本窗）；不部署；不 commit/push；旧 tag v21–v44 全留；14 层不增
+# sm75-panel:v44 — 窗口UI-FIX-V44 修 Q213/Q214：顶栏「•••」溢出面板层叠遮挡＋吞吐测试页上半截恢复（2026-12-29；基于 v43 源；构建不部署，生产 v43 勿动）
+#   + Q213 层叠：W4 backdrop-filter 使 #appHeader/#liveSummary 成同级层叠上下文，DOM 在后的 #liveSummary 盖住 header 内 z-index:90 的 .header-overflow-panel；
+#     追加 PANEL-v44 段 style.css：`#appHeader:not([hidden]) { z-index: 20; }`（高于 auto 的 #liveSummary；#taskDrawer/.chat-parameter-panel 同 20 且在 DOM 后仍在上；dialog 顶层；毛玻璃/blur 回退不改）；
+#   + Q214 测速上半截：original-tests.mjs handfillHideCss 去 `.api-selector,#apiDescription`（仍隐藏 .form-group:has(#apiUrl) 等手填区）；
+#     benchShellSpeedCss 去 `#langToggle`/`div[style*="fffbf0"]`/`a[href*="Leaderboard"]`/`data-sm75-benchmark-notice` 隐藏组（保留 container 100%/h2 间距/h1 18px*fs 等壳样式）；恢复 h1 下黄色横幅＋排行榜链接＋接口选择条＋测试说明；
+#   + 测试：修改 panel-ui-w1/w2/w3/w4 旧隐藏断言（理由 Q214）＋新增 panel-ui-v44.test.mjs 3 例（v44-① 层叠 z-index/浮层/毛玻璃回退；v44-② Q214 speedtest 上半截恢复/手填仍隐藏；v44-③ SQL 手填不回归）；本机 377/376/0/1→380/379/0/1；
+#   + 断言：PANEL_VERSION 沿用 panel-20261228-v3；NT_TESTS 阈值 377→380；SHAS_OK 同步 style.css/original-tests.mjs/panel-ui-w1/w2/w3/w4＋新增 panel-ui-v44.test.mjs；node --check 增 panel-ui-v44.test.mjs；
+#   + 禁区复核：零卡；不改功能/接口语义/探针/217/面板 .env；不部署；不 commit/push；旧 tag v21–v43 全留；14 层不增
 # sm75-panel:v43 — 窗口UI-W4FIX 修 BROWSER-V42 MINOR：浅色毛玻璃底色随主题＋.gpu-card 透明玻璃（2026-12-29；基于 v42 源；构建不部署，生产 v42 勿动）
 #   + I1 主题属性同步：app.js apply() 设 documentElement.dataset.sm75ColorMode = mode（light/dark）＋colorScheme——与 appearance-bootstrap.js 首屏一致；
 #     按钮/sm75-set-theme/sm75-toggle-local/storage/embedded observer 各入口最终都经 apply()，浅色 :root[data-sm75-color-mode="light"] glass 令牌随主题生效；
@@ -559,42 +604,49 @@ RUN set -eux; \
  && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-preset-drift.test.mjs | cut -d' ' -f1)" = "6f2f2fa75e485672d29c5c25470b78401c4856fe375d247d49e17f1cf55d9fa7" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v31.test.mjs | cut -d' ' -f1)" = "4668562b259f71c3c03edbeb7f0e6bed021d5881672c44e1564860be35666312" \
  && test "$(sha256sum /opt/sm75-workbench/console/public/appearance-bootstrap.js | cut -d' ' -f1)" = "9a3d6154311fc02d58bcd19df26e6396dbdf3be24ad2ff7eb19fc04526c181d9" \
- && test "$(sha256sum /opt/sm75-workbench/console/public/app.js | cut -d' ' -f1)" = "860b2df42457f882f7437611b4001eb679bc37d183dc9de1f0dbde7c8720cb67" \
- && test "$(sha256sum /opt/sm75-workbench/console/public/index.html | cut -d' ' -f1)" = "bbc06d2cfc18ac0538e1df29e6d6bdc1b41eb7de41359b2819a6312bb7a7c427" \
- && test "$(sha256sum /opt/sm75-workbench/console/public/style.css | cut -d' ' -f1)" = "f46bee7c2604f5102c570d54136671065ade210ed153b4cd7058ed15f88dcfe4" \
- && test "$(sha256sum /opt/sm75-workbench/console/public/live-summary.js | cut -d' ' -f1)" = "21fae3a182cf89e06d70cf2f9c48b5f00eb2564480b717ac22e254c1a1083771" \
- && test "$(sha256sum /opt/sm75-workbench/console/server.mjs | cut -d' ' -f1)" = "4b42efb50fdf465945ffa75a9d32ea28f213444099b109027a534cc466e72cb3" \
+ && test "$(sha256sum /opt/sm75-workbench/console/public/app.js | cut -d' ' -f1)" = "dd8593f45f3a0d9be5cb05694c4f97e67796a22411cc9dd9be25298765421817" \
+ && test "$(sha256sum /opt/sm75-workbench/console/public/index.html | cut -d' ' -f1)" = "9f399e11e2b9aeacb3d6b9a49b030a2d6d6c2c2775337e6e14c429e0f8e2ac9d" \
+ && test "$(sha256sum /opt/sm75-workbench/console/public/style.css | cut -d' ' -f1)" = "b9044c2e47d41a40a05b4dfc936bd908b9ac59d952149872144097cafc4a3c09" \
+ && test "$(sha256sum /opt/sm75-workbench/console/public/live-summary.js | cut -d' ' -f1)" = "ca64790484258c40c0f0aef52af271f1aef87647883c253acc09ed3ef8f14dc6" \
+ && test "$(sha256sum /opt/sm75-workbench/console/server.mjs | cut -d' ' -f1)" = "81024d9c6aecfe9a170207e59b6d9f0ac3c3a9397de7c0b617c4bd7599e82578" \
  && test "$(sha256sum /opt/sm75-workbench/console/probe-summary.mjs | cut -d' ' -f1)" = "dd2bd809fd8ca3ea33afc79174a2e7d6d448553ad42914ba8affa722d8844291" \
- && test "$(sha256sum /opt/sm75-workbench/console/chat-config.mjs | cut -d' ' -f1)" = "491213950315d36bb6a76a1a3cb215174c7f94fa9ce1eb4da1b416130b3aee17" \
+ && test "$(sha256sum /opt/sm75-workbench/console/chat-config.mjs | cut -d' ' -f1)" = "a14c48a01e25c85b5b00b78bf96acf30d93c32be3503195c253c08c5d1adb0af" \
  && test "$(sha256sum /opt/sm75-workbench/console/attachments.mjs | cut -d' ' -f1)" = "5ee0799b42c8b77503b2c0eb790242ed186654babbb7bee6c8b66807ffbfa4c4" \
  && test "$(sha256sum /opt/sm75-workbench/console/hardware.mjs | cut -d' ' -f1)" = "79cf2d1ecf85612bfc96ed52d54bafb285d2d1dc47766f0ed2533480c9802ef1" \
  && test "$(sha256sum /opt/sm75-workbench/console/hardware.py | cut -d' ' -f1)" = "7c75046f2e319142b673e949085ad51817930a0387179c9ef19a8846889cc880" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/hardware-mjs.test.mjs | cut -d' ' -f1)" = "b6185938f76f7abedac8b7d095efd40aece51bf1e272abd2e36ed019880b89ca" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/chat-media.test.mjs | cut -d' ' -f1)" = "bd4a3d62a8da086f5b5d84239f299fa8225181dfbad9ecf971d6a677ff12e231" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/header-layout.test.mjs | cut -d' ' -f1)" = "1c670b2d80c676027f5819730fe93491b1f7e74243835d226027874607439040" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/header-layout.test.mjs | cut -d' ' -f1)" = "3f46185322bca6da7cfcf1db709a256e776e0e6210dd0d77aaeef83e892838f2" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/multi-engine.test.mjs | cut -d' ' -f1)" = "f08c7f20105eafeb95b6211692fe4d1e3a465f685bd63ab73a18263e6e24ac3e" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v27.test.mjs | cut -d' ' -f1)" = "a72ce9f98d47c6b24067b454e377f2c5c7297c5084114a2557877c85b76fb65b" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v27.test.mjs | cut -d' ' -f1)" = "454be39b68c051538ea1da828033ba6d2c21c5e88d134c303ce0e1fe7e67e4ef" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/p8-ui.test.mjs | cut -d' ' -f1)" = "48ff513836b9bf8d169018955b213e590d7dd3f9566210da96a0bd192cda5518" \
  && test "$(sha256sum /opt/sm75-workbench/console/model-cards.mjs | cut -d' ' -f1)" = "eb8d18feafac7a143e64ec9245e9850fef7f896b1297e06511728bb6899dd23b" \
  && test "$(sha256sum /opt/sm75-workbench/console/engine-discovery.mjs | cut -d' ' -f1)" = "e9aaf6538985e6160ceb29ec92766414e4392d8d83f1731f45ba40d704838943" \
  && test "$(sha256sum /opt/sm75-workbench/console/model-access.mjs | cut -d' ' -f1)" = "101548238cda2a815d29a94cd92949bb7b268a5eb9cf203f4c4ea8e87630e694" \
- && test "$(sha256sum /opt/sm75-workbench/console/original-tests.mjs | cut -d' ' -f1)" = "55d0e6d73d77c132fed353c4d39a30d27312d2bc35099512262fbc68c43af8af" \
+ && test "$(sha256sum /opt/sm75-workbench/console/original-tests.mjs | cut -d' ' -f1)" = "88849c4bef6821d4645c4a495dbcdb4d666f2b65068aac603eb34221bd3aa33d" \
  && test "$(sha256sum /opt/sm75-workbench/console/public/cards-ui.js | cut -d' ' -f1)" = "25fcdcf4f843e5b182e13e182a652d9f807525ef1ea85497708a89deaa93ba9d" \
  && test "$(sha256sum /opt/sm75-workbench/console/public/model-connections-ui.js | cut -d' ' -f1)" = "511e94dd2613a6d9a18e85c4f118df4b6798f1f4fcc01e61eac21bd3047e3a05" \
  && test "$(sha256sum /opt/sm75-workbench/console/public/benchlocal-native-ui.js | cut -d' ' -f1)" = "de8251b82f93dfbd4ed1abdad220d5de2c8528d82966c0cab016191fc54661e8" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v32.test.mjs | cut -d' ' -f1)" = "3a91722522aef27ae44005b6d0a4998257394091e799b17bb418b37dc0e40973" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v32.test.mjs | cut -d' ' -f1)" = "530da3c757bb7ab303c8562a68b4b5ec58cceea3a22f82a0d62f1d2aceaeb20f" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/model-access.test.mjs | cut -d' ' -f1)" = "c6439c0c7dedbb9f9f7b0f630ee91ec700bfa82df69a96b0f0d76fd0fbbb1d9a" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/model-consumers.test.mjs | cut -d' ' -f1)" = "5152e4b9dc116b03de22718a4b5a83e780423fce50bb9cf2e5ac804ac8d77c31" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/chat-models.test.mjs | cut -d' ' -f1)" = "aec0ad0c39327451b90c11989081232a62c1b4ecb8507a1af3f162d39d338b1e" \
  && test "$(sha256sum /opt/sm75-workbench/console/public/chat-stats.js | cut -d' ' -f1)" = "a0793dd2d5f70de8a1c74670960b0ddf87ca03fcc84973b17bf26475c3882ea9" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v33.test.mjs | cut -d' ' -f1)" = "dadbd09ec8f614a654148547519c98f2b7c0431b754e23a3e3a268170edaf038" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v34.test.mjs | cut -d' ' -f1)" = "eb27fd1a4feed53a0b5a63741ff69a3d3ecb58e927bd78e2cc3cb3bdc16270cc" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v34.test.mjs | cut -d' ' -f1)" = "419b948e5633139ff376fd9c3acc96dade47d1940e4dbb8b854a7c42c733849c" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/engine-onboarding.test.mjs | cut -d' ' -f1)" = "664051fe41ccf1c0e3238cd817cf18b87f8f3ef1450b7927885709a92366415e" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w1.test.mjs | cut -d' ' -f1)" = "3fa4517f08230af22801a12443d86cf4c6a70dd183ee04079853dc5e6179f5e8" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w2.test.mjs | cut -d' ' -f1)" = "a777a22b79d4d9ac5ca97b560958e26623796c67276cd342772a98c1105bd7fa" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w3.test.mjs | cut -d' ' -f1)" = "74cf78177623db10cba538b8f24b7abe8eedc17e0696f06207972ac9148b695a" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w4.test.mjs | cut -d' ' -f1)" = "2f4e64e45edb536aa879a6d67542f5f7f0e06f309c25eb004267cd7df9494dab" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w1.test.mjs | cut -d' ' -f1)" = "683d8f846e2e2f7804324580eff501fc8204d52d91c74ef18fb413e09a3fb9a0" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w2.test.mjs | cut -d' ' -f1)" = "6db87d49440c45b47066113acdecea1ac4db26807259b680d6a1838b94f3c20e" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w3.test.mjs | cut -d' ' -f1)" = "4ac57d50eb219008a123d5c806a1b100545b2eb8167f762dcc1fa25105e29211" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w4.test.mjs | cut -d' ' -f1)" = "77fcef9bb793ef982547b64eb52710006ae008f249a10bfdc2a02ba111ac3885" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-w4fix.test.mjs | cut -d' ' -f1)" = "a5e0a4485ce0c1518c90fe6b1fd291f636a9648711fae596593165d78de4d615" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v44.test.mjs | cut -d' ' -f1)" = "f6cdc233acf148cc60307b83308d1ae0e7bc20d52da5bc2b75f9123a8672c4cc" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v45.test.mjs | cut -d' ' -f1)" = "7e82b6f880f2ee4f003397222d14179ff7fa4f95a0b58dc385940f3431ea2dc0" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v46.test.mjs | cut -d' ' -f1)" = "9e26d16452eaaba1aa62c49e9d32d8d23028dcf622a804dba40059dd66df11c8" \
+ && test "$(sha256sum /opt/sm75-workbench/console/telemetry.mjs | cut -d' ' -f1)" = "f69531681ad9c9fab3f5695df399820977f9fb06ff6bf70494e77c119749dfc7" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v47.test.mjs | cut -d' ' -f1)" = "c006460945e5e1ec401f9d6217d252a216cbbf1ee1899ac7d5ddfa31686443d2" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v48.test.mjs | cut -d' ' -f1)" = "947c7045620ef044fa26e246591f7215318e1a98604bc4e9b12601c7f5707903" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-ui-v49.test.mjs | cut -d' ' -f1)" = "44cd720551a642d4c536c0c469d8fde9f404ac5f270dfdc4bcbddd8010ac7fc3" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v35.test.mjs | cut -d' ' -f1)" = "8a946a80544d01ea1d95bf18d76217f0666e1426af6af9c406a859fc6696de95" \
  && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/community/SHA256SUMS-community-v1.txt | cut -d' ' -f1)" = "0e73902da217ff200e1ecd8a5c3e74dbbf0fe13f96be086501ebbb32049decf5" \
  && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/community/manifest-v1.json | cut -d' ' -f1)" = "2b0c4ecbd6e6bd271a3ecf19c35419643469ccefe0b28f0a508f710ca69bf837" \
@@ -675,6 +727,13 @@ RUN set -eux; \
  && node --check /opt/sm75-workbench/console/test/panel-ui-w3.test.mjs \
  && node --check /opt/sm75-workbench/console/test/panel-ui-w4.test.mjs \
  && node --check /opt/sm75-workbench/console/test/panel-ui-w4fix.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v44.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v45.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v46.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v47.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v48.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/panel-ui-v49.test.mjs \
+ && node --check /opt/sm75-workbench/console/telemetry.mjs \
  && node --check /opt/sm75-workbench/console/test/panel-v35.test.mjs \
  && node --check /opt/sm75-workbench/console/test/dsh-seed-community.test.mjs \
  && node --check /opt/sm75-workbench/console/plugins/sm75-workbench/lib/index.js \
@@ -709,7 +768,7 @@ RUN set -eux; \
  && test "$NT_FAIL" = "0" \
  && test "$NT_SKIP" = "0" \
  && test "$NT_PASS" = "$NT_TESTS" \
- && test "$NT_TESTS" -ge 377 \
+ && test "$NT_TESTS" -ge 397 \
  && test -f /etc/fonts/local.conf \
  && grep -qF '<dir>/dsh/workspace/.local/share/fonts</dir>' /etc/fonts/local.conf \
  && test -z "$(command -v soffice || true)" \

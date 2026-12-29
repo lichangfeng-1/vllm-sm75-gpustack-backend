@@ -275,18 +275,16 @@ test("v34-③ R3 applyEngineSwitch 语义：仅清 monitorFrame、bench iframe s
   assert.ok(appSrc.includes("引擎选择器只切性能监控/硬件/指标"), "既有「只切监控」注释/语义仍在");
 });
 
-test("v34-④ R4 #engineAutoHint 完整显示：CSS 换行去截断＋title/aria-label 全文＋16 格预算", () => {
+test("v34-④＋v46 #engineAutoHint：单行省略（全文 title/aria-label）＋≤1500 第二行整行＋⋯ 右对齐", () => {
   const start = styleSrc.indexOf(".engine-auto-hint {");
   assert.ok(start >= 0, "缺 .engine-auto-hint 规则");
   const block = styleSrc.slice(start, styleSrc.indexOf("}", start) + 1);
-  for (const decl of ["white-space:normal", "overflow-wrap:anywhere", "line-height:1.35", "min-width:0"]) {
+  for (const decl of ["flex:1 1 auto", "min-width:0", "max-width:none", "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis", "line-height:1.35"]) {
     assert.ok(block.includes(decl), ".engine-auto-hint 应含 " + decl);
   }
-  for (const banned of ["text-overflow:ellipsis", "white-space:nowrap", "overflow:hidden", "360px"]) {
-    assert.ok(!block.includes(banned), ".engine-auto-hint 不得再含截断规则 " + banned);
-  }
-  assert.ok(block.includes("max-width:min(100%, calc(420px * var(--ui-fs, 1)))"), "max-width 随 --ui-fs 且放宽");
-  // 全文可读：JS 同步 title/aria-label 且成功/失败/降级路径都用 setEngineAutoHint
+  const media1500 = styleSrc.slice(styleSrc.indexOf("@media (max-width:1500px)"));
+  assert.ok(media1500.includes("#appHeader .engine-auto-hint") && media1500.includes("flex-basis:100%"), "≤1500 提示独占第二行");
+  // 全文可读：JS 同步 title/aria-label 且成功/失败/降级路径都用 setEngineAutoHint（中性化「已按在线探针引擎自动选择」）
   for (const needle of [
     "const setEngineAutoHint = (text) => {",
     "hint.textContent = value;",
@@ -294,24 +292,12 @@ test("v34-④ R4 #engineAutoHint 完整显示：CSS 换行去截断＋title/aria
     "hint.setAttribute(\"aria-label\", value);",
     "const manualEngineHint = (text) => {",
     "manualEngineHint(\"监控引擎未自动匹配：\"",
-    "manualEngineHint(\"监控已按在线探针引擎自动选择：\"",
+    "manualEngineHint(\"已按在线探针引擎自动选择：\"",
   ]) assert.ok(appSrc.includes(needle), "app.js 缺 R4 全文提示接线：" + needle);
+  assert.ok(!appSrc.includes("监控已按在线探针引擎自动选择"), "提示文案中性化（去掉「监控」前缀）");
   assert.ok(htmlSrc.includes('id="engineAutoHint" class="engine-auto-hint" role="status"'), "index.html 提示节点保留");
   // 生产形态卡（R2）不再产生 403 错误文案
   assert.ok(!appSrc.includes("GPUStack API 鉴权失败"), "前端不出现「GPUStack API 鉴权失败」文案");
-  // 16 格预算：提示 max-width 不超过可用宽（视口−侧栏取上限−主内边距取 2vw）
-  for (const vw of VIEWPORTS) {
-    for (const [label, fs] of Object.entries(SCALES)) {
-      const sidebar = Math.max(240 * fs, Math.min(0.11 * vw, 240 * fs));
-      const avail = vw - Math.min(sidebar, vw * 0.3) - 2 * (2 * vw * 0.02);
-      const hintMax = Math.min(avail, 420 * fs);
-      assert.ok(hintMax <= avail && hintMax > 0, `hint max-width 越界 vp=${vw} ${label}`);
-      // 换行容纳：消息长度（~60 汉字 × 12px×fs）÷ 行宽 → 行数受控（≤6 行），不无限拉高 header
-      const textPx = 60 * 12 * fs;
-      const lines = Math.ceil(textPx / Math.max(1, hintMax));
-      assert.ok(lines <= 6, `vp=${vw} ${label} 提示行数异常 ${lines}`);
-    }
-  }
 });
 
 test("v34-⑤ R6 DSH sm75-local：openai-completions compat 合规（无 allowEmptySignature）＋默认卡 key 注入（假卡假 key，不打印真 key）", () => {

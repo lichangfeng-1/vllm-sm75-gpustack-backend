@@ -663,8 +663,10 @@ function installWorkbenchTheme() {
       }
       // Embedded test/monitor documents own their entire UI. The DSH boundary
       // only applies to the shared workbench document, not these child pages.
-      const themeCss = isFrameDoc || (root.ownerDocument && root.ownerDocument !== doc)
-        ? lastFrameCss : lastCss;
+      // v46：SQL 页不注入壳主题覆写 CSS（保留 javier 原页样式；暗/浅由 data-sm75-color-mode + 页内 CSS 控制）。
+      const isSqlDoc = !!(root.documentElement && root.documentElement.hasAttribute && root.documentElement.hasAttribute("data-sm75-sql"));
+      const themeCss = isSqlDoc ? "" : (isFrameDoc || (root.ownerDocument && root.ownerDocument !== doc)
+        ? lastFrameCss : lastCss);
       if (style.textContent !== themeCss) style.textContent = themeCss;
     }
     for (const el of root.querySelectorAll("*")) {
@@ -716,6 +718,12 @@ function installWorkbenchTheme() {
     if (frame.id?.startsWith("benchFrame-")) {
       child.documentElement.setAttribute("data-sm75-benchmark", "");
       child.body?.setAttribute("data-sm75-benchmark", "");
+    }
+    // v46：SQL 评测页保留原页 javier 风格 CSS（不做壳扁平覆写）；标记 data-sm75-sql 并同步暗/浅模式。
+    if (frame.id === "benchFrame-sql") {
+      child.documentElement.setAttribute("data-sm75-sql", "");
+      child.body?.setAttribute("data-sm75-sql", "");
+      child.documentElement.dataset.sm75ColorMode = mode;
     }
     // Theme first: chart failures or optional stored defaults cannot leave a
     // partially styled document. This also works from the child's head script.
@@ -1810,7 +1818,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       let hintText;
       if (r.degraded) {
         hintText = r.engine_id
-          ? manualEngineHint("监控已按在线探针引擎自动选择：" + (r.engine_name || r.engine_id) + (r.port ? "（端口 " + r.port + "）" : "") + " → " + r.engine_id)
+          ? manualEngineHint("已按在线探针引擎自动选择：" + (r.engine_name || r.engine_id) + (r.port ? "（端口 " + r.port + "）" : "") + " → " + r.engine_id)
           : manualEngineHint(r.message || "监控引擎未匹配");
       } else if (r.engine_id) {
         hintText = "监控跟随默认卡：" + (r.engine_name || r.engine_id) + (r.port ? "（端口 " + r.port + "）" : "") + " → " + r.engine_id;
@@ -2073,7 +2081,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     shell.classList.toggle("monitor-page", id === "monitor");
     $("monitorLogs").hidden = id !== "monitor";
     $("monitorControls").hidden = id !== "monitor";
-    if (id === "monitor") refreshHardware().catch(report);
+    if (id === "monitor") refreshHardwareOnce().catch(report);
     if (id === "tests") refreshBenchmarks().catch(report);
     if (id === "chat") loadChatControls().catch(report);
     if (id === "profiles") refreshProfileCards().catch(report);
@@ -2491,7 +2499,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
   async function refresh() {
     if (!active) $("state").textContent = "未选择运行配置";
     if (current === "monitor" && !$("monitorLiveView").hidden)
-      await refreshHardware();
+      await refreshHardwareOnce();
     if (current === "profiles") await refreshProfileCards();
     if (current === "models") await refreshModels();
     if (current === "tests") await refreshBenchmarks();
@@ -3153,18 +3161,27 @@ export function mountConsole(document = globalThis.document, options = {}) {
     }
   };
   $("prompt").addEventListener("input", paintPromptCount);
+  // v48：输入变化即时重算发送按钮可用态（空输入/无附件→禁用灰态；输入文字/加附件→启用主色）。
+  $("prompt").addEventListener("input", syncSendState);
+  $("prompt").addEventListener("compositionend", syncSendState);
   paintPromptCount();
-  // W3/Q204：输入框自动增高（min 2 行 52px*fs / max 40vh 超出滚动）＋手动竖向拖高（resize:vertical）。
-  // ResizeObserver 记录用户拖拽后的高度 promptManualH，与自动增高取 max；发送/清空调用 resetPromptHeight() 复位。
+  // W3/Q204（改自定手柄；v49 置顶＋方向反转＋硬上限）：输入框自动增高（min 2 行 52px*fs / max 超出滚动）＋卡片顶边拖拽条向上拖增高。
+  // 根因（v49）：composer 底锚定，拖下增高时整卡向上顶 → 观感反向；现把手移到 textarea 之上（卡片顶边），向上拖增高、向下拖缩小；
+  // 最高硬上限 maxH = min(40vh, 360px*--ui-fs)（大屏不再无限增高；拖到上限停住、文本内部滚动）；发送/清空 resetPromptHeight() 复位。
   let promptManualH = 0,
     promptAutoH = 0,
-    promptAutoGrowing = false;
-  function autoGrowPrompt() {
+    promptAutoGrowing = false,
+    promptDragging = null;
+  function promptLimits() {
     const el = $("prompt");
-    if (!el) return;
     const cs = getComputedStyle(el);
     const minH = parseFloat(cs.minHeight) || 52;
-    const maxH = Math.max(minH, Math.round(window.innerHeight * 0.4));
+    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-fs")) || 1;
+    const maxH = Math.max(minH, Math.min(Math.round(window.innerHeight * 0.4), Math.round(360 * fs)));
+    return { el, minH, maxH };
+  }
+  function autoGrowPrompt() {
+    const { el, minH, maxH } = promptLimits();
     promptAutoGrowing = true;
     el.style.height = "auto";
     const need = Math.min(Math.max(el.scrollHeight, minH, promptManualH), maxH);
@@ -3176,13 +3193,50 @@ export function mountConsole(document = globalThis.document, options = {}) {
     promptManualH = 0;
     autoGrowPrompt();
   }
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
+  function setPromptHeight(height) {
+    const { el, minH, maxH } = promptLimits();
+    const h = Math.min(Math.max(Math.round(height), Math.round(minH)), maxH);
+    promptManualH = h;
+    el.style.height = h + "px";
+    promptAutoH = h;
+    return h;
+  }
+  const promptResizeHandle = $("promptResizeHandle");
+  if (promptResizeHandle) {
+    const onPromptMove = (e) => {
+      if (!promptDragging) return;
+      // v49：向上拖动（clientY 减小）→ 高度增大；向下拖动（clientY 增大）→ 高度减小（范围 minH..maxH=min(40vh,360px*fs)）。
+      setPromptHeight(promptDragging.startH - (e.clientY - promptDragging.startY));
+      e.preventDefault();
+    };
+    const endPromptDrag = () => {
+      if (!promptDragging) return;
+      try { promptResizeHandle.releasePointerCapture(promptDragging.pointerId); } catch {}
+      promptDragging = null;
+      document.body.classList.remove("chat-resizing");
+      window.removeEventListener("pointermove", onPromptMove);
+      window.removeEventListener("pointerup", endPromptDrag);
+      window.removeEventListener("pointercancel", endPromptDrag);
+    };
+    promptResizeHandle.addEventListener("pointerdown", (e) => {
+      if (e.button && e.button !== 0) return;
       const el = $("prompt");
-      if (!el || promptAutoGrowing) return;
-      const h = el.getBoundingClientRect().height;
-      if (h > 0 && Math.abs(h - promptAutoH) > 3) promptManualH = h;
-    }).observe($("prompt"));
+      promptDragging = { startY: e.clientY, startH: el.getBoundingClientRect().height, pointerId: e.pointerId };
+      try { promptResizeHandle.setPointerCapture(e.pointerId); } catch {}
+      document.body.classList.add("chat-resizing");
+      window.addEventListener("pointermove", onPromptMove);
+      window.addEventListener("pointerup", endPromptDrag);
+      window.addEventListener("pointercancel", endPromptDrag);
+      e.preventDefault();
+    });
+    promptResizeHandle.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      const el = $("prompt");
+      // v49：ArrowUp 增高、ArrowDown 减小（与向上拖增高一致）。
+      setPromptHeight(el.getBoundingClientRect().height + (e.key === "ArrowUp" ? 24 : -24));
+    });
+    promptResizeHandle.addEventListener("dblclick", resetPromptHeight);
   }
   $("prompt").addEventListener("input", autoGrowPrompt);
   $("prompt").addEventListener("change", autoGrowPrompt);
@@ -3363,7 +3417,10 @@ export function mountConsole(document = globalThis.document, options = {}) {
   }
   function syncSendState() {
     const busy = selectedVideos.some(v => v && v.status === "processing");
-    $("sendChat").disabled = busy || !chatModelReady;
+    // v48：没有可发送内容（空白 prompt 且无图片、无 ready 视频）时禁用发送 → 呈 v47 灰圆 1px 边线灰态（可辨、不误导为可用）。
+    // 发送语义（onsubmit 早退/请求体构造）不变；仅按钮可用态。
+    const hasContent = $("prompt").value.trim().length > 0 || selectedImages.length > 0 || selectedVideos.some(v => v && v.status === "ready");
+    $("sendChat").disabled = busy || !chatModelReady || !hasContent;
   }
   function syncChatMediaControls() {
     const { allowImage, allowVideo, allowAudio, maxImages, maxVideos, videoFps, videoMaxFrames } = chatMediaLimits;
@@ -3798,6 +3855,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       : text;
     requestChat.push({ role: "user", content });
     message("user", content);
+    // v48：清空输入＋附件（clearSelectedMedia 末尾 syncSendState）→ 发送按钮回到禁用灰态；发送语义不变。
     $("prompt").value = ""; clearSelectedMedia(); paintPromptCount(); resetPromptHeight();
     const out = message("assistant", "等待响应 / 休眠时正在唤醒…");
     const think = document.createElement("details");
@@ -3980,6 +4038,8 @@ export function mountConsole(document = globalThis.document, options = {}) {
     } finally {
       controller.abort();
       if (abort === controller) abort = null;
+      // v48：请求结束复原按钮显示前重算可用态（发送后已清空→禁用；中途失败有内容→仍可重试）。
+      syncSendState();
       $("sendChat").hidden = false;
       $("cancel").hidden = true;
     }
@@ -4114,6 +4174,19 @@ export function mountConsole(document = globalThis.document, options = {}) {
     $("startHarness").hidden = false;
   });
   void checkSession();
+  // v45：monitor GPU 卡片 0.5s 实时刷新（独立 timer；互斥 hwRefreshing；仅 monitor 可见页；dispose 清理）。
+  let hwRefreshing = false;
+  async function refreshHardwareOnce() {
+    if (hwRefreshing || disposed) return;
+    hwRefreshing = true;
+    try { await refreshHardware(); } finally { hwRefreshing = false; }
+  }
+  const hardwareTimer = setInterval(() => {
+    if (disposed || authState !== "authenticated" || hwRefreshing) return;
+    if (current !== "monitor" || $("monitorLiveView").hidden) return;
+    if (document.visibilityState === "hidden") return;
+    refreshHardwareOnce().catch(() => {});
+  }, 500);
   const refreshTimer = setInterval(async () => {
     if (authState !== "authenticated" || refreshing || disposed) return;
     refreshing = true;
@@ -5265,7 +5338,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       );
       if (history.at(-1)?.time !== data.time) {
         history.push({ time: data.time, util: g.util, memory });
-        if (history.length > 60) history.shift();
+        if (history.length > 600) history.shift();
       }
       gpuHistory.set(g.uuid || g.index, history);
       const chart = el("div", "gpu-history");
@@ -5308,9 +5381,9 @@ export function mountConsole(document = globalThis.document, options = {}) {
       return card;
     });
     box.replaceChildren(...cards);
-    // Q112/A57：状态戳只保留「每 5 秒更新 · 时间」；引擎完整信息在顶栏徽标/溢出菜单，不再重复拼长 id。
+    // Q112/A57＋v45：状态戳「每 0.5 秒更新 · 时间」；引擎完整信息在顶栏徽标/溢出菜单，不再重复拼长 id。
     $("hardwareStamp").textContent =
-      data.unavailableReason || "每 5 秒更新 · " + new Date(data.time * 1000).toLocaleTimeString();
+      data.unavailableReason || "每 0.5 秒更新 · " + new Date(data.time * 1000).toLocaleTimeString();
     // Q134-②（新口径）：title 注本行使用卡（探针未标记则不加注）；GPU 区始终全量显示。
     $("hardwareStamp").title = (data.engine_id ? "引擎 " + data.engine_id : "本机直读") +
       (Array.isArray(data.gpu_row_ids) && data.gpu_row_ids.length
@@ -5923,6 +5996,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     monitorSizeObserver?.disconnect();
     monitorControlObserver?.disconnect();
     clearInterval(refreshTimer);
+    clearInterval(hardwareTimer);
     abort?.abort();
   };
 }

@@ -91,7 +91,7 @@ test("顶栏基础规则：#appHeader 可换行＋高度自适应（不再固定
     "max-height:none",
     "flex:0 0 auto",
     "gap:calc(8px * var(--ui-fs, 1))",
-    "padding:calc(8px * var(--ui-fs, 1)) 0",
+    "padding:calc(8px * var(--ui-fs, 1)) calc(16px * var(--ui-fs, 1))",
     "row-gap:calc(6px * var(--ui-fs, 1))",
     "white-space:normal",
   ]) {
@@ -104,9 +104,9 @@ test("顶栏基础规则：#appHeader 可换行＋高度自适应（不再固定
 
 test("#appHeader #title：可收缩＋省略号（不溢出压引擎选择器），文案仅页面名（Q87/A31 去重）", () => {
   const title = oneBlock(styleSrc, "#appHeader #title", (b) => b.includes("font-weight:500"));
-  // Q176/PANEL-v32 §G：标题改 flex:0 1 auto（不再撑满把引擎选择器推右），仍可收缩省略。
+  // 标题改 flex:0 0 auto（不再被压缩；超长仍由 max-width+ellipsis 截断），不再撑满把引擎选择器推右。
   for (const decl of [
-    "flex:0 1 auto",
+    "flex:0 0 auto",
     "min-width:0",
     "overflow:hidden",
     "text-overflow:ellipsis",
@@ -132,9 +132,10 @@ test("#appHeader #title：可收缩＋省略号（不溢出压引擎选择器）
 });
 
 test("Q112/A57+C362 引擎选择器/徽标：徽标单行截断（完整信息进 title），不压标题", () => {
-  // v37 改既有断言理由（K5/I4）：≥1600 媒体块新增 `.engine-picker{flex-wrap:wrap}` 同词命中，须限定基础块（含 min-width:0/flex:0 1 auto）。
+  // v37 改既有断言理由（K5/I4）：≥1600 媒体块新增 `.engine-picker{flex-wrap:wrap}` 同词命中，须限定基础块（含 min-width:0/flex:1 1 auto）。
+  // 改预期理由：picker 改 flex:1 1 auto 吸收顶栏剩余宽度，提示才可单行省略且 ⋯ 固定右端。
   const picker = oneBlock(styleSrc, ".engine-picker", (b) => b.includes("flex-wrap:wrap") && b.includes("min-width:0"));
-  for (const decl of ["flex:0 1 auto", "min-width:0", "max-width:100%", "flex-wrap:wrap"]) {
+  for (const decl of ["flex:1 1 0", "min-width:0", "max-width:100%", "flex-wrap:wrap"]) {
     assert.ok(picker.includes(decl), `.engine-picker 应含 ${decl}`);
   }
   // v37（K5/I4）：选择器包装不再收缩（flex:0 0 auto），避免 fs=2 下 select 溢出 label 撞 badge。
@@ -374,7 +375,7 @@ test("Q99/A43 手动档位与切回自动：sm75-ui-scale 优先、旧键 12–1
 
 test("Q99/A43 关键布局随 --ui-fs 缩放（顶栏/按钮/控件/卡片/表格/侧栏/主区）且 1920 基线数值不变", () => {
   const header = oneBlock(styleSrc, "#appHeader:not([hidden])", (b) => b.includes("min-height:calc(64px * var(--ui-fs, 1))"));
-  for (const decl of ["gap:calc(8px * var(--ui-fs, 1))", "row-gap:calc(6px * var(--ui-fs, 1))", "padding:calc(8px * var(--ui-fs, 1)) 0", "flex-wrap:wrap"]) {
+  for (const decl of ["gap:calc(8px * var(--ui-fs, 1))", "row-gap:calc(6px * var(--ui-fs, 1))", "padding:calc(8px * var(--ui-fs, 1)) calc(16px * var(--ui-fs, 1))", "flex-wrap:wrap"]) {
     assert.ok(header.includes(decl), `#appHeader 应含 ${decl}`);
   }
   assert.ok(styleSrc.includes("#appHeader > button, #appHeader .header-pstate button {display:inline-flex;") && styleSrc.includes("min-height:calc(32px * var(--ui-fs, 1))"), "顶栏按钮高度随缩放");
@@ -481,9 +482,9 @@ test("Q112/A57 引擎展示单源：engine_id===model 只显一个名字（下�
   assert.ok(appSrc.includes("const option = new Option(engineSelectLabel(e, { multi: rows.length > 1 }), e.engine_id);"), "下拉选项走 engineSelectLabel 去重");
 });
 
-test("Q112/A57 hardwareStamp 只显「每 5 秒更新 · 时间」（不再拼 · 引擎 engine_id），完整引擎进 title", () => {
+test("Q112/A57＋v45 hardwareStamp 只显「每 0.5 秒更新 · 时间」（不再拼 · 引擎 engine_id），完整引擎进 title", () => {
   const stampCall = appSrc.slice(appSrc.indexOf('$("hardwareStamp").textContent'), appSrc.indexOf('$("hardwareStamp").textContent') + 420);
-  assert.ok(stampCall.includes('"每 5 秒更新 · "'), "保留「每 5 秒更新 · 时间」");
+  assert.ok(stampCall.includes('"每 0.5 秒更新 · "'), "v45：状态戳改「每 0.5 秒更新 · 时间」");
   assert.ok(!stampCall.includes('" · 引擎 " + data.engine_id'), "状态戳不再拼接 · 引擎 <长 id>");
   assert.ok(!stampCall.includes("· 本机直读"), "状态戳不再追加 · 本机直读");
   // v27 改预期（PANEL-v27/Q134-②）：title 仍「引擎 <id>」/「本机直读」起头，仅追加 GPU 归属口径注（row/host），
@@ -558,7 +559,7 @@ test("Q112/A57 KPI strip：liveSummary 独立成条，分组/等宽数字/0 值�
   assert.ok(summarySrc.includes(".group + .group{border-left:1px solid var(--line"), "分组之间分隔线");
   assert.ok(summarySrc.includes("font-variant-numeric:tabular-nums"), "等宽数字 tabular-nums");
   assert.ok(summarySrc.includes(".reading b[data-zero=\"1\"]{color:var(--muted"), "0 值弱化样式");
-  assert.ok(summarySrc.includes('if (Number.isFinite(data[key]) && Math.abs(data[key]) < 1e-9) value.dataset.zero = "1";'), "render 为 0 值打 data-zero 标记");
+  assert.ok(summarySrc.includes('if (Number.isFinite(raw) && Math.abs(raw) < 1e-9) value.dataset.zero = "1";'), "render 为 0 值打 data-zero 标记（raw=host 派生值或 data[key]）");
   assert.ok(summarySrc.includes("else delete value.dataset.zero;"), "非 0 值清除弱化标记");
   assert.ok(summarySrc.includes(".item[data-metric=prefill]{--label-width:2.2em;--number-width:calc(3ch + 1em);--unit-width:2.5em}"), "预填 2 字标签列 + 单位列保留");
   assert.ok(summarySrc.includes(".item[data-metric=decode]{--label-width:2.2em;--number-width:calc(3ch + 1em);--unit-width:2.5em}"), "解码 2 字标签列 + 单位列保留");

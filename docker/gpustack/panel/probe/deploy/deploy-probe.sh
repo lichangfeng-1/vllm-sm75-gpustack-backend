@@ -470,7 +470,7 @@ else:
     if data is not None:
         add(data.get("schema") == "sm75.probe.bundle.v1", "schema = sm75.probe.bundle.v1", str(data.get("schema")))
         add(data.get("probe_version") == "1.1.0", "probe_version = 1.1.0", str(data.get("probe_version")))
-        add(data.get("package_version") == "1.1.0-r6b", "package_version = 1.1.0-r6b", str(data.get("package_version")))
+        add(data.get("package_version") == "1.1.0-r6c", "package_version = 1.1.0-r6c", str(data.get("package_version")))
         add(data.get("protocol") == "sm75.probe.v1", "protocol = sm75.probe.v1", str(data.get("protocol")))
         add(data.get("panel_release") == "panel-v15", "panel_release = panel-v15", str(data.get("panel_release")))
         core = os.path.join(root, "probe_core.py")

@@ -27,12 +27,14 @@ test("w1-① P0-1/P0-2 测试页 iframe 外壳：style[data-sm75-theme] 注入�
   const speedHtml = "<html><head><title>t</title></head><body><div class=\"container\"><h1>大模型 Prefill & Decode 性能测试工具<button id=\"langToggle\">English</button></h1><div style=\"background: #fffbf0\">banner <a href=\"LLM_Speed_Test_v3_Leaderboard.html\">查看测速排行榜</a></div></div></body></html>";
   const outS = applySpeedtestPage(speedHtml, defaults, { prefix: "/bench-app/speedtest", engine: "" });
   assert.ok(outS.includes('<style data-sm75-theme data-sm75-bench-shell>'), "speedtest 注入静态主题样式（带外壳标记）");
-  // v41 改既有断言理由（Q201 用户批注「这个测速原来的标头呢？」）：h1 标头恢复显示，仅隐藏 English 按钮/黄色 banner/排行榜。
-  for (const sel of ["body:has(#backendUrl) #langToggle", 'fffbf0', 'a[href*="Leaderboard"]', "data-sm75-benchmark-notice"]) {
-    assert.ok(outS.includes(sel), "speedtest 隐藏 English 按钮/黄色 banner/排行榜：" + sel);
+  // v44 改既有断言理由（用户批注「吞吐测试页上半截没了」）：恢复原页上半截——h1/#langToggle/黄色横幅/排行榜链接均不隐藏；
+  // 壳主题仍注入；仅隐藏手填 API 输入区（.form-group:has(#apiUrl) 等），不再隐藏 .api-selector/#apiDescription。
+  for (const sel of ["body:has(#backendUrl) #langToggle", 'body:has(#backendUrl) .container>div[style*="fffbf0"]', 'body:has(#backendUrl) a[href*="Leaderboard"]', "data-sm75-benchmark-notice", "body:has(#backendUrl) .container>h1"]) {
+    assert.ok(!outS.includes(sel), "speedtest 不再隐藏原页上半截元素：" + sel);
   }
-  const hideRule = outS.slice(outS.indexOf("body:has(#backendUrl) #langToggle"), outS.indexOf("{display:none!important}") + 25);
-  assert.ok(!hideRule.includes(".container>h1"), "Q201：h1 标头不再列入 display:none 隐藏组（恢复显示）");
+  assert.ok(!outS.includes(".api-selector,#apiDescription"), "手填隐藏样式不再包含 .api-selector/#apiDescription");
+  assert.ok(outS.includes(".form-group:has(#apiUrl)") && outS.includes(".form-group:has(#apiKey)"), "仍隐藏手填 API 输入区（#apiUrl/#apiKey）");
+  assert.ok(outS.includes("body:has(#backendUrl) .container{max-width:100%!important"), "壳布局样式保留（container 100%）");
   assert.ok(outS.includes("body h1{font-size:calc(18px*var(--ui-fs,1))!important"), "h1-h3 统一 18px 随缩放（恢复后的 h1 走 18px*fs 层级）");
   assert.ok(outS.includes("border-radius:calc(8px*var(--ui-fs,1))!important"), "控件圆角 8px 随缩放");
   assert.ok(outS.includes("min-height:calc(36px*var(--ui-fs,1))!important"), "控件高 36px 随缩放");
@@ -43,8 +45,10 @@ test("w1-① P0-1/P0-2 测试页 iframe 外壳：style[data-sm75-theme] 注入�
   const sqlHtml = "<html><head></head><body><header><div class=\"header-title\"><h1>LLM SQL Local Benchmark</h1><p>1:1 本地独立测试模块</p></div></header><section class=\"config-card\"><h3><strong>Quick Start</strong></h3><ol><li>x</li></ol></section></body></html>";
   const outQ = applySqlPage(sqlHtml, defaults, { prefix: "/bench-app/sql", engine: "" });
   assert.ok(outQ.includes('<style data-sm75-theme data-sm75-bench-shell>'), "SQL 注入静态主题样式");
-  assert.ok(outQ.includes("body:has(#api-endpoint)>header .header-title h1{display:none!important}"), "SQL 隐藏大标题");
-  assert.ok(outQ.includes("section.config-card:has(>h3 strong) ol{font-size:calc(11px*var(--ui-fs,1))!important"), "SQL Quick Start 降级小字");
+  assert.ok(!outQ.includes("header-title h1{display:none") && !outQ.includes("body:has(#api-endpoint)>header"), "SQL 头部恢复（不再隐藏 h1/压缩 header）");
+  // v46：SQL 不注入 common/QuickStart 扁平覆写，保留原页 javier 样式；仅 style 标记＋手填隐藏/note。
+  for (const banned of ["body h1{font-size:calc(18px", "section.config-card:has(>h3 strong)", "body:has(#api-endpoint)>header", "header-title h1{display:none"]) assert.ok(!outQ.includes(banned), "SQL 壳不得扁平覆写原页：" + banned);
+  assert.ok(outQ.includes("data-sm75-hide-handfill") && outQ.includes("data-sm75-test-note"), "SQL 仍注入手填隐藏与 note");
   // iframe 外套 .iframe-shell（P0 结构）
   assert.ok(htmlSrc.includes('<div class="iframe-shell">'), "index.html 测试 iframe 加 .iframe-shell 外壳");
   assert.equal((htmlSrc.match(/<div class="iframe-shell">/g) || []).length, 2, "speedtest/sql 两 iframe 各有外壳");
@@ -158,7 +162,8 @@ test("w1-⑥ 快速会话布局（v41 改既有断言理由：Q203+Q206 用户�
   assert.ok(bottom.includes("max-width: none;") && bottom.includes("margin: 0;") && bottom.includes("padding: 0 var(--chat-gutter) calc(12px * var(--ui-fs, 1));"), "输入区同 --chat-gutter 左对齐满宽（无 max-width/margin auto）");
   assert.ok(styleSrc.includes("padding: calc(16px * var(--ui-fs, 1)) var(--chat-gutter);"), "消息列同 --chat-gutter（与输入卡左右边缘一致）");
   const dock = styleSrc.slice(styleSrc.indexOf("#chat .chat-dock {"), styleSrc.indexOf("}", styleSrc.indexOf("#chat .chat-dock {")) + 1);
-  assert.ok(dock.includes("border-top: 1px solid var(--chat-border-l2)") && dock.includes("margin-top: calc(8px * var(--ui-fs, 1))"), "状态条与输入区层级分隔保留");
+  // （改既有断言理由：统计/状态行移到输入卡外下方成独立行——去顶边框、间距 6px*fs；层级仍由卡下位置区分）
+  assert.ok(dock.includes("border-top: 0;") && dock.includes("margin-top: calc(6px * var(--ui-fs, 1))"), "状态行在输入卡下方（无顶边框）");
   const pill = styleSrc.slice(styleSrc.indexOf("#chat .chat-status-pill {"), styleSrc.indexOf("}", styleSrc.indexOf("#chat .chat-status-pill {")) + 1);
   assert.ok(!pill.includes("white-space: nowrap") && !pill.includes("text-overflow: ellipsis") && !pill.includes("overflow: hidden"), "状态 pills 不截断（完整显示优先）");
   assert.ok(pill.includes("font-variant-numeric: tabular-nums"), "tabular-nums 保留");

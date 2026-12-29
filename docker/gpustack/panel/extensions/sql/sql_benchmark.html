@@ -1598,7 +1598,43 @@
 
         @media(min-width:1260px){ :root { --heatmap-cell-w: 27.92px; } }
 
-    </style>
+    
+        /* ===== sm75-v46（Q221）：think-fork 视觉对齐＋细节打磨＋暗色主题（CSS-only；保留 V1.2.6 JS/补丁） ===== */
+        /* 1) 亮色细节打磨（javier 风格基础上升级） */
+        header .version-tag { padding: 3px 9px; border-radius: 999px; background: var(--primary-glow); border: 1px solid var(--border-color); color: var(--primary); font-size: 0.42em; vertical-align: middle; }
+        .config-card, .stat-card { transition: box-shadow .2s ease, transform .2s ease; }
+        .config-card:hover { box-shadow: 0 10px 26px rgba(0, 51, 124, 0.08); }
+        .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 51, 124, 0.09); }
+        .btn { transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease, border-color .18s ease; }
+        .btn:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+        .api-option { transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+
+        /* 2) 暗色主题（html[data-sm75-color-mode="dark"] 由面板壳 syncFrameAppearance 同步） */
+        html[data-sm75-color-mode="dark"] {
+            --primary: #7aa7ff; --primary-glow: rgba(122, 167, 255, 0.16); --success: #5fd39c; --warning: #f0b05e; --danger: #ef7b7b; --info: #6bc7e8;
+            --text-color: #e8f0ff; --text-muted: rgba(190, 208, 238, 0.72); --bg-color: #0b1220; --border-color: rgba(122, 167, 255, 0.22); --card-bg: rgba(18, 27, 44, 0.92);
+        }
+        html[data-sm75-color-mode="dark"] body {
+            background: radial-gradient(1200px 340px at 20% -80px, rgba(60, 130, 255, 0.22), transparent 65%),
+                        radial-gradient(900px 280px at 90% -120px, rgba(40, 190, 220, 0.16), transparent 60%),
+                        linear-gradient(180deg, #0a111d 0, #0d1626 220px, #0a1220);
+            color: var(--text-color);
+        }
+        html[data-sm75-color-mode="dark"] :is(.config-card, .stat-card, .panel, .question-card, .modal-content, .result-section, .comparison-section, .history-content, .notes-panel, .detail-dialog) {
+            background-color: var(--card-bg) !important; border-color: var(--border-color) !important; color: var(--text-color) !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+        html[data-sm75-color-mode="dark"] :is(input, select, textarea) { background-color: rgba(10, 18, 32, 0.9) !important; color: var(--text-color) !important; border-color: var(--border-color) !important; }
+        html[data-sm75-color-mode="dark"] .btn-primary { background-color: #3f6fd8 !important; color: #fff !important; }
+        html[data-sm75-color-mode="dark"] .btn-primary:hover:not(:disabled) { background-color: #5485ef !important; }
+        html[data-sm75-color-mode="dark"] .btn-secondary { background-color: rgba(122, 167, 255, 0.12) !important; color: var(--text-color) !important; border-color: var(--border-color) !important; }
+        html[data-sm75-color-mode="dark"] .btn-secondary:hover:not(:disabled) { background-color: rgba(122, 167, 255, 0.2) !important; }
+        html[data-sm75-color-mode="dark"] .api-option { background-color: rgba(10, 18, 32, 0.8) !important; border-color: var(--border-color) !important; color: var(--text-color) !important; }
+        html[data-sm75-color-mode="dark"] .api-option.active { background-color: rgba(122, 167, 255, 0.22) !important; border-color: var(--primary) !important; }
+        html[data-sm75-color-mode="dark"] :is(.result-table th, .matrix-table th, table th) { background-color: rgba(122, 167, 255, 0.12); color: var(--text-color); }
+        html[data-sm75-color-mode="dark"] :is(.result-table td, table td) { border-color: var(--border-color); }
+        html[data-sm75-color-mode="dark"] .matrix-cell { background-color: rgba(122, 167, 255, 0.12); }
+        html[data-sm75-color-mode="dark"] #results tr:nth-child(even) { background-color: rgba(122, 167, 255, 0.05); }
+</style>
 
 </head>
 

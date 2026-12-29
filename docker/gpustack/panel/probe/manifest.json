@@ -1,13 +1,13 @@
 {
   "schema": "sm75.probe.bundle.v1",
   "probe_version": "1.1.0",
-  "package_version": "1.1.0-r6b",
+  "package_version": "1.1.0-r6c",
   "protocol": "sm75.probe.v1",
   "panel_release": "panel-v15",
-  "probe_core_sha256": "988e5abc9f49b10f4582f0fc9ea28eac046a2e6612d3fa2a01b0b2af75ce5df0",
+  "probe_core_sha256": "8c4585e212c73106452fb36d285eede36ecb8599c3d9e0bfd7be7d3e825e5a32",
   "p8": {
     "supervisor": "pstate-supervisor.sh",
-    "supervisor_sha256": "af0e098534d677ff5632f5ff3453f97b8bb007b67b4b08f6a6e1460073c794e0",
+    "supervisor_sha256": "5eef84119f91052453c9cb71b24416810659f8265af166035243aab11d923c57",
     "nvidia_pstated": {
       "file": "p8/nvidia-pstated",
       "version": "1.0.9",
@@ -20,8 +20,8 @@
   "files": [
     {
       "path": "README.md",
-      "sha256": "82d4351e33cdb19080bab8393c8a3f6fecbcd357d1ba05a08bd968c2935afeca",
-      "size": 19102,
+      "sha256": "9520011e7bccace04f982b94576276e6c41ccf78eeca319ee202a81e6381b240",
+      "size": 20163,
       "baked_in_engine": false
     },
     {
@@ -38,19 +38,19 @@
     },
     {
       "path": "deploy/README.md",
-      "sha256": "0318e3240d74f176896d8f88c32d4dcccd0ba16b5af030fffe38d79b19fff39a",
-      "size": 6424,
+      "sha256": "478e1dfb7bea1d243a1c061e767420c83c06092eba4a19a743d65e578accb72f",
+      "size": 6478,
       "baked_in_engine": false
     },
     {
       "path": "deploy/build-manifest.sh",
-      "sha256": "c54a111863b4d3f80b54a81d09635d384c61501a793c7436bb5be159f6f51bb4",
+      "sha256": "a56c41b87bb293ceb95a9f06416ce19d3e70e45a639a07387c422557bbdd2e53",
       "size": 5793,
       "baked_in_engine": false
     },
     {
       "path": "deploy/deploy-probe.sh",
-      "sha256": "2bf141199b2e81ae82d7ae22d94f0d9a710276874aa06b135722907e8dc060ef",
+      "sha256": "2f9ae7b04ed045f720b4c7b83b5c5171f1ac6d61d40698ef0652d22f6b676e56",
       "size": 62697,
       "baked_in_engine": false
     },
@@ -93,14 +93,14 @@
     },
     {
       "path": "probe_core.py",
-      "sha256": "988e5abc9f49b10f4582f0fc9ea28eac046a2e6612d3fa2a01b0b2af75ce5df0",
-      "size": 51035,
+      "sha256": "8c4585e212c73106452fb36d285eede36ecb8599c3d9e0bfd7be7d3e825e5a32",
+      "size": 51103,
       "baked_in_engine": true
     },
     {
       "path": "pstate-supervisor.sh",
-      "sha256": "af0e098534d677ff5632f5ff3453f97b8bb007b67b4b08f6a6e1460073c794e0",
-      "size": 6281,
+      "sha256": "5eef84119f91052453c9cb71b24416810659f8265af166035243aab11d923c57",
+      "size": 7152,
       "baked_in_engine": true
     },
     {
@@ -141,14 +141,14 @@
     },
     {
       "path": "tests/test_deploy_probe.sh",
-      "sha256": "47ab59c5f73032a3575f1497da334ffd84ea73f441c72caf66e4ed7b674cc00d",
-      "size": 42644,
+      "sha256": "88211bb34db4f9a20f77295858ac7ec152d537afd0b7c73c25e373f9e1bce8d1",
+      "size": 42646,
       "baked_in_engine": false
     },
     {
       "path": "tests/test_p8_supervisor.sh",
-      "sha256": "885b27d5680db19170e58a1a76ef1350ac025a84d89187e5bf4db8c429fec878",
-      "size": 7151,
+      "sha256": "2c28dd4c7fb4a4e957a01468c89cc4729948f0d2ddf24edff692363223f33d3e",
+      "size": 7773,
       "baked_in_engine": false
     },
     {
@@ -195,8 +195,8 @@
     },
     {
       "path": "tests/test_probe_startup_args.py",
-      "sha256": "41d5105e7a9f620941cb2aceda039c7c78680af5e7a0c1ed9946466f794e6c5a",
-      "size": 10449,
+      "sha256": "95edf101ca37d6b56d529772fd7e4caa1902b6712af9f996a51d6277764c2df1",
+      "size": 10658,
       "baked_in_engine": false
     }
   ],

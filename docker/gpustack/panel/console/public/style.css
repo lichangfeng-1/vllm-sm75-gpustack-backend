@@ -2673,11 +2673,11 @@ body > main > #harness:not([hidden]) {padding:0;}
   display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:calc(8px * var(--ui-fs, 1));row-gap:calc(6px * var(--ui-fs, 1));
   position:relative;
   height:auto;min-height:calc(64px * var(--ui-fs, 1));max-height:none;flex:0 0 auto;
-  margin:0;padding:calc(8px * var(--ui-fs, 1)) 0;border-bottom:1px solid var(--line);
+  margin:0;padding:calc(8px * var(--ui-fs, 1)) calc(16px * var(--ui-fs, 1));border-bottom:1px solid var(--line);
   overflow:visible;white-space:normal;
 }
 /* Q176/PANEL-v32 §G：顶栏全部靠左（标题 flex:0 1 auto 不再撑满把引擎选择器推右；无 margin-left:auto 右推）。 */
-#appHeader #title {flex:0 1 auto;min-width:0;max-width:min(38%, calc(420px * var(--ui-fs, 1)));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(16px * var(--ui-fs, 1));font-weight:500;line-height:calc(24px * var(--ui-fs, 1));}
+#appHeader #title {flex:0 0 auto;min-width:0;max-width:min(38%, calc(420px * var(--ui-fs, 1)));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(16px * var(--ui-fs, 1));font-weight:500;line-height:calc(24px * var(--ui-fs, 1));}
 #appHeader > button, #appHeader .header-pstate button {display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;height:auto;min-height:calc(32px * var(--ui-fs, 1));min-width:calc(30px * var(--ui-fs, 1));max-width:none;margin:0;padding:calc(4px * var(--ui-fs, 1)) calc(7px * var(--ui-fs, 1));font-size:calc(16px * var(--ui-fs, 1));line-height:calc(22px * var(--ui-fs, 1));border-radius:calc(7px * var(--ui-fs, 1));}
 #appHeader #taskToggle {gap:4px;font-size:calc(15px * var(--ui-fs, 1));}
 #appHeader #taskCount {font-size:calc(13px * var(--ui-fs, 1));font-variant-numeric:tabular-nums;}
@@ -2848,7 +2848,7 @@ body > main > #harness:not([hidden]) {padding:0;}
 }
 /* PANEL-v32 §C/§E：顶栏监控引擎自动匹配提示；PANEL-v34（Q182 R4）：允许换行完整显示（去 360px 截断/省略号），
    不得吞「（可手动选择）」等关键提示；全文同时写入 title/aria-label。 */
-.engine-auto-hint { flex:0 1 auto; min-width:0; max-width:min(100%, calc(420px * var(--ui-fs, 1))); white-space:normal; overflow-wrap:anywhere; line-height:1.35; font-size:calc(12px * var(--ui-fs, 1)); color:var(--muted); }
+.engine-auto-hint { flex:1 1 auto; min-width:0; max-width:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.35; font-size:calc(12px * var(--ui-fs, 1)); color:var(--muted); }
 .engine-auto-hint[hidden] { display:none; }
 /* PANEL-v32 §B/§H：3 测试页统一配置卡片条（屏蔽手填 API；未配置统一占位）。 */
 .test-card-bar { display:flex; align-items:center; flex-wrap:wrap; gap:calc(8px * var(--ui-fs, 1)); row-gap:calc(6px * var(--ui-fs, 1)); margin:0 0 calc(12px * var(--ui-fs, 1)); padding:calc(8px * var(--ui-fs, 1)) calc(12px * var(--ui-fs, 1)); border:1px solid var(--line); border-radius:calc(10px * var(--ui-fs, 1)); background:var(--card); }
@@ -2942,7 +2942,7 @@ img,iframe,video,canvas{max-width:100%;}
 @media (max-width:900px){:root{--sm75-sidebar-w:calc(160px * var(--ui-fs, 1));}}
 
 /* Q75 MULTI-ENGINE：顶栏引擎选择器与当前引擎徽标（固定位置，单/多引擎均显示） */
-.engine-picker { display:flex; align-items:center; flex-wrap:wrap; gap:calc(6px * var(--ui-fs, 1)); row-gap:calc(4px * var(--ui-fs, 1)); flex:0 1 auto; min-width:0; max-width:100%; }
+.engine-picker { display:flex; align-items:center; flex-wrap:wrap; gap:calc(6px * var(--ui-fs, 1)); row-gap:calc(4px * var(--ui-fs, 1)); flex:1 1 0; min-width:0; max-width:100%; }
 .engine-select-wrap { display:inline-flex; align-items:center; gap:calc(4px * var(--ui-fs, 1)); flex:0 0 auto; min-width:0; max-width:100%; margin:0; font-size:calc(13px * var(--ui-fs, 1)); color:var(--muted); white-space:nowrap; }
 .engine-select-label { font-weight:500; flex:0 0 auto; }
 #engineSelect { height:calc(32px * var(--ui-fs, 1)); max-width:calc(200px * var(--ui-fs, 1)); min-width:0; flex:0 1 auto; padding:calc(2px * var(--ui-fs, 1)) calc(22px * var(--ui-fs, 1)) calc(2px * var(--ui-fs, 1)) calc(8px * var(--ui-fs, 1)); font-size:calc(13px * var(--ui-fs, 1)); border:1px solid var(--line); border-radius:calc(7px * var(--ui-fs, 1)); background:var(--field); color:var(--ink); text-overflow:ellipsis; }
@@ -3038,7 +3038,7 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
    运行配置/P 态/日志/退出/后台任务收进菜单，全部保持原 ID 与处理器。
    Q176/PANEL-v32 §G：面板相对锚定到 ⋯ 按钮容器（#headerOverflowWrap），不再绝对停靠顶栏右缘；
    尺寸随 --ui-fs / vw 缩放，四视口（1440/1920/2560/3840）× 缩放档位不盖住头部元素。 */
-.header-overflow-wrap { position:relative; display:inline-flex; align-items:center; flex:0 0 auto; margin-left:0; }
+.header-overflow-wrap { position:relative; display:inline-flex; align-items:center; flex:0 0 auto; margin-left:auto; }
 .header-overflow-panel {
   position:absolute;
   top:calc(100% + calc(4px * var(--ui-fs, 1)));
@@ -3246,8 +3246,17 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
   justify-content: space-between;
   gap: 6px 12px;
   position: relative;
-  /* W3/Q203+Q206：工具栏收进输入卡内（卡顶行），不再悬在卡外形成散乱空行。 */
-  padding: calc(10px * var(--ui-fs, 1)) calc(14px * var(--ui-fs, 1)) 0;
+  /* W3/Q203+Q206：工具栏收进输入卡内；改为卡内底部行（左附件/生成参数，右模型/思考/发送；面板向上弹出）。 */
+  padding: 0 calc(14px * var(--ui-fs, 1)) calc(10px * var(--ui-fs, 1));
+}
+#chat .chat-right-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  min-width: 0;
+  margin-left: auto;
 }
 #chat .chat-mode-group,
 #chat .chat-attach-group {
@@ -3372,12 +3381,13 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
 #chat #chatForm {
   display: flex;
   flex-direction: column;
-  gap: calc(8px * var(--ui-fs, 1));
+  gap: calc(4px * var(--ui-fs, 1));
   border: 0;
   border-radius: var(--chat-radius-panel);
   background: var(--chat-input-bg);
   box-shadow: var(--chat-shadow);
-  padding: 0 0 calc(2px * var(--ui-fs, 1));
+  /* 输入卡顶部留白（输入框不贴圆角边沿）；底部由 .chat-controls 留白。 */
+  padding: calc(6px * var(--ui-fs, 1)) 0 calc(2px * var(--ui-fs, 1));
   overflow: visible;
 }
 #chat #chatImageList {
@@ -3391,15 +3401,15 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
 }
 #chat #chatImageList[hidden] { display: none; }
 #chat #prompt {
-  /* W3/Q204：自动增高（app.js autoGrowPrompt）+ 手动竖向拖高（resize:vertical）；min 2 行 / max 40vh 超出滚动。 */
-  resize: vertical;
+  /* W3/Q204（改自定手柄）：自动增高（app.js autoGrowPrompt）+ 自定拖拽手柄 #promptResizeHandle（resize:none，向下拖增高）；min 2 行 / max 40vh 超出滚动。 */
+  resize: none;
   border: 0;
   border-radius: 0;
   width: 100%;
   min-height: calc(52px * var(--ui-fs, 1));
   max-height: 40vh;
   overflow-y: auto;
-  padding: calc(4px * var(--ui-fs, 1)) calc(8px * var(--ui-fs, 1)) 0 calc(14px * var(--ui-fs, 1));
+  padding: calc(4px * var(--ui-fs, 1)) calc(14px * var(--ui-fs, 1)) calc(2px * var(--ui-fs, 1));
   background: transparent;
   color: var(--chat-label-primary);
   caret-color: var(--chat-send);
@@ -3415,8 +3425,8 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px 12px;
-  padding: calc(4px * var(--ui-fs, 1)) calc(8px * var(--ui-fs, 1)) calc(8px * var(--ui-fs, 1)) calc(14px * var(--ui-fs, 1));
+  gap: 6px 8px;
+  padding: 0;
 }
 #chat .composer-actions .composer-count {
   display: inline-flex;
@@ -3455,36 +3465,45 @@ html[data-external-engine="1"] .header-overflow-profile { display:none !importan
 #chat .composer-actions #sendChat {
   display: grid;
   place-items: center;
-  width: calc(32px * var(--ui-fs, 1));
-  height: calc(32px * var(--ui-fs, 1));
+  width: calc(36px * var(--ui-fs, 1));
+  height: calc(36px * var(--ui-fs, 1));
   min-height: 0;
   padding: 0;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--chat-send);
   color: #ffffff;
-  font-size: calc(16px * var(--ui-fs, 1));
+  font-size: 0;
   line-height: 1;
   cursor: pointer;
-  transition: background-color 100ms ease;
+  transition: background-color 120ms ease, transform 100ms ease, box-shadow 120ms ease, opacity 120ms ease;
 }
+#chat .composer-actions #sendChat svg { display: block; width: calc(19px * var(--ui-fs, 1)); height: calc(19px * var(--ui-fs, 1)); }
 #chat .composer-actions #sendChat:hover:not(:disabled) {
   background: var(--chat-send-hover);
   border-color: transparent;
 }
-#chat .composer-actions #sendChat:disabled { opacity: 0.4; cursor: default; }
+#chat .composer-actions #sendChat:active:not(:disabled) { transform: scale(0.94); }
+/* 禁用态不再 opacity .4 隐形——浅灰实心圆＋清晰边线轮廓＋可见箭头（暗/浅主题 token 自动）。 */
+#chat .composer-actions #sendChat:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--chat-label-tertiary) 20%, transparent);
+  border-color: color-mix(in srgb, var(--chat-label-tertiary) 75%, transparent);
+  color: color-mix(in srgb, var(--chat-label-primary) 65%, transparent);
+  box-shadow: none;
+  cursor: not-allowed;
+}
 #chat .chat-dock {
+  /* 统计/状态行移到输入卡外下方（DSH 风格）；字数/Enter 提示同列展示（无孤立「就绪」空行：chatStats:empty 隐藏）。 */
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  min-height: calc(28px * var(--ui-fs, 1));
-  margin-top: calc(8px * var(--ui-fs, 1));
-  padding: calc(8px * var(--ui-fs, 1)) calc(12px * var(--ui-fs, 1)) calc(4px * var(--ui-fs, 1));
-  border-top: 1px solid var(--chat-border-l2);
+  gap: 2px 10px;
+  min-height: calc(22px * var(--ui-fs, 1));
+  margin-top: calc(6px * var(--ui-fs, 1));
+  padding: 0 calc(14px * var(--ui-fs, 1)) 0;
+  border-top: 0;
 }
-/* W3/Q203：状态条空且无热探测时整行收起（消除孤立「就绪」空行；有 pills 时照常显示）。 */
-#chat .chat-dock:has(#chatStats:empty):has(#chatProbe[hidden]) { display: none; }
 #chat #chatStats:empty { display: none; }
 #chat #chatStats {
   flex: 1 1 auto;
@@ -3685,14 +3704,15 @@ body {
   border-right-color: var(--glass-border);
   box-shadow: var(--glass-shadow-soft);
 }
-#appHeader {
+#appHeader:not([hidden]) {
   background: var(--glass-bg);
-  border-radius: var(--glass-radius-card);
-  border-bottom-color: var(--glass-border);
-  box-shadow: 0 0 0 1px var(--glass-border), var(--glass-shadow-soft);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: var(--glass-radius-card) !important;
+  box-shadow: var(--glass-shadow-soft);
+  margin: 0 0 calc(8px * var(--ui-fs, 1));
 }
 #liveSummary {
-  background: var(--glass-bg);
+  background: var(--glass-bg) !important;
   border-color: var(--glass-border) !important;
   border-radius: var(--glass-radius-card) !important;
   box-shadow: var(--glass-shadow-soft);
@@ -3765,7 +3785,6 @@ button:hover:not(:disabled) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--blu
   border-radius: var(--glass-radius-control);
   padding-right: calc(10px * var(--ui-fs, 1));
 }
-#chat .chat-dock { border-top-color: var(--glass-border); }
 #chat .chat-mode-group select:hover, #chat .chat-controls summary:hover, #chat .chat-attach-group #pickChatImages:hover:not(:disabled),
 #chat .chat-attach-group #chatVideos:hover:not(:disabled), #chat .chat-attach-group #clearChat:hover {
   background-color: var(--glass-bg-soft);
@@ -3790,3 +3809,104 @@ body .gpu-card, body .card, body .profile-card, body .hardware-card {
   border-radius: var(--glass-radius-card);
 }
 body .chat-parameter-panel { background: var(--glass-bg-strong) !important; }
+
+/* ===== PANEL-v44：顶栏“•••”溢出面板被 #liveSummary 遮挡 =====
+   W4 毛玻璃给 #appHeader 与 #liveSummary 都加了 backdrop-filter（各自新建同级层叠上下文）；
+   DOM 在后的 #liveSummary 盖住 #appHeader 内 z-index:90 的 .header-overflow-panel。
+   修法：#appHeader 自身 z-index:20（高于 auto 的 #liveSummary；#taskDrawer/.chat-parameter-panel 同 20 且在 DOM 后仍在上；dialog 顶层；毛玻璃/blur 回退分支不动）。 */
+#appHeader:not([hidden]) { z-index: 20; }
+
+/* ===== PANEL-v45：助手回复卡片气泡化（暗/浅，无 backdrop-filter；与 W4 毛玻璃协调） =====
+   #chat .message.assistant 原为透明无框（仅 margin/padding:2px 0）；改为卡片气泡：圆角/半透明底/细边/柔光阴影/内边距。
+   底用半透明实底 --glass-bg（不给每条消息加 backdrop-filter，遵守 W4 排除项语义与滚动性能）。thinking/message-meta/content 在气泡内布局不变。 */
+#chat .message.assistant {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 calc(16px * var(--ui-fs, 1));
+  padding: calc(12px * var(--ui-fs, 1)) calc(16px * var(--ui-fs, 1));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius-card);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow-soft);
+  overflow-wrap: anywhere;
+}
+
+/* ===== PANEL-v46：顶栏布局重排＋内边距（不贴框边沿） =====
+   依据 modern-web-guidance（toolbar/css-layout/typography）：一维行 flex-wrap；flex 简写；gap；min-width:0 允许长文本收缩；auto margin 推右；不固定高度/行高。
+   - #appHeader 横向 padding 16px*fs（玻璃圆角内留白，文字不顶边）；
+   - .engine-picker flex:1 1 auto 吸收剩余宽；#engineAutoHint 单行省略（全文仍在 title/aria-label）；
+   - .header-overflow-wrap margin-left:auto：⋯ 永远贴右（与标题/引擎同一行）；
+   - ≤1500px：提示 flex-basis:100% 独占第二行（picker 内换行），避免把 ⋯ 挤到第三行贴左。 */
+@media (max-width:1500px) {
+  #appHeader .engine-auto-hint { flex-basis:100%; }
+}
+
+/* ===== PANEL-v47：输入框仿 DSH 重排（底部行：左附件/生成参数，右模型/思考/发送；统计行在框下）＋明显拖高把手＋发送按钮三态 =====
+   布局：textarea 在上；#promptResizeHandle 横条手柄（向下拖动增高，范围 minH..40vh，双击复位）；#chat .chat-dock 移到 #chatForm 外下方。
+   依据 modern-web-guidance：form-fields-automatically-fit-contents（输入自适应+min/max 限高）、forms（IME-safe Enter 已保留）、toolbar（动作分组/溢出换行）、browser-ui-theming（自绘拖拽把手替代原生 resize 角标）。 */
+#chat .composer-resize-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(16px * var(--ui-fs, 1));
+  min-height: 0;
+  margin: 0;
+  padding: 0 calc(14px * var(--ui-fs, 1));
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: 999px;
+  transition: background-color 120ms ease;
+}
+#chat .composer-resize-handle:hover,
+#chat .composer-resize-handle:focus-visible { background: var(--chat-hover); outline: none; }
+#chat .composer-resize-grip {
+  display: block;
+  width: calc(44px * var(--ui-fs, 1));
+  height: calc(4px * var(--ui-fs, 1));
+  border-radius: 999px;
+  background: var(--chat-label-tertiary);
+  opacity: 0.8;
+  box-shadow:
+    0 calc(-6px * var(--ui-fs, 1)) 0 color-mix(in srgb, var(--chat-label-tertiary) 42%, transparent),
+    0 calc(6px * var(--ui-fs, 1)) 0 color-mix(in srgb, var(--chat-label-tertiary) 42%, transparent);
+}
+body.chat-resizing,
+body.chat-resizing * { cursor: ns-resize !important; user-select: none !important; }
+#chat .chat-dock .composer-count {
+  display: inline-flex;
+  margin: 0;
+  color: var(--chat-label-caption);
+  font-size: calc(12px * var(--ui-fs, 1));
+  line-height: calc(18px * var(--ui-fs, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#chat .chat-dock .composer-hint {
+  display: inline-flex;
+  margin: 0 0 0 auto;
+  color: var(--chat-label-caption);
+  font-size: calc(12px * var(--ui-fs, 1));
+  line-height: calc(18px * var(--ui-fs, 1));
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  #chat .chat-right-group { width: 100%; justify-content: space-between; }
+  #chat .chat-dock .composer-hint { display: none; }
+  #chat .chat-controls { padding-left: calc(10px * var(--ui-fs, 1)); padding-right: calc(10px * var(--ui-fs, 1)); }
+}
+
+/* 根因补充：动态主题 css() 注入 `main button:not(...){background:var(--field)!important;color:var(--ink)!important}` 与 `button.primary{...!important}`，
+   会压过基础 `#chat .composer-actions #sendChat`（非 !important）→ 发送按钮实际渲染成 var(--field) 灰底＋var(--ink) 深色箭头（启用/禁用都几乎看不出）；
+   这里用更高特异性 ID 选择器 + !important 恢复三态：启用=主色实心圆＋白箭头；hover=--chat-send-hover；禁用=灰圆＋清晰边线＋可辨箭头（opacity 1）。 */
+#chat .composer-actions #sendChat { background: var(--chat-send) !important; color: white !important; border-color: transparent !important; }
+#chat .composer-actions #sendChat:hover:not(:disabled) { background: var(--chat-send-hover) !important; border-color: transparent !important; }
+#chat .composer-actions #sendChat:active:not(:disabled) { transform: scale(0.94); }
+#chat .composer-actions #sendChat:disabled {
+  opacity: 1 !important;
+  background: color-mix(in srgb, var(--chat-label-tertiary) 20%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-label-tertiary) 75%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-label-primary) 65%, transparent) !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}

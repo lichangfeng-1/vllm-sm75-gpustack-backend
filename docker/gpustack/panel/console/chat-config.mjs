@@ -14,10 +14,12 @@ export function chatConfig(p){
 }
 export function harnessThinking(p){
  const cfg = chatConfig(p);
- // W3/Q205：qwen4（chat-template）支持 reasoning_effort 四档（DSH 词表子集）；
+ // W3/Q205＋v45：qwen4（chat-template）开放 DSH 完整 7 档并全映射到模板可接受值：
+ // 模板只接受 xhigh/medium/low（reasoning_effort=='high' 别名为 xhigh；其它值 raise）→ minimal→low、max→xhigh 归并；
+ // off→enable_thinking:false 且 omitWhenOff 不传 effort。
  // 其他带推理解析器的模型走 token-budget 模式：开放 DSH 全量 7 档（按模型/parser 能力声明，不写死仅 3 档）。
  if (cfg.thinkingParser === 'qwen4') return {
-   reasoningEfforts: {off:null, low:'low', high:'high', xhigh:'xhigh'},
+   reasoningEfforts: {off:null, minimal:'low', low:'low', medium:'medium', high:'high', xhigh:'xhigh', max:'xhigh'},
    compat: {thinkingFormat:'chat-template', chatTemplateKwargs:{
      enable_thinking:{$var:'thinking.enabled'}, reasoning_effort:{$var:'thinking.effort', omitWhenOff:true},
    }},

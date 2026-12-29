@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""启动参数单测（r5）：SM75_PROBE_INTERVAL_S 钳制 [1,4]＋engine.startup 启动参数白名单。
+"""启动参数单测（r5）：SM75_PROBE_INTERVAL_S 钳制 [0.5,4]（r6c 起下限 0.5）＋engine.startup 启动参数白名单。
 
 覆盖：
-  1) clamp_interval_s：0/0.5→1、5/999→4、2.5 原样、非法/空/NaN→2、越界与非法各写一行日志；
+  1) clamp_interval_s：0/0.25→0.5、5/999→4、0.5/2.5 原样、非法/空/NaN→2、越界与非法各写一行日志（r6c 起下限 0.5）；
   2) env_from_os：钳制值进 env 与帧 probe.interval_s；
   3) parse_startup_argv：--k=v 与 --k v、别名归一（--tp/--tensor-parallel-size 同键）、
      缺失→null、负数值（--max-model-len -1）、纯开关、model/draft-model basename、--api-key 脱敏；
@@ -40,8 +40,10 @@ class StubAdapter:
 class TestIntervalClamp(unittest.TestCase):
     def test_clamp_boundaries(self):
         l, log = mklog()
-        self.assertEqual(probe_core.clamp_interval_s("0", log=log), 1.0)
-        self.assertEqual(probe_core.clamp_interval_s("0.5", log=log), 1.0)
+        self.assertEqual(probe_core.clamp_interval_s("0", log=log), 0.5)
+        self.assertEqual(probe_core.clamp_interval_s("0.25", log=log), 0.5)
+        # r6c：0.5 起为界内，原样生效（面板 0.5s 轮询依赖）
+        self.assertEqual(probe_core.clamp_interval_s("0.5", log=log), 0.5)
         self.assertEqual(probe_core.clamp_interval_s("5", log=log), 4.0)
         self.assertEqual(probe_core.clamp_interval_s("999", log=log), 4.0)
         self.assertEqual(probe_core.clamp_interval_s("1", log=log), 1.0)
