@@ -10,7 +10,7 @@
 # Assets (checked against ASSETS-SHA256SUMS-v1.txt from the Release or --sums-file):
 #   vendor-lo26-v49.tar[.zst]     -> docker/gpustack/vendor/lo26      (inner SHA256SUMS verified)
 #   vendor-ipsenav-v49.tar[.zst]  -> docker/gpustack/vendor/ipsenav   (inner SHA256SUMS verified)
-#   harness: pkg-v1.20 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
+#   harness: panel-v49 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
 #            dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz (renamed, sha 0cd7fb6d...)
 #
 # Usage: docker/gpustack/scripts/prefetch-panel-assets-v1.sh [options]
@@ -27,7 +27,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-pkg-v1.26-assets}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v49}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 BUILD_CTX="${BUILD_CTX:-$ROOT/.panel-build-ctx}"
 SUMS_FILE=""
@@ -35,7 +35,7 @@ ONLY="all"
 KEEP_CACHE=0
 DRY_RUN=0
 
-HARNESS_TAG="pkg-v1.20"
+HARNESS_TAG="panel-v49"
 HARNESS_ASSET="vendor-harness-0.3.0-rc.4.tar.gz"
 HARNESS_SHA="0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce"
 HARNESS_DEST_REL="docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz"
@@ -217,8 +217,8 @@ lo26_name=""
 ipsenav_name=""
 if [ "$ONLY" = "lo26" ] || [ "$ONLY" = "all" ] || [ "$ONLY" = "ipsenav" ]; then
   if [ -n "$SUMS_FILE" ]; then
-    lo26_name="$(find_asset '^vendor-lo26-v49\.tar(\.zst)?$')"
-    ipsenav_name="$(find_asset '^vendor-ipsenav-v49\.tar(\.zst)?$')"
+    lo26_name="$(find_asset '^vendor-lo26-v49[.]tar([.]zst)?$')"
+    ipsenav_name="$(find_asset '^vendor-ipsenav-v49[.]tar([.]zst)?$')"
   fi
 fi
 

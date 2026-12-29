@@ -3,7 +3,7 @@
 # public GitHub Release, verify sha256, docker load and assert the image Id/Size.
 # No build needed, no credentials needed.
 #
-# Release assets (default tag pkg-v1.26-assets):
+# Release assets (default tag panel-v49):
 #   ASSETS-SHA256SUMS-v1.txt             (sha256sum format; commented lines allowed)
 #   sm75-panel-v49.tar.gz.part-aa|ab|... (default --format gz; split -b 1900M)
 #   sm75-panel-v49.tar.part-aa|...       (only if --format raw)
@@ -23,7 +23,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-pkg-v1.26-assets}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v49}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 SUMS_FILE=""
 FORMAT="gz"
@@ -108,11 +108,11 @@ if [ -n "$PART_GLOB" ]; then
   done < <(cd "$ASSETS_DIR" 2>/dev/null && ls -1 $PART_GLOB 2>/dev/null | sort || true)
 elif [ -n "$SUMS_FILE" ]; then
   if [ "$FORMAT" = "gz" ]; then
-    re='^sm75-panel-v49\.tar\.gz\.part-'
-    single_re='^sm75-panel-v49\.tar\.gz$'
+    re='^sm75-panel-v49[.]tar[.]gz[.]part-'
+    single_re='^sm75-panel-v49[.]tar[.]gz$'
   else
-    re='^sm75-panel-v49\.tar\.part-'
-    single_re='^sm75-panel-v49\.tar$'
+    re='^sm75-panel-v49[.]tar[.]part-'
+    single_re='^sm75-panel-v49[.]tar$'
   fi
   while IFS= read -r f; do
     [ -n "$f" ] && parts+=("$f")

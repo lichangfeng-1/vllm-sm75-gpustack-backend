@@ -22,7 +22,7 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 
 ## Panel & Probe (standalone stack)
 
-- **Panel image** `sm75-panel:v49`: standalone container, no longer merged into the engine image; compose at [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml), full deployment guide at [docs/panel-deploy.md](docs/panel-deploy.md), stack notes and production differences at [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md), env template `.env.stack.example`. Three ways to get the image: Release `pkg-v1.26-assets` parts + `docker load` (`docker/gpustack/scripts/load-panel-image-v1.sh`, B1) / self-build (B2) / local copy.
+- **Panel image** `sm75-panel:v49`: standalone container, no longer merged into the engine image; compose at [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml), full deployment guide at [docs/panel-deploy.md](docs/panel-deploy.md), stack notes and production differences at [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md), env template `.env.stack.example`. Three ways to get the image: Release `panel-v49` parts + `docker load` (`docker/gpustack/scripts/load-panel-image-v1.sh`, B1) / self-build (B2) / local copy; from-zero guide: [docs/panel-deploy-from-zero.en.md](docs/panel-deploy-from-zero.en.md).
 - **Probe thin layer**: `docker/gpustack/panel/probe/` (`probe_core.py`, `sm75_engine_probe.py`, `deploy/deploy-probe.sh`; P8 artifacts under `probe/p8/`); frame protocol and fields in [docker/gpustack/panel/probe/README.md](docker/gpustack/panel/probe/README.md).
 - **RT upstream**: `fishensw/VLLM-SM75` v0.2.1 (commit `de34a498`) clean tree + probe r6c image.
 - **Integration**: engines register as GPUStack custom backends (fields in [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)); the probe reports frames to the panel.
@@ -32,7 +32,7 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 - Full tables: [docs/perf-sm75.md](docs/perf-sm75.md) — 8×Tesla T10 16 GiB (SM75, memory 7000 MHz); each table is bound to its listed test date and configuration.
 - **SM75 mainline** (2026-12-22 to 12-24 test records, DF2 speculative profile): 131072-tier panel prefill **1c 6,499.65 / 4c 6,564.16 tok/s**; prefill mean 1c 6,322.55 / 4c 6,935.18 tok/s.
 - **Pure-RT v0.2.1 + probe r6c**: not re-measured in this release; the 2026-12-25 record (v0.2.0.0 chain) is in [docs/engines/rt.md](docs/engines/rt.md).
-- Release comparison and upgrade notes: [docs/releases/pkg-v1.25-sm75.en.md](docs/releases/pkg-v1.25-sm75.en.md), [docs/releases/pkg-v1.25-rt.en.md](docs/releases/pkg-v1.25-rt.en.md) (items without a same-protocol run are marked "not measured in this release"; the previous [v1.24 SM75](docs/releases/pkg-v1.24-sm75.en.md) / [v1.24 RT](docs/releases/pkg-v1.24-rt.en.md) notes are kept).
+- Release comparison and upgrade notes: [docs/releases/pkg-v1.25-sm75-v0.1.7.en.md](docs/releases/pkg-v1.25-sm75-v0.1.7.en.md), [docs/releases/pkg-v1.25-rt-v0.2.1.en.md](docs/releases/pkg-v1.25-rt-v0.2.1.en.md) (items without a same-protocol run are marked "not measured in this release"; the previous [v1.24 SM75](docs/releases/pkg-v1.24-sm75.en.md) / [v1.24 RT](docs/releases/pkg-v1.24-rt.en.md) notes are kept).
 
 ## Quick Start
 
@@ -46,7 +46,7 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 curl -fL -o docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz \
-  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/pkg-v1.20/vendor-harness-0.3.0-rc.4.tar.gz
+  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/vendor-harness-0.3.0-rc.4.tar.gz
 cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
 python3 docker/gpustack/build-gpustack.py --iidfile /tmp/sm75-build.iid   # stages the whitelisted context and builds (prints COPY_SOURCES_OK)
 # stage context only, no build (mutually exclusive with --iidfile/--tag): python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx
@@ -61,14 +61,14 @@ Success markers: trailing `GATE_SUMMARY fails=0` and `BUILT sha256:…`; post-bu
 
 **B1 · one-command load (zero build, recommended)**
 
-1. From Release `pkg-v1.26-assets`, download `ASSETS-SHA256SUMS-v1.txt` and `sm75-panel-v49.tar.gz.part-*` (each part ≤1.9 GiB) into `<repo>/.panel-assets/` (or skip this step and let the step-2 script download them).
+1. From Release `panel-v49`, download `ASSETS-SHA256SUMS-v1.txt` and `sm75-panel-v49.tar.gz.part-*` (each part ≤1.9 GiB) into `<repo>/.panel-assets/` (or skip this step and let the step-2 script download them).
 2. `bash docker/gpustack/scripts/load-panel-image-v1.sh` (manual equivalent: `cat sm75-panel-v49.tar.gz.part-* | gzip -dc | docker load`).
 3. Fingerprint: `docker image inspect sm75-panel:v49 --format '{{.Id}} {{.Size}}'` → `sha256:56c834d2… 4925394359`.
 4. Start the panel:
 ```bash
 cd docker/gpustack/panel
 docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null || true
-cp .env.stack.example .env   # fill the required placeholders noted in the template
+cp .env.stack.example .env   # fill the required placeholders noted in the template (see docs/panel-deploy-from-zero.en.md §5, 4 required items)
 docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 # --no-deps: start the panel only, skipping search-stack dependencies such as firecrawl-api; without the search-stack images Firecrawl/SearXNG features are unavailable
 ```
@@ -83,7 +83,7 @@ docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .
 ```
 Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLUGIN_VERSION_OK`, `THREE_PLUGIN_SEED_OK`, `PRESET_DRIFT_CHECK_OK`, `VENV_IMPORTS_OK`. Script usage: [docker/gpustack/scripts/README.md](docker/gpustack/scripts/README.md).
 
-> **Prerequisites (stated plainly)**: `dsh-seed` and `vendor/{python,pnpm,node}` are bundled; `vendor/{lo26,ipsenav}` and `harness` come from Release assets via the B2 script (`harness` from `pkg-v1.20`, renamed as in `vendor/README.md`). B2 still needs network (`docker.m.daocloud.io/library/node:24-bookworm-slim` base image, apt `python3`/`pip`, two pip installs and `npm install`). Route B's 4 search-stack `build:` contexts (`./vendor/firecrawl`, `./vendor/firecrawl/apps/playwright-service-ts`, `./vendor/firecrawl/apps/nuq-postgres`, `./vendor/searxng`) are not in the repo: `docker load` the 4 images or provide the source trees first, then run `docker compose up -d --no-build --pull never` for the full stack (panel only: B1 step 4 with `--no-deps`; without the search-stack images Firecrawl/SearXNG features are unavailable). For the RT line, start from the upstream clean tree; model setup and env are in [docs/engines/rt.md](docs/engines/rt.md).
+> **Prerequisites (stated plainly)**: `dsh-seed` and `vendor/{python,pnpm,node}` are bundled; `vendor/{lo26,ipsenav}` and `harness` come from Release `panel-v49` assets via the B2 script (renamed as in `vendor/README.md`). B2 still needs network (`docker.m.daocloud.io/library/node:24-bookworm-slim` base image, apt `python3`/`pip`, two pip installs and `npm install`). Route B's 4 search-stack `build:` contexts (`./vendor/firecrawl`, `./vendor/firecrawl/apps/playwright-service-ts`, `./vendor/firecrawl/apps/nuq-postgres`, `./vendor/searxng`) are not in the repo: `docker load` the 4 images or provide the source trees first, then run `docker compose up -d --no-build --pull never` for the full stack (panel only: B1 step 4 with `--no-deps`; without the search-stack images Firecrawl/SearXNG features are unavailable). For the RT line, start from the upstream clean tree; model setup and env are in [docs/engines/rt.md](docs/engines/rt.md).
 
 ## Key Features
 
@@ -102,14 +102,15 @@ Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLU
 |---|---|
 | [docs/README.md](docs/README.md) | Docs index |
 | [docs/panel-deploy.md](docs/panel-deploy.md) | Standalone panel stack and probe deployment guide |
+| [docs/panel-deploy-from-zero.en.md](docs/panel-deploy-from-zero.en.md) | From-zero deployment guide: TL;DR + download/verify/load/.env/start/connect engines/FAQ ([中文](docs/panel-deploy-from-zero.md)) |
 | [docs/engines/sm75.md](docs/engines/sm75.md) | SM75 mainline: image, args/env, notes, final profiles |
 | [docs/engines/rt.md](docs/engines/rt.md) | Pure-RT: v0.2.1, probe r6c, panel integration |
 | [docs/engines/fl.md](docs/engines/fl.md) | fastllm line (archive notice) |
 | [docs/perf-sm75.md](docs/perf-sm75.md) | Full benchmark tables |
 | [docs/platform.md](docs/platform.md) | Platform screenshots |
 | [docs/tp4-4card.md](docs/tp4-4card.md) | 4×T10 TP4 compatible path |
-| [docs/releases/pkg-v1.25-sm75.en.md](docs/releases/pkg-v1.25-sm75.en.md) | v1.25 SM75 release notes ([中文](docs/releases/pkg-v1.25-sm75.md)) |
-| [docs/releases/pkg-v1.25-rt.en.md](docs/releases/pkg-v1.25-rt.en.md) | v1.25 RT release notes ([中文](docs/releases/pkg-v1.25-rt.md)) |
+| [docs/releases/pkg-v1.25-sm75-v0.1.7.en.md](docs/releases/pkg-v1.25-sm75-v0.1.7.en.md) | v1.25 SM75 release notes (v0.1.7; [中文](docs/releases/pkg-v1.25-sm75-v0.1.7.md)) |
+| [docs/releases/pkg-v1.25-rt-v0.2.1.en.md](docs/releases/pkg-v1.25-rt-v0.2.1.en.md) | v1.25 RT release notes (v0.2.1; [中文](docs/releases/pkg-v1.25-rt-v0.2.1.md)) |
 | [docs/releases/pkg-v1.24-sm75.en.md](docs/releases/pkg-v1.24-sm75.en.md) | v1.24 SM75 release notes ([中文](docs/releases/pkg-v1.24-sm75.md)) |
 | [docs/releases/pkg-v1.24-rt.en.md](docs/releases/pkg-v1.24-rt.en.md) | v1.24 RT release notes ([中文](docs/releases/pkg-v1.24-rt.md)) |
 | [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md) | Panel stack deployment |

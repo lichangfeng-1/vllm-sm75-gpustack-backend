@@ -11,7 +11,7 @@
 | 引擎 | fastllm（上游 ztxz16/fastllm v1.9.3；复现基线＝社区分支 `shenyan-008/fastllm` 的 `pr/qwen4-sm75-fp8-nvfp4-ssd-v5`@`1c5ffcf8a`，含 FP8×NVFP4／SSD prefix cache；入口 `python -m ftllm.cli server`） |
 | 镜像（现行） | `sm75-fastllm:v2-rebuild-v1-panel-v5`（`sha256:0fc5908e494e…`，约 47.1 GB；v5 分支一次编译＋post-W12 面板合并层，2026-12-26 重建、上卡 smoke 过）。历史链 `sm75-fastllm:v1-gpustack`（源码编译 ftllm＋`fl-entrypoint.sh`，`FLP_MODULE=ftllm.cli`）→ `…-panel-v1`（并入 SM75 面板）→ `…-panel-v2/v3`（历史文件，本仓已不含）tag 保留不删 |
 | 推荐硬件 | 4×Tesla T10 16 GiB（TP4 复现形态，2026-12-25 实测）；TP8 适配列为路线 |
-| 后端注册 | 字段形态同 [gpustack/backend-version-card-v1.md](../../gpustack/backend-version-card-v1.md)；**面板层不设 ENTRYPOINT，由后端版本键显式给入口**；具体版本名/镜像 tag 见 `pkg-v1.21-fl`／`pkg-v1.22-fl` Release 说明 |
+| 后端注册 | 字段形态同 [gpustack/backend-version-card-v1.md](../../gpustack/backend-version-card-v1.md)；**面板层不设 ENTRYPOINT，由后端版本键显式给入口**；具体版本名/镜像 tag 见该线历史发布说明（已归档，不再单独提供下载） |
 | 面板 | 与 SM75/RT 线同源控制台（`SM75_ENGINE_URL` 指向 FL 引擎端口） |
 
 ## 二、启动参数与环境变量
@@ -47,6 +47,6 @@
 
 ## 六、上游引用
 
-- **ztxz16/fastllm**：https://github.com/ztxz16/fastllm ，master（基线 tag v1.9.3），Apache License 2.0（NOTICE 已登记归属；`pkg-v1.21-fl` 起发布包显式署名）。
+- **ztxz16/fastllm**：https://github.com/ztxz16/fastllm ，master（基线 tag v1.9.3），Apache License 2.0（NOTICE 已登记归属；该线历史发布包起显式署名）。
 - **shenyan-008/fastllm**：https://github.com/shenyan-008/fastllm ——社区四卡复现分支（首版记录 `ea62074e`；现行重建基线 `pr/qwen4-sm75-fp8-nvfp4-ssd-v5`@`1c5ffcf8a`），含官方无的私有旋钮；本线按该记录认领 TP4 形态。
 - 面板负载与 SM75 线同源（DSH、llm_speedtest、SQL_LLM_benchmark 等，见 [NOTICE.md](../../NOTICE.md)）。

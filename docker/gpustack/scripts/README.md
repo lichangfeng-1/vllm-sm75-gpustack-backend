@@ -4,7 +4,7 @@
 
 ## `load-panel-image-v1.sh` — 路线 B1：零构建起面板（推荐）
 
-从 Release `pkg-v1.26-assets` 下载 `sm75-panel:v49` 镜像分卷（`sm75-panel-v49.tar.gz.part-*`），校验后 `docker load` 并断言：
+从 Release `panel-v49` 下载 `sm75-panel:v49` 镜像分卷（`sm75-panel-v49.tar.gz.part-*`），校验后 `docker load` 并断言：
 
 - 镜像 Id = `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`
 - 镜像 Size = `4925394359`
@@ -21,7 +21,7 @@ bash docker/gpustack/scripts/load-panel-image-v1.sh --clean-parts # 成功后清
 
 ## `prefetch-panel-assets-v1.sh` — 路线 B2：自建前备件
 
-下载并校验 `vendor-lo26-v49.tar[.zst]`、`vendor-ipsenav-v49.tar[.zst]`（解包到 `docker/gpustack/vendor/{lo26,ipsenav}` 并校验内层 `SHA256SUMS`）与 `harness`（Release `pkg-v1.20` 的 `vendor-harness-0.3.0-rc.4.tar.gz`，改名放到 `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `ctx/harness/`），然后组装 `$BUILD_CTX/{panel,vendor,harness}`。
+下载并校验 `vendor-lo26-v49.tar[.zst]`、`vendor-ipsenav-v49.tar[.zst]`（解包到 `docker/gpustack/vendor/{lo26,ipsenav}` 并校验内层 `SHA256SUMS`）与 `harness`（Release `panel-v49` 的 `vendor-harness-0.3.0-rc.4.tar.gz`，改名放到 `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `ctx/harness/`），然后组装 `$BUILD_CTX/{panel,vendor,harness}`。
 
 ```bash
 bash docker/gpustack/scripts/prefetch-panel-assets-v1.sh --dry-run

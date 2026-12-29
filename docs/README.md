@@ -9,8 +9,9 @@
 | [platform.md](platform.md) | 平台形态一瞥（面板截图） |
 | [tp4-4card.md](tp4-4card.md) | 4×T10 TP4 兼容路径（参数块差异、env 调整、启动与注意事项） |
 | [panel-deploy.md](panel-deploy.md) | 独立面板栈与探针部署手册（前提/镜像与编排/.env/探针薄层/首启验证/接入引擎/FAQ/升级回退/参数对拍表） |
-| [releases/pkg-v1.25-sm75.md](releases/pkg-v1.25-sm75.md) / [.en.md](releases/pkg-v1.25-sm75.en.md) | v1.25 SM75 线发布说明（中/英） |
-| [releases/pkg-v1.25-rt.md](releases/pkg-v1.25-rt.md) / [.en.md](releases/pkg-v1.25-rt.en.md) | v1.25 Pure-RT 线发布说明（中/英） |
+| [panel-deploy-from-zero.md](panel-deploy-from-zero.md) / [.en.md](panel-deploy-from-zero.en.md) | 从零开始部署教程：顶部 TL;DR 快速开始＋资产下载/校验/load/.env/起面板/接入引擎/FAQ（中/英） |
+| [releases/pkg-v1.25-sm75-v0.1.7.md](releases/pkg-v1.25-sm75-v0.1.7.md) / [.en.md](releases/pkg-v1.25-sm75-v0.1.7.en.md) | v1.25 SM75 线发布说明（v0.1.7，中/英） |
+| [releases/pkg-v1.25-rt-v0.2.1.md](releases/pkg-v1.25-rt-v0.2.1.md) / [.en.md](releases/pkg-v1.25-rt-v0.2.1.en.md) | v1.25 Pure-RT 线发布说明（v0.2.1，中/英） |
 | [releases/pkg-v1.24-sm75.md](releases/pkg-v1.24-sm75.md) / [.en.md](releases/pkg-v1.24-sm75.en.md) | v1.24 SM75 线发布说明（中/英） |
 | [releases/pkg-v1.24-rt.md](releases/pkg-v1.24-rt.md) / [.en.md](releases/pkg-v1.24-rt.en.md) | v1.24 Pure-RT 线发布说明（中/英） |
 

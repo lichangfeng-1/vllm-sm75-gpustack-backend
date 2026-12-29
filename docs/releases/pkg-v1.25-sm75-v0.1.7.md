@@ -1,10 +1,10 @@
-# vLLM-SM75 × GPUStack 后端 `pkg-v1.25-sm75` — 面板 v49 · 探针 r6c · 部署手册与文档更新
+# vLLM-SM75 × GPUStack 后端 `pkg-v1.25-sm75-v0.1.7` — 面板 v49 · 探针 r6c · 部署手册与文档更新
 
-正式发布 `pkg-v1.25-sm75`：SM75 vLLM 主线的发布包。本版本聚焦 **独立面板容器 `sm75-panel:v49`（14 层）**、**统一探针 `vllm-sm75-rt:v0.2.1-clean-probe-r6c`**、**独立面板部署手册 `docs/panel-deploy.md`** 与 **`NOTICE.md` 更新**，并**保留** SM75 主线既有推理镜像 `vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5`（2026-12-26 重建，8 卡 smoke 过）。
+正式发布 `pkg-v1.25-sm75-v0.1.7`：SM75 vLLM 主线的发布包。本版本聚焦 **独立面板容器 `sm75-panel:v49`（14 层）**、**统一探针 `vllm-sm75-rt:v0.2.1-clean-probe-r6c`**、**独立面板部署手册 `docs/panel-deploy.md`** 与 **`NOTICE.md` 更新**，并**保留** SM75 主线既有推理镜像 `vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5`（2026-12-26 重建，8 卡 smoke 过）。
 
 > 上游基座：[vLLM](https://github.com/vllm-project/vllm) 0.35（`vllm/vllm-openai:v0.35.0`）＋ [fishensw/VLLM-SM75](https://github.com/fishensw/VLLM-SM75) v0.1.7 构建输入。测试平台：**8×Tesla T10 16 GiB**（SM75，显存 7000 MHz，PCIe Gen3 x16，150 W 功耗墙）。引擎吞吐读数沿用 2026-12-22～12-24 测试记录（见 [perf-sm75.md](../perf-sm75.md)）；面板/探针规格为本版产物实测信息。
 
-## 一、核心特性（pkg-v1.25-sm75 相对 pkg-v1.24）
+## 一、核心特性（pkg-v1.25-sm75-v0.1.7 相对 pkg-v1.24）
 
 - **独立面板栈 `sm75-panel:v49`**：镜像 `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`，4,925,394,359 B，**14 层**；定义在 `docker/gpustack/panel/`（`Dockerfile.sm75-panel`＋`docker-compose.stack.yml`＋`README-stack.md`）。相对 v43 的界面与交互更新：
   - **顶栏与视觉**：顶栏布局重排与内边距留白（文字不贴边沿、引擎提示单行省略、溢出按钮贴右、≤1500 px 提示独占第二行）；顶栏“•••”溢出面板层叠遮挡修复；顶栏与顶部 KPI 条统一视觉令牌；SQL 评测页视觉重绘（保留原页样式＋暗色主题）并恢复页头；吞吐测试页恢复原页上半截（保留标头/横幅/排行榜链接）。
@@ -16,11 +16,11 @@
 - **SQL 评测页同步**：页面 `V1.2.6-sm75.2`（视觉重绘：亮色细节打磨＋暗色主题；题面、判分逻辑与既有补丁不变；无新增外链）。
 - **引擎镜像沿用并校准**：`vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5`（`sha256:b3544cbb437a…`，约 38 GB，2026-12-26 真基线重建，8 卡 smoke 过）；三档终态配置（DF2 投机 / 无投机 / FP8×FP8 回退）与参数表见 [engines/sm75.md](../engines/sm75.md)。
 
-## 二、8×T10 对比实测（pkg-v1.24 vs pkg-v1.25-sm75）
+## 二、8×T10 对比实测（pkg-v1.24 vs pkg-v1.25-sm75-v0.1.7）
 
 测试平台：**8×Tesla T10 16 GiB**，显存 7000 MHz，TP8＋EP8＋DCP4；引擎吞吐沿用 2026-12-22～12-24 测试记录（llm_speedtest v3.5，1d_sweep 512→131072，output 1024，temp 1，top_p 0.95）。
 
-| 实测指标 | `pkg-v1.24` | `pkg-v1.25-sm75` | 相对变化 |
+| 实测指标 | `pkg-v1.24` | `pkg-v1.25-sm75-v0.1.7` | 相对变化 |
 |---|---:|---:|---:|
 | 面板镜像 | `sm75-panel:v43`（14 层，4,925,221,603 B） | **`sm75-panel:v49`（14 层，4,925,394,359 B）** | 6 批界面/交互更新 |
 | 面板内置测试 | — | **397 项（宿主 397/396/0/1；镜像内 397/397/0/0）** | 新增 v44–v49 测试 |
@@ -34,7 +34,7 @@
 ## 三、快速构建与升级说明
 
 ```bash
-# 独立面板栈（需先备齐离线大件，见 README「构建前置」）
+# 独立面板栈（需先备齐离线大件，见 README「前置（如实）」）
 cd docker/gpustack/panel
 cp .env.stack.example .env
 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
@@ -48,6 +48,6 @@ python3 docker/gpustack/build-gpustack.py --tag vllm-sm75-gpustack:v0.1.7-cn-reb
 
 - **默认配置**：`SM75_PANEL_IMAGE` 默认 `sm75-panel:v49`；面板端口 1615（`SM75_PANEL_PORT`）；探针间隔默认 2 s（`SM75_PROBE_INTERVAL_S`，[0.5,4]）；模型行参数块与 env 块见 `gpustack/args-paste-v1.txt`、`gpustack/env-paste-v1.txt`（70 行，护栏 `bash gpustack/lint-paste-v1.sh`）。完整步骤见 [docs/panel-deploy.md](../panel-deploy.md)。
 - **升级注意**：从 v43/v46/v47 升到 v49 时改 `.env` 的 `SM75_PANEL_IMAGE=sm75-panel:v49` 后重建面板容器（`docker compose up -d --no-build --pull never sm75-panel`）；旧镜像 tag 保留可回退；探针从 r6b 升到 r6c 时模型行镜像改用 `vllm-sm75-rt:v0.2.1-clean-probe-r6c`；不同测试日期/配置的读数不可直接比较。
-- **前置件**：离线构建大件（`vendor/{lo26,ipsenav,node,python,pnpm,harness}`、`dsh-seed` 预置插件包约 126 MB、harness node_modules）不随仓提供，放置与校验见 [vendor/README.md](../../docker/gpustack/vendor/README.md) 与 [panel/README-stack.md](../../docker/gpustack/panel/README-stack.md)。
+- **前置件**：`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓；`vendor/{lo26,ipsenav}` 与 `harness`（Release `panel-v49` 的 `vendor-harness-0.3.0-rc.4.tar.gz`，改名放置）不随仓，路线 B2 由 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 备齐（放置与校验见 [vendor/README.md](../../docker/gpustack/vendor/README.md) 与 [panel/README-stack.md](../../docker/gpustack/panel/README-stack.md)）。
 
-[快速开始](../../README.md) · [引擎文档](../engines/sm75.md) · [性能全表](../perf-sm75.md) · [面板部署手册](../panel-deploy.md) · [面板栈部署](../../docker/gpustack/panel/README-stack.md) · [探针字段](../../docker/gpustack/panel/probe/README.md) · [后端注册卡](../../gpustack/backend-version-card-v1.md) · [English](pkg-v1.25-sm75.en.md)
+[快速开始](../../README.md) · [引擎文档](../engines/sm75.md) · [性能全表](../perf-sm75.md) · [面板部署手册](../panel-deploy.md) · [面板栈部署](../../docker/gpustack/panel/README-stack.md) · [探针字段](../../docker/gpustack/panel/probe/README.md) · [后端注册卡](../../gpustack/backend-version-card-v1.md) · [English](pkg-v1.25-sm75-v0.1.7.en.md)

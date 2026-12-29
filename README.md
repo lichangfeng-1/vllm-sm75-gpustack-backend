@@ -22,7 +22,7 @@
 
 ## 面板与探针（独立栈）
 
-- **面板镜像** `sm75-panel:v49`：独立容器，不随引擎镜像合并；编排见 [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml)，完整部署步骤见 [docs/panel-deploy.md](docs/panel-deploy.md)，栈细节与生产差异见 [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md)，环境变量样例见 `.env.stack.example`。镜像获取三法：Release `pkg-v1.26-assets` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，B1）／自建（B2）／本地已有。
+- **面板镜像** `sm75-panel:v49`：独立容器，不随引擎镜像合并；编排见 [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml)，完整部署步骤见 [docs/panel-deploy.md](docs/panel-deploy.md)，栈细节与生产差异见 [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md)，环境变量样例见 `.env.stack.example`。镜像获取三法：Release `panel-v49` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，B1）／自建（B2）／本地已有；从零部署见 [docs/panel-deploy-from-zero.md](docs/panel-deploy-from-zero.md)。
 - **探针薄层**：`docker/gpustack/panel/probe/`（`probe_core.py`、`sm75_engine_probe.py`、`deploy/deploy-probe.sh`；P8 降档件在 `probe/p8/`），帧协议与字段见 [docker/gpustack/panel/probe/README.md](docker/gpustack/panel/probe/README.md)。
 - **RT 上游**：`fishensw/VLLM-SM75` v0.2.1（commit `de34a498`）clean 树＋探针 r6c 镜像。
 - **接入方式**：引擎经 GPUStack 自定义后端注册（字段见 [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)），探针向面板上报帧；面板按引擎与探针帧展示状态与指标。
@@ -32,7 +32,7 @@
 - 全表见 [docs/perf-sm75.md](docs/perf-sm75.md)：8×Tesla T10 16 GiB（SM75，显存 7000 MHz）；各表绑定所列测试日期与配置，换硬件或参数不可直接套用。
 - **SM75 主线**（2026-12-22～12-24 测试记录，DF2 投机档）：131072 档面板预填 **1c 6,499.65 / 4c 6,564.16 tok/s**；预填均值 1c 6,322.55 / 4c 6,935.18 tok/s。
 - **Pure-RT v0.2.1＋探针 r6c**：本版未新测；历史 2026-12-25 记录（v0.2.0.0 链）见 [docs/engines/rt.md](docs/engines/rt.md)。
-- 本版对比与升级说明见 [docs/releases/pkg-v1.25-sm75.md](docs/releases/pkg-v1.25-sm75.md)、[docs/releases/pkg-v1.25-rt.md](docs/releases/pkg-v1.25-rt.md)（未同测项标「本版未测」；上一版 [v1.24 SM75](docs/releases/pkg-v1.24-sm75.md) / [v1.24 RT](docs/releases/pkg-v1.24-rt.md) 保留）。
+- 本版对比与升级说明见 [docs/releases/pkg-v1.25-sm75-v0.1.7.md](docs/releases/pkg-v1.25-sm75-v0.1.7.md)、[docs/releases/pkg-v1.25-rt-v0.2.1.md](docs/releases/pkg-v1.25-rt-v0.2.1.md)（未同测项标「本版未测」；上一版 [v1.24 SM75](docs/releases/pkg-v1.24-sm75.md) / [v1.24 RT](docs/releases/pkg-v1.24-rt.md) 保留）。
 
 ## 快速开始
 
@@ -46,7 +46,7 @@
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 curl -fL -o docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz \
-  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/pkg-v1.20/vendor-harness-0.3.0-rc.4.tar.gz
+  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/vendor-harness-0.3.0-rc.4.tar.gz
 cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
 python3 docker/gpustack/build-gpustack.py --iidfile /tmp/sm75-build.iid   # 内部组装白名单上下文并构建（打印 COPY_SOURCES_OK）
 # 仅组装上下文不构建（与 --iidfile/--tag 互斥，不可同用）：python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx
@@ -61,14 +61,14 @@ docker tag "$(cat /tmp/sm75-build.iid)" vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-
 
 **B1 · load 一条龙（零构建起面板，推荐）**
 
-1. 从 Release `pkg-v1.26-assets` 下载 `ASSETS-SHA256SUMS-v1.txt` 与 `sm75-panel-v49.tar.gz.part-*`（单卷 ≤1.9 GiB），放到仓根 `.panel-assets/`（也可跳过本步，由第 2 步脚本自动下载）。
+1. 从 Release `panel-v49` 下载 `ASSETS-SHA256SUMS-v1.txt` 与 `sm75-panel-v49.tar.gz.part-*`（单卷 ≤1.9 GiB），放到仓根 `.panel-assets/`（也可跳过本步，由第 2 步脚本自动下载）。
 2. `bash docker/gpustack/scripts/load-panel-image-v1.sh`（等价手工：`cat sm75-panel-v49.tar.gz.part-* | gzip -dc | docker load`）。
 3. 指纹断言：`docker image inspect sm75-panel:v49 --format '{{.Id}} {{.Size}}'` → `sha256:56c834d2… 4925394359`。
 4. 起面板：
 ```bash
 cd docker/gpustack/panel
 docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null || true
-cp .env.stack.example .env   # 按样例填写注明的必填占位
+cp .env.stack.example .env   # 按样例填写注明的必填占位；填法见 docs/panel-deploy-from-zero.md §五（4 项必填）
 docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 # --no-deps：只起面板，不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用
 ```
@@ -83,7 +83,7 @@ docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .
 ```
 成功指纹（日志尾）：`PANEL_VERSION_OK`、`SHAS_OK`、`NODE_CHECK_OK`、`PLUGIN_VERSION_OK`、`THREE_PLUGIN_SEED_OK`、`PRESET_DRIFT_CHECK_OK`、`VENV_IMPORTS_OK`。脚本用法见 [docker/gpustack/scripts/README.md](docker/gpustack/scripts/README.md)。
 
-> **前置（如实）**：`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓；`vendor/{lo26,ipsenav}` 与 `harness` 由 Release 资产经 B2 脚本备齐（`harness` 走 `pkg-v1.20`，改名放置见 `vendor/README.md`）。B2 构建仍需外网（基础镜像 `docker.m.daocloud.io/library/node:24-bookworm-slim`、apt `python3`/`pip`、两处 pip 与 `npm install`）。路线 B 搜索栈 4 镜像的 `build:` context（`./vendor/firecrawl`、`./vendor/firecrawl/apps/playwright-service-ts`、`./vendor/firecrawl/apps/nuq-postgres`、`./vendor/searxng`）不在仓：需先 `docker load` 对应 4 个镜像或提供源树，再 `docker compose up -d --no-build --pull never` 起全栈；只起面板用 B1 第 4 步（含 `--no-deps`，未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）。RT 线按上游说明起服，模型接入与环境变量见 [docs/engines/rt.md](docs/engines/rt.md)。
+> **前置（如实）**：`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓；`vendor/{lo26,ipsenav}` 与 `harness` 由 Release `panel-v49` 资产经 B2 脚本备齐（改名放置见 `vendor/README.md`）。B2 构建仍需外网（基础镜像 `docker.m.daocloud.io/library/node:24-bookworm-slim`、apt `python3`/`pip`、两处 pip 与 `npm install`）。路线 B 搜索栈 4 镜像的 `build:` context（`./vendor/firecrawl`、`./vendor/firecrawl/apps/playwright-service-ts`、`./vendor/firecrawl/apps/nuq-postgres`、`./vendor/searxng`）不在仓：需先 `docker load` 对应 4 个镜像或提供源树，再 `docker compose up -d --no-build --pull never` 起全栈；只起面板用 B1 第 4 步（含 `--no-deps`，未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）。RT 线按上游说明起服，模型接入与环境变量见 [docs/engines/rt.md](docs/engines/rt.md)。
 
 ## 核心特性
 
@@ -102,14 +102,15 @@ docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .
 |---|---|
 | [docs/README.md](docs/README.md) | 文档总索引 |
 | [docs/panel-deploy.md](docs/panel-deploy.md) | 独立面板栈与探针部署手册 |
+| [docs/panel-deploy-from-zero.md](docs/panel-deploy-from-zero.md) | 从零部署教程：TL;DR＋资产下载/校验/load/.env/起面板/接入引擎/FAQ（[English](docs/panel-deploy-from-zero.en.md)） |
 | [docs/engines/sm75.md](docs/engines/sm75.md) | SM75 主线：镜像、args/env 逐项、注意事项、三档终态 |
 | [docs/engines/rt.md](docs/engines/rt.md) | Pure-RT：v0.2.1、探针 r6c、面板接入 |
 | [docs/engines/fl.md](docs/engines/fl.md) | fastllm 线（归档说明） |
 | [docs/perf-sm75.md](docs/perf-sm75.md) | SM75 线实测全表（九档/三档） |
 | [docs/platform.md](docs/platform.md) | 平台界面实拍 |
 | [docs/tp4-4card.md](docs/tp4-4card.md) | 4×T10 TP4 兼容路径 |
-| [docs/releases/pkg-v1.25-sm75.md](docs/releases/pkg-v1.25-sm75.md) | v1.25 SM75 发布说明（[English](docs/releases/pkg-v1.25-sm75.en.md)） |
-| [docs/releases/pkg-v1.25-rt.md](docs/releases/pkg-v1.25-rt.md) | v1.25 RT 发布说明（[English](docs/releases/pkg-v1.25-rt.en.md)） |
+| [docs/releases/pkg-v1.25-sm75-v0.1.7.md](docs/releases/pkg-v1.25-sm75-v0.1.7.md) | v1.25 SM75 发布说明（v0.1.7；[English](docs/releases/pkg-v1.25-sm75-v0.1.7.en.md)） |
+| [docs/releases/pkg-v1.25-rt-v0.2.1.md](docs/releases/pkg-v1.25-rt-v0.2.1.md) | v1.25 RT 发布说明（v0.2.1；[English](docs/releases/pkg-v1.25-rt-v0.2.1.en.md)） |
 | [docs/releases/pkg-v1.24-sm75.md](docs/releases/pkg-v1.24-sm75.md) | v1.24 SM75 发布说明（[English](docs/releases/pkg-v1.24-sm75.en.md)） |
 | [docs/releases/pkg-v1.24-rt.md](docs/releases/pkg-v1.24-rt.md) | v1.24 RT 发布说明（[English](docs/releases/pkg-v1.24-rt.en.md)） |
 | [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md) | 独立面板栈部署与差异 |
