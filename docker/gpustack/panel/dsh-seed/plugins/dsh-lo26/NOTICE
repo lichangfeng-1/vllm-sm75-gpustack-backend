@@ -1,0 +1,8 @@
+@local/dsh-lo26 NOTICE
+
+本插件为 SM75 面板自研的 DSH Host 插件，不包含 LibreOffice 二进制、字体或任何第三方源码。
+运行时仅调用独立安装的 LibreOffice 26（默认路径 /opt/libreoffice26.8/program/soffice），
+该软件由 TDF 及贡献者按 MPL-2.0 等许可发布；其许可与第三方声明随镜像 /opt/libreoffice26.8/ 下的
+LICENSE / LICENSE.html / NOTICE / CREDITS.fodt 一并提供。
+
+本插件不修改、不替换、不遮蔽内置 office / office-kit / dsoffice。

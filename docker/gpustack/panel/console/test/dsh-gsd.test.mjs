@@ -29,7 +29,7 @@ const OLD_SUMS_LINES = [
   "c1a3a1cc2bfe9c43609d6236836383005c0e1676283599ee55e8cd15c5d842a4  dsh-firecrawl-1.2.0.tgz",
   "1d6ee237ead34bfa3cd5d6abc4f93751f4c533e4741e1c9f0a051725865d9c8a  dsh-lo26-1.0.0.tgz",
   "1829e3a1f6bf571129f151d6921b6dd8ecb11d31327733e508c6fd0d3d08c176  dsh-lo26-1.0.1.tgz",
-  "cafc0b85eba597009f1f3d400352ccac4ba8b46537031fef7833a858f954f296  dsh-lo26-1.1.0.tgz",
+  "031bbcc0ab1c4da05d1bc0277901956b24248b2e86f2dea00629f1f1ec650ada  dsh-lo26-1.1.0.tgz",
 ];
 
 test("manifest 契约：@local/dsh-gsd@1.0.0（dsh manifestVersion 1＋engines/peers 照 lo26 形制，standardProblem 可认）", () => {
@@ -92,12 +92,12 @@ test("源码卫生（自研文件）：无 CRLF；index.js/lib/*.js 无 C:/Users
   assert.equal(/[A-Za-z]:[\\/]sm75/i.test(joined), false, "不得烘焙本机盘路径");
 });
 
-test("seed 联动：LOCAL_PLUGINS 含第四枚；tgz 存在且与 SHA256SUMS 末行一致（旧 7 行逐字节保留）", () => {
+test("seed 联动：LOCAL_PLUGINS 含第四枚；tgz 存在且与 SHA256SUMS 末行一致（前 6 行逐字节保留＋lo26-1.1.0 行随重打包原位更新）", () => {
   assert.match(seedSrc, /\{\s*name:\s*'@local\/dsh-gsd',\s*dir:\s*'dsh-gsd'\s*\}/, "dsh-seed.mjs 应含 gsd 条目");
   const sumsText = fs.readFileSync(path.join(pkgDir, "SHA256SUMS"), "utf8");
   const lines = sumsText.split("\n").filter((line) => line !== "");
-  assert.equal(lines.length, 13, "SHA256SUMS 应 13 行（旧 10 + Q88 三插件 3 行，旧行逐字节保留）");
-  assert.deepEqual(lines.slice(0, 7), OLD_SUMS_LINES, "旧 7 行逐字节保留");
+  assert.equal(lines.length, 13, "SHA256SUMS 应 13 行（旧 10 + Q88 三插件 3 行；前 6 行逐字节保留，lo26-1.1.0 行随重打包原位更新）");
+  assert.deepEqual(lines.slice(0, 7), OLD_SUMS_LINES, "前 6 行逐字节保留，第 7 行 dsh-lo26-1.1.0.tgz 随重打包原位更新");
   const tgzPath = path.join(pkgDir, "dsh-gsd-1.0.0.tgz");
   assert.ok(fs.existsSync(tgzPath), "缺 dsh-gsd-1.0.0.tgz");
   const tgzSha = crypto.createHash("sha256").update(fs.readFileSync(tgzPath)).digest("hex");

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "中文优先（local:zh-first）",
+    "description": "Host-only 系统提示插件：注册唯一名 section `local:zh-first`（order 1）——除非用户明确要求其他语言，否则始终用简体中文交流；不复制任何 preset，对所有 preset（standard/chat/minimal/ptc/cordis/ppt-master）生效；附 AGENTS.template.md 作 /dsh/home/AGENTS.md 第二道保险。",
+    "detail": "docs/DETAIL.md"
+  }
+}

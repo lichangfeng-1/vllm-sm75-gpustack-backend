@@ -1,0 +1,76 @@
+{
+  "name": "dsh-plugin-ipsenav-browser",
+  "version": "0.13.0",
+  "type": "module",
+  "description": "Drive real Chromium, plus Firefox on Linux x64, from DeepSeek Harness with human-like input: observe, click, fill, screenshot, record, manage extensions and keep persistent logins.",
+  "license": "GPL-3.0-or-later",
+  "author": "42ANS WORKSHOP",
+  "homepage": "https://www.42ans.com/ipsenav",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/42ans/dsh-plugin-ipsenav-browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/42ans/dsh-plugin-ipsenav-browser/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "browser",
+    "browser-automation",
+    "agent",
+    "chrome",
+    "chromium",
+    "firefox",
+    "webdriver-bidi",
+    "fingerprint",
+    "human-like"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./assets/*": "./assets/*"
+  },
+  "files": [
+    "index.js",
+    "act-result.js",
+    "search.js",
+    "scripts.js",
+    "manual.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets",
+    "README.md",
+    "LICENSE",
+    "skills",
+    "manual"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.3"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "ipsenav-browser-core": "^0.24.0"
+  }
+}

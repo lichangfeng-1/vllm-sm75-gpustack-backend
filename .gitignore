@@ -38,3 +38,9 @@ docs/release/
 # tar.gz 默认不入仓；例外：0.34 链 pristine 输入 vllm-0.34.0.tar.gz 随仓提供（自包含构建原材料・sha 见 README）
 *.tar.gz
 !vllm-0.34.0.tar.gz
+
+# 面板 B1/B2 脚本缓存与解包产物（docker/gpustack/scripts 的 load/prefetch 生成，不入库）
+.panel-assets/
+.panel-build-ctx/
+docker/gpustack/vendor/lo26/
+docker/gpustack/vendor/ipsenav/

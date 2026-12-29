@@ -14,6 +14,6 @@
 | [releases/pkg-v1.24-sm75.md](releases/pkg-v1.24-sm75.md) / [.en.md](releases/pkg-v1.24-sm75.en.md) | v1.24 SM75 线发布说明（中/英） |
 | [releases/pkg-v1.24-rt.md](releases/pkg-v1.24-rt.md) / [.en.md](releases/pkg-v1.24-rt.en.md) | v1.24 Pure-RT 线发布说明（中/英） |
 
-相关（仓内其它目录）：[独立面板栈部署](../docker/gpustack/panel/README-stack.md) · [面板部署手册](panel-deploy.md) · [探针帧字段](../docker/gpustack/panel/probe/README.md) · [后端注册卡](../gpustack/backend-version-card-v1.md) · [离线件清单](../docker/gpustack/vendor/README.md) · [NOTICE.md](../NOTICE.md) · [LICENSE](../LICENSE)。
+相关（仓内其它目录）：[独立面板栈部署](../docker/gpustack/panel/README-stack.md) · [面板部署手册](panel-deploy.md) · [探针帧字段](../docker/gpustack/panel/probe/README.md) · [面板脚本（load / prefetch）](../docker/gpustack/scripts/README.md) · [后端注册卡](../gpustack/backend-version-card-v1.md) · [离线件清单](../docker/gpustack/vendor/README.md) · [NOTICE.md](../NOTICE.md) · [LICENSE](../LICENSE)。
 
 > 语言约定：本页体系以中文为主（专有名词、参数名保留英文）；总览见仓根 [README.md](../README.md) / [README.en.md](../README.en.md)。

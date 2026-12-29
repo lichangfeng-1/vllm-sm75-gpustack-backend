@@ -10,7 +10,7 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 - **Standalone panel**: `sm75-panel:v49` (`sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`, 4,925,394,359 B, 14 layers): top-bar layout rework, host metrics on the top KPI strip, SQL benchmark page visual redesign, monitoring time-series persistence (24 h, configurable), DSH-style composer with custom drag-resize handle (top-pinned, drag up to grow, hard max height min(40vh, 360px × UI scale)), tri-state send button (disabled grey state when input is empty and no attachment); defined under `docker/gpustack/panel/` (Dockerfile + compose + [deployment guide](docs/panel-deploy.md)).
 - **Unified probe**: `vllm-sm75-rt:v0.2.1-clean-probe-r6c` (`sha256:886a37e466e6…`, about 2.16 GB): top-level `host` object with 17 keys, startup-arg whitelist, GPU/engine/prefix-cache metrics; report interval clamped to [0.5,4] s (lower bound 0.5 since r6c); P8 supervisor metrics reader works in containers without curl; 467 tests (224 Python + 243 shell), all pass.
 - **fastllm (FL) line archived**: no longer updated or released (history in [docs/engines/fl.md](docs/engines/fl.md)).
-- **Build prerequisites (stated plainly)**: large offline build artifacts are **not** bundled (see Quick Start); the panel image is produced by the build recipe in this repo and cannot be built from a plain clone.
+- **Build and deploy routes**: `sm75-panel:v49` can be loaded zero-build from Release assets (Route B1) or built with the recipe in this repo (Route B2, needs network for base image/apt/pip); `dsh-seed` and `vendor/{python,pnpm,node}` are bundled, while `vendor/{lo26,ipsenav}` and `harness` come from Release assets via `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` (see Quick Start).
 
 ## Which line
 
@@ -22,7 +22,7 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 
 ## Panel & Probe (standalone stack)
 
-- **Panel image** `sm75-panel:v49`: standalone container, no longer merged into the engine image; compose at [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml), full deployment guide at [docs/panel-deploy.md](docs/panel-deploy.md), stack notes and production differences at [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md), env template `.env.stack.example`.
+- **Panel image** `sm75-panel:v49`: standalone container, no longer merged into the engine image; compose at [docker/gpustack/panel/docker-compose.stack.yml](docker/gpustack/panel/docker-compose.stack.yml), full deployment guide at [docs/panel-deploy.md](docs/panel-deploy.md), stack notes and production differences at [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md), env template `.env.stack.example`. Three ways to get the image: Release `pkg-v1.26-assets` parts + `docker load` (`docker/gpustack/scripts/load-panel-image-v1.sh`, B1) / self-build (B2) / local copy.
 - **Probe thin layer**: `docker/gpustack/panel/probe/` (`probe_core.py`, `sm75_engine_probe.py`, `deploy/deploy-probe.sh`; P8 artifacts under `probe/p8/`); frame protocol and fields in [docker/gpustack/panel/probe/README.md](docker/gpustack/panel/probe/README.md).
 - **RT upstream**: `fishensw/VLLM-SM75` v0.2.1 (commit `de34a498`) clean tree + probe r6c image.
 - **Integration**: engines register as GPUStack custom backends (fields in [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md)); the probe reports frames to the panel.
@@ -40,34 +40,50 @@ Bring two SM75 (NVIDIA Turing: Tesla T4 / T10) inference engine lines into GPUSt
 
 **Route A · SM75 vLLM mainline** (build recipe under `docker/gpustack/`):
 
-First provide the 2 offline artifacts per [docker/gpustack/vendor/README.md](docker/gpustack/vendor/README.md) (not bundled): `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` (`pkg-v1.20` release asset `vendor-harness-0.3.0-rc.4.tar.gz`) and `python/duckdb-1.5.6-cp314-…whl` (PyPI `duckdb==1.5.6`).
+`python/duckdb-…whl`, `pnpm` and `node` are bundled; only `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` must be downloaded from the Release and renamed (see [docker/gpustack/vendor/README.md](docker/gpustack/vendor/README.md)):
 
 ```bash
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
-# place the 2 artifacts under docker/gpustack/vendor/ and verify sha256
+curl -fL -o docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz \
+  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/pkg-v1.20/vendor-harness-0.3.0-rc.4.tar.gz
 cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
-python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx   # assemble whitelisted context (with COPY-source assertions)
-python3 docker/gpustack/build-gpustack.py --tag vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5
-docker tag <iid> vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5   # tag manually from the trailing BUILT sha256:<iid>
+python3 docker/gpustack/build-gpustack.py --iidfile /tmp/sm75-build.iid   # stages the whitelisted context and builds (prints COPY_SOURCES_OK)
+# stage context only, no build (mutually exclusive with --iidfile/--tag): python3 docker/gpustack/build-gpustack.py --context /tmp/sm75-ctx
+docker tag "$(cat /tmp/sm75-build.iid)" vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5   # candidate builds use --iidfile then tag
 ```
+
+> Base pin: `build-gpustack.py` defaults to `--base-id sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56` (the image Id / config digest of base image `vllm/vllm-openai:v0.35.0`, not a registry manifest digest); if the local tag digest drifts, run `docker pull vllm/vllm-openai:v0.35.0` and take the actual Id via `docker image inspect vllm/vllm-openai:v0.35.0 --format '{{.Id}}'`, then pin with `--base-id sha256:<actual-id>` (default expectation `626d4b15…`; `--base <img>` changes the base image). duckdb re-download command: see `vendor/README.md`.
 
 Success markers: trailing `GATE_SUMMARY fails=0` and `BUILT sha256:…`; post-build gates verify upstream chain, layer count, size and parent image id. Then register the backend per [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md), paste [gpustack/args-paste-v1.txt](gpustack/args-paste-v1.txt) and [gpustack/env-paste-v1.txt](gpustack/env-paste-v1.txt), and run `bash gpustack/lint-paste-v1.sh`. 4×T10 path: [docs/tp4-4card.md](docs/tp4-4card.md).
 
 **Route B · Standalone panel stack** (`docker/gpustack/panel/`):
 
+**B1 · one-command load (zero build, recommended)**
+
+1. From Release `pkg-v1.26-assets`, download `ASSETS-SHA256SUMS-v1.txt` and `sm75-panel-v49.tar.gz.part-*` (each part ≤1.9 GiB) into `<repo>/.panel-assets/` (or skip this step and let the step-2 script download them).
+2. `bash docker/gpustack/scripts/load-panel-image-v1.sh` (manual equivalent: `cat sm75-panel-v49.tar.gz.part-* | gzip -dc | docker load`).
+3. Fingerprint: `docker image inspect sm75-panel:v49 --format '{{.Id}} {{.Size}}'` → `sha256:56c834d2… 4925394359`.
+4. Start the panel:
 ```bash
 cd docker/gpustack/panel
 docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null || true
 cp .env.stack.example .env   # fill the required placeholders noted in the template
-# the 4 search-stack images are not in the repo: docker load them first (or provide ./vendor/{firecrawl,searxng} source trees and drop --no-build)
-docker compose -f docker-compose.stack.yml up -d --no-build --pull never
-# panel only: docker compose -f docker-compose.stack.yml up -d sm75-panel
+docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
+# --no-deps: start the panel only, skipping search-stack dependencies such as firecrawl-api; without the search-stack images Firecrawl/SearXNG features are unavailable
 ```
+5. Verify: `docker compose ps` healthy; `curl -fsS http://127.0.0.1:1615/` returns HTML; full stack and probe in [docs/panel-deploy.md](docs/panel-deploy.md). Panel URL: `http://<host>:${SM75_PANEL_PORT:-1615}/`.
 
-Panel URL: `http://<host>:${SM75_PANEL_PORT:-1615}/`. Full deployment steps (images, `.env`, probe thin layer, first-start verification, FAQ, upgrade/rollback, parameter cross-check table) are in [docs/panel-deploy.md](docs/panel-deploy.md).
+**B2 · self-build (prefetch → build; needs network for base/apt/pip/npm)**
 
-> **Build prerequisites (stated plainly)**: Route A needs the 2 files listed in `docker/gpustack/vendor/README.md` first (0.3.0-rc.4 harness tarball from the `pkg-v1.20` release asset; duckdb wheel from PyPI) plus `sha256sum -c --ignore-missing SHA256SUMS`; building panel `sm75-panel:v49` additionally needs the `vendor/{lo26,ipsenav,node,python,pnpm,harness}` spares and the `dsh-seed` preset plugin bundle (about 126 MB), none bundled (see `vendor/README.md` and `README-stack.md`). Route B's 4 compose `build:` contexts (`./vendor/firecrawl`, `./vendor/firecrawl/apps/playwright-service-ts`, `./vendor/firecrawl/apps/nuq-postgres`, `./vendor/searxng`) are not in the repo: `docker load` the 4 search-stack images first (or provide the source trees), then run `docker compose up -d --no-build --pull never` (or just the panel: `docker compose up -d sm75-panel`). A plain clone is therefore **not** enough to build or start the stack. For the RT line, start from the upstream clean tree; model setup and env are in [docs/engines/rt.md](docs/engines/rt.md).
+```bash
+bash docker/gpustack/scripts/prefetch-panel-assets-v1.sh          # download+verify lo26/ipsenav/harness, assemble .panel-build-ctx/; --dry-run previews
+cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
+docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .panel-build-ctx
+```
+Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLUGIN_VERSION_OK`, `THREE_PLUGIN_SEED_OK`, `PRESET_DRIFT_CHECK_OK`, `VENV_IMPORTS_OK`. Script usage: [docker/gpustack/scripts/README.md](docker/gpustack/scripts/README.md).
+
+> **Prerequisites (stated plainly)**: `dsh-seed` and `vendor/{python,pnpm,node}` are bundled; `vendor/{lo26,ipsenav}` and `harness` come from Release assets via the B2 script (`harness` from `pkg-v1.20`, renamed as in `vendor/README.md`). B2 still needs network (`docker.m.daocloud.io/library/node:24-bookworm-slim` base image, apt `python3`/`pip`, two pip installs and `npm install`). Route B's 4 search-stack `build:` contexts (`./vendor/firecrawl`, `./vendor/firecrawl/apps/playwright-service-ts`, `./vendor/firecrawl/apps/nuq-postgres`, `./vendor/searxng`) are not in the repo: `docker load` the 4 images or provide the source trees first, then run `docker compose up -d --no-build --pull never` for the full stack (panel only: B1 step 4 with `--no-deps`; without the search-stack images Firecrawl/SearXNG features are unavailable). For the RT line, start from the upstream clean tree; model setup and env are in [docs/engines/rt.md](docs/engines/rt.md).
 
 ## Key Features
 
@@ -97,6 +113,7 @@ Panel URL: `http://<host>:${SM75_PANEL_PORT:-1615}/`. Full deployment steps (ima
 | [docs/releases/pkg-v1.24-sm75.en.md](docs/releases/pkg-v1.24-sm75.en.md) | v1.24 SM75 release notes ([中文](docs/releases/pkg-v1.24-sm75.md)) |
 | [docs/releases/pkg-v1.24-rt.en.md](docs/releases/pkg-v1.24-rt.en.md) | v1.24 RT release notes ([中文](docs/releases/pkg-v1.24-rt.md)) |
 | [docker/gpustack/panel/README-stack.md](docker/gpustack/panel/README-stack.md) | Panel stack deployment |
+| [docker/gpustack/scripts/README.md](docker/gpustack/scripts/README.md) | Panel image load / build-asset prefetch scripts |
 | [docker/gpustack/panel/probe/README.md](docker/gpustack/panel/probe/README.md) | Probe frame fields and deployment |
 | [gpustack/backend-version-card-v1.md](gpustack/backend-version-card-v1.md) | Backend version card |
 | [docker/gpustack/vendor/README.md](docker/gpustack/vendor/README.md) | Offline build artifacts placement |

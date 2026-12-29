@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GSD Core 规格驱动开发（引擎＋73 技能）",
+    "description": "GSD Core 1.26.0（MIT）DSH 投影：捆绑 gsd-tools 引擎经 gsd_run 执行只读/规划类子命令（白名单＋deny 表＋超时/截断/凭据 env 隔离），gsd_status 返回引擎与宿主指纹，技能目录暴露 gsd-* 73 项（默认核心档约 20 项进模型目录，可切 all/none）。hooks/命令面板/子代理注册在 DSH 不支持，README 如实标注。",
+    "detail": "docs/DETAIL.md"
+  }
+}

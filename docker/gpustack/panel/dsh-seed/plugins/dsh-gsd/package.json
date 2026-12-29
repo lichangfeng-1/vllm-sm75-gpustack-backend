@@ -1,0 +1,53 @@
+{
+  "name": "@local/dsh-gsd",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GSD Core 1.26.0 (MIT) for DSH: bundled gsd-tools engine with gsd_run/gsd_status tools and a 73-skill provider (modelInvocable core/all/none); hooks/commands/agent-registration unsupported on DSH and documented in README",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "skills/",
+    "gsd-core/",
+    "agents/",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "NOTICE",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

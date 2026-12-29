@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ppt-master://schemas/design-spec/v1",
+  "title": "PPT Master design_spec.md",
+  "description": "Schema for the Markdown section model emitted by the design-spec parser.",
+  "type": "object",
+  "required": ["project_information", "canvas_specification"],
+  "properties": {
+    "project_information": {"type": "string", "minLength": 1},
+    "canvas_specification": {"type": "string", "minLength": 1},
+    "visual_theme": {"type": "string"},
+    "typography_system": {"type": "string"},
+    "layout_principles": {"type": "string"},
+    "icon_usage": {"type": "string"},
+    "visualization_reference": {"type": "string"},
+    "image_resource_list": {"type": "string"},
+    "content_outline": {"type": "string"},
+    "speaker_notes": {"type": "string"},
+    "forbidden": {"type": "string"},
+    "pptx_structure": {"type": "string"},
+    "pptx_masters": {"type": "string"},
+    "pptx_layouts": {"type": "string"},
+    "page_pptx_layouts": {"type": "string"},
+    "page_layouts": {"type": "string"}
+  },
+  "x-markdown": {
+    "version": 1,
+    "marker": "design-spec/v1",
+    "parser": "heading-sections-v1",
+    "unresolved_patterns": ["(?i)\\[fill(?:[^\\]]*)\\]"],
+    "section_order": [
+      "project_information",
+      "canvas_specification",
+      "visual_theme",
+      "typography_system",
+      "layout_principles",
+      "icon_usage",
+      "visualization_reference",
+      "image_resource_list",
+      "content_outline",
+      "speaker_notes"
+    ],
+    "sections": [
+      {
+        "id": "project_information",
+        "pattern": "^I\\. Project Information$",
+        "required": true,
+        "min_body_chars": 1,
+        "field_enums": {
+          "Outline Mode": ["planned", "unrestricted"],
+          "AI Image Acquisition Path": ["auto", "api", "host-native", "manual", "none"],
+          "Template Reuse Scope": ["style", "visual-only", "layout", "mirror"],
+          "Template Adherence": ["strict", "adaptive"],
+          "PPTX Structure Mode": ["flat", "structured"],
+          "Reading Mode": ["text", "balanced", "presentation", "unrestricted", ""]
+        }
+      },
+      {"id": "canvas_specification", "pattern": "^II\\. Canvas Specification$", "required": true, "min_body_chars": 1},
+      {"id": "visual_theme", "pattern": "^III\\. Visual Theme(?: (?i:\\(Reference\\)))?$", "required": false},
+      {"id": "typography_system", "pattern": "^IV\\. Typography System(?: (?i:\\(Reference\\)))?$", "required": false},
+      {"id": "layout_principles", "pattern": "^V\\. Layout Principles(?: (?i:\\(Reference\\)))?$", "required": false},
+      {"id": "icon_usage", "pattern": "^VI\\. Icon Usage Specification(?: (?i:\\(Reference\\)))?$", "required": false},
+      {
+        "id": "visualization_reference",
+        "pattern": "^VII\\. Visualization Reference List(?: \\(if needed\\))?(?: (?i:\\(Reference\\)))?$",
+        "required": false
+      },
+      {
+        "id": "image_resource_list",
+        "pattern": "^VIII\\. Image Resource List(?: \\(if needed\\))?$",
+        "required": false
+      },
+      {"id": "content_outline", "pattern": "^IX\\. Content Outline(?: (?i:\\(Reference\\)))?$", "required": false},
+      {"id": "pptx_structure", "pattern": "^pptx_structure$"},
+      {"id": "pptx_masters", "pattern": "^pptx_masters$"},
+      {"id": "pptx_layouts", "pattern": "^pptx_layouts$"},
+      {"id": "page_pptx_layouts", "pattern": "^page_pptx_layouts$"},
+      {"id": "page_layouts", "pattern": "^page_layouts$"},
+      {
+        "id": "speaker_notes",
+        "pattern": "^X\\. Speaker Notes(?: Requirements| Plan| Strategy)?(?: (?i:\\(Reference\\)))?$",
+        "required": false
+      },
+      {
+        "id": "forbidden",
+        "pattern": "^(?:Forbidden|XI\\. Prohibitions)$",
+        "required": false
+      }
+    ],
+    "conditions": [
+      {
+        "id": "outline_mode_decisions",
+        "when": {"section": "project_information", "field": "Outline Mode"},
+        "then": {
+          "required_fields": [
+            {
+              "section": "project_information",
+              "fields": [
+                "Required Coverage", "AI Image Acquisition Path",
+                "Spec Refinement", "Speaker Notes", "Custom Animations", "Narration Audio"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "slides": {
+      "section": "content_outline",
+      "default_mode": "planned",
+      "optional_fields": ["Prototype", "Output Layout"],
+      "required_fields": ["Audience move", "Relationships"]
+    }
+  }
+}

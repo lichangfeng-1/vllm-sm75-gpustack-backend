@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Chinese-first (local:zh-first)",
+    "description": "Host-only system prompt plugin: registers a uniquely named section `local:zh-first` (order 1) — always answer in Simplified Chinese unless the user explicitly asks for another language; copies no preset and applies to every preset (standard/chat/minimal/ptc/cordis/ppt-master); ships AGENTS.template.md as the second safety net for /dsh/home/AGENTS.md.",
+    "detail": "docs/DETAIL.md"
+  }
+}

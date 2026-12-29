@@ -14,7 +14,7 @@
 | `searxng/limiter.toml` | SearXNG botdetection 最小配置（消除告警；limiter 已关闭） |
 | `README-stack.md` | 本文档 |
 
-离线构建相关产物（`scripts/`、`offline/`、`vendor/`、各 `Dockerfile.*.offline`）由离线构建流程提供，见下文「离线构建」。
+面板相关件已随仓：`dsh-seed/` 与 `../vendor/{python,pnpm,node}`；`../vendor/{lo26,ipsenav}` 与 `harness` 由 Release 资产经 `../scripts/prefetch-panel-assets-v1.sh` 备齐（路线 B2）；`sm75-panel:v49` 亦可从 Release `pkg-v1.26-assets` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，路线 B1）。历史离线构建（v20 配方）产物（`panel/scripts/`、`offline/`、各 `Dockerfile.*.offline`）见下文「离线构建」。
 
 ## 一键启动
 
@@ -29,7 +29,8 @@ cp .env.stack.example .env
 #   SM75_BENCH_VERIFIER_KEY=$(openssl rand -hex 24)   # 面板与 3 个 sm75-bench-* 容器共享
 # 需先 docker load 4 个搜索栈镜像（或提供 vendor/{firecrawl,searxng} 源树）再 up（下列不构建）：
 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
-# 或仅起面板：docker compose -f docker-compose.stack.yml up -d sm75-panel
+# 或仅起面板（--no-deps：不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）：
+docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 docker compose -f docker-compose.stack.yml ps
 ```
 
@@ -138,7 +139,8 @@ docker compose -f docker-compose.stack.yml ps
 # 在源码树 panel/ 目录下；只改新栈面板的宿主端口，避免与旧面板 1615 冲突
 # 需先 docker load 4 个搜索栈镜像（或提供 vendor/{firecrawl,searxng} 源树）再 up（下列不构建）：
 SM75_PANEL_PORT=1616 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
-# 或仅起面板：docker compose -f docker-compose.stack.yml up -d sm75-panel
+# 或仅起面板（--no-deps：不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）：
+docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 docker compose -f docker-compose.stack.yml ps
 ```
 
@@ -168,9 +170,10 @@ docker compose -f docker-compose.stack.yml --env-file .env.test config | grep -E
 
 ## 离线构建
 
+- v49 面板获取两路：Release `pkg-v1.26-assets` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，零构建）或自建（`../scripts/prefetch-panel-assets-v1.sh` + `docker build`，见仓根 README 路线 B2）。
 - 离线面板镜像 `sm75-panel:v20-offline` 为历史 v20 配方离线等价镜像（同一 v20 源码：LO26 26.8.4.1 + `/opt/harness` + `dsh-lo26-1.0.1.tgz` + 插件市场/默认设置 seed + SearXNG 三引擎补丁源码 + `websockets==15.0.1`/构建期 `repairOpenInAppRoutes` 幂等补丁/`PI_AI_ANTHROPIC_STREAM_OK` 断言 + 镜像内 193 项单测），仅把联网层替换为离线件，构建全程 `docker build --network=none`。生产面板当前默认镜像为 `sm75-panel:v49`；离线等价 `sm75-panel:v49-offline` **尚未构建**（现有离线等价仍为历史 v20-offline）。
 - 离线构建脚本：`scripts/prefetch-offline-v1.sh`（联网预取一次，生成 `offline/SHA256SUMS.txt`；wheelhouse 含 `websockets-15.0.1-py3-none-any.whl`，23 wheels）、`scripts/build-offline-v1.sh`（`docker load` 后 `--network=none` 构建并打 tag；不带参数默认 `all` 构建 5 镜像，`panel` 仅构建 `sm75-panel:v20-offline`；旧 `sm75-panel:v18-offline` 保留；**不含** BenchLocal 3 验证器的 40.9GB 镜像）以及各 `Dockerfile.*.offline`、`offline/` 预取包，详见 `offline/README.md`。
-- 构建机 `$Q90_WORK/src` 为 `docker/gpustack` 布局：`panel/`（当前 v20 源码，含 `searxng/patches/`）＋`vendor/lo26/`（LO26 离线物料）＋`harness/`（从 `sm75-panel:v16` 镜像暂存的 `/opt/harness`）；构建其余 4 个镜像时同层放置 `firecrawl/`、`searxng/` 源码树（上游 `34c1913`）。SearXNG 构建前脚本把 `src/searxng` 复制为 `src/searxng-patched` 并应用 `panel/searxng/patches/` 三补丁，产出 `sm75-searxng:2026.12.26-34c1913-cnfix1`。
+- 构建机 `$Q90_WORK/src`（历史 v20 离线包路径，口径同 `offline/README.md`）为 `docker/gpustack` 布局：`panel/`（当前 v20 源码，含 `searxng/patches/`）＋`vendor/lo26/`（LO26 离线物料）＋`harness/`（从 `sm75-panel:v16` 镜像暂存的 `/opt/harness`）；构建其余 4 个镜像时同层放置 `firecrawl/`、`searxng/` 源码树（上游 `34c1913`）。SearXNG 构建前脚本把 `src/searxng` 复制为 `src/searxng-patched` 并应用 `panel/searxng/patches/` 三补丁，产出 `sm75-searxng:2026.12.26-34c1913-cnfix1`。
 - `docker-compose.stack.yml` 与 `.env.stack.example` 的默认面板镜像已同步为生产当前 `sm75-panel:v49`；离线等价 `sm75-panel:v49-offline` **尚未构建**（现有离线等价仍为历史 `sm75-panel:v20-offline`）；离线栈用 `SM75_PANEL_IMAGE=sm75-panel:v20-offline` 覆盖。
 
 ```bash

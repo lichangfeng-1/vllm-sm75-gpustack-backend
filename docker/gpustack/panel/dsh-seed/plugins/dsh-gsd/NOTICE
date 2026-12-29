@@ -1,0 +1,12 @@
+@local/dsh-gsd NOTICE — GSD Core 投影（DSH 宿主，SM75 面板）
+
+上游：open-gsd/gsd-core（npm @opengsd/gsd-core 1.26.0，MIT License）。
+LICENSE 为上游原件逐字节保留；引擎目录 gsd-core/（729 文件）为上游 npm 包内容原样复制，
+仅新增 gsd-core/VERSION 与 gsd-core/.gsd-runtime=dsh 两个安装标记文件（对齐引擎 per-install marker 语义，见其源码 #2297/#3897 注释）。
+
+skills/（73）为上游 skills 原件：正文一字未改，仅在 frontmatter 之后追加一段固定「DSH 宿主说明」引用块（标注为投影追加）。
+agents/（36）为上游非 compact 角色卡原件（供 subagent prompt 引用，DSH 无预注册扩展点，不注册）。
+不打包：commands/（DSH 命令面不产生模型消息，语义错位→以 skill userInvocable 承载）、hooks/（DSH 无 hook 事件总线，不支持）。
+allowed-tools frontmatter 字段为 Claude 工具名，DSH 不消费：解析时丢弃，不改正文。
+
+本投影由 build-plugin-dsh.cjs 生成（2026-12-27）。MIT 许可与上游可追溯：https://github.com/open-gsd/gsd-core

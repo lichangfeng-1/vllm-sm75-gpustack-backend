@@ -2,20 +2,20 @@
 
 本手册面向「把 SM75 独立面板栈（`docker/gpustack/panel/`）与引擎探针（`docker/gpustack/panel/probe/`）部署起来」的读者，按可照做的顺序组织：前提 → 镜像与编排 → `.env` → 探针薄层 → 首启验证 → 接入引擎 → 常见问题 → 升级与回退 → 参数对拍表。所有参数与命令均取自仓内现有文件（出处见 §九）；与 [README-stack.md](../docker/gpustack/panel/README-stack.md)（栈细节与生产差异）和 [probe/README.md](../docker/gpustack/panel/probe/README.md)（帧字段协议）配套使用。
 
-## 一、前提与「不随仓件」
+## 一、前提与物料获取（不随仓件与已随仓件）
 
-本仓是**纯源码交付**：`docker/gpustack/panel/` 只含编排、配置样例与面板/探针源码，**不能仅 clone 即构建或起栈**。以下大件不在仓内，需自备：
+本仓是**纯源码交付**：`docker/gpustack/panel/` 只含编排、配置样例与面板/探针源码；面板镜像与引擎离线大件不在仓内，需按表中方式获取（面板镜像可零构建 `docker load`，路线 B1）；表中同时列明已随仓的小件：
 
-| 不随仓件 | 说明 | 放置/获取 |
+| 件 / 物料 | 说明 | 放置/获取 |
 |---|---|---|
-| 面板镜像 `sm75-panel:v49`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v49`（`sha256:56c834d28f21…`，4,925,394,359 B，14 层）；compose 与 `.env.stack.example` 默认值已同步 `v49` | 由本仓构建配方产出，或 `docker load` 已构建镜像 |
+| 面板镜像 `sm75-panel:v49`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v49`（`sha256:56c834d28f21…`，4,925,394,359 B，14 层）；compose 与 `.env.stack.example` 默认值已同步 `v49` | Release `pkg-v1.26-assets` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建，路线 B1）；或按仓根 [README](../README.md) 路线 B2 自建；或本地已有 |
 | 搜索栈 4 镜像 | `sm75-firecrawl:v2.11.987-f9f78be`、`sm75-firecrawl-playwright:2.0-20261225`、`sm75-firecrawl-nuq-postgres:17`、`sm75-searxng:2026.12.26-34c1913-cnfix1`（另需基础镜像 `redis:alpine`、`rabbitmq:3-management`） | 预先 `docker load`；或备齐 `./vendor/{firecrawl,searxng}` 源树 |
 | BenchLocal 3 验证器镜像（约 40.9 GB） | `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（可用 `SM75_BENCH_IMAGE` 覆盖），不随搜索栈离线包提供 | `docker pull` 或 `docker save`/`docker load`；未载入时先只起其余 7 个服务 |
 | 探针薄层镜像（RT 线） | `vllm-sm75-rt:v0.2.1-clean-probe-r6c`（`sha256:886a37e466e6…`，约 2.16 GB；探针 `v1.1.0-r6c`） | 从 Release 资产/镜像仓库获取，或按 `probe/deploy/README.md` 叠加探针包 |
-| 面板构建备用件 | `vendor/{lo26,ipsenav,node,python,pnpm,harness}` 与 `dsh-seed` 预置插件包（约 126 MB），均不随仓（见 `docker/gpustack/vendor/README.md` 与 `README-stack.md`） | 构建面板镜像前自备 |
-| 2 件离线构建件 | `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`（`pkg-v1.20` Release 资产）与 `python/duckdb-1.5.6-cp314-…whl`（PyPI） | 按 `docker/gpustack/vendor/README.md` 放置并 `sha256sum -c --ignore-missing SHA256SUMS` |
+| 面板构建备用件 | `vendor/{lo26,ipsenav}` 与 `harness` 由 `pkg-v1.26-assets` / `pkg-v1.20` 资产经 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 备齐；`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓（见 `docker/gpustack/vendor/README.md` 与 `README-stack.md`） | 构建面板镜像（路线 B2）前执行 prefetch 脚本 |
+| 离线构建件 | `duckdb`/`pnpm`/`node` 已随仓；`harness` 走 `pkg-v1.20` 资产（改名放置，见 `vendor/README.md`） | `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 自动处理，或手工按 `vendor/README.md` 放置并 `sha256sum -c --ignore-missing SHA256SUMS` |
 
-环境要求：Docker 29.x 与 `docker compose` 插件；浏览器可达面板端口（默认 `1615`）；宿主驱动与 P8 链配套件版本对齐（见 §七）。
+环境要求：Docker 29.x 与 `docker compose` 插件；浏览器可达面板端口（默认 `1615`）；路线 B2 的 prefetch 脚本解包 `.tar.zst` 资产需 `zstd`（缺失时以 `missing=zstd` 退出 2）；宿主驱动与 P8 链配套件版本对齐（见 §七）。
 
 ## 二、镜像与编排
 
@@ -50,10 +50,11 @@ docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null ||
 # 2) 准备 .env 并填写必填项（见 §三）
 cp .env.stack.example .env
 
-# 3) 先确认 4 个搜索栈镜像已 docker load（或备齐 ./vendor/{firecrawl,searxng} 源树并去掉 --no-build）
+# 3) 面板镜像：已用 ../scripts/load-panel-image-v1.sh 从 Release 分卷零构建 load（或按仓根 README 路线 B2 自建/本地已有）
+#    搜索栈 4 镜像须先 docker load（或备齐 ./vendor/{firecrawl,searxng} 源树并去掉 --no-build）
 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
-# 或仅起面板：
-docker compose -f docker-compose.stack.yml up -d sm75-panel
+# 或仅起面板（--no-deps：不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）：
+docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 
 # 4) 查看状态与健康
 docker compose -f docker-compose.stack.yml ps
@@ -218,7 +219,7 @@ bash deploy/deploy-probe.sh uninstall --remove-image vllm-v035-probe-1.1.0
 | 面板容器启动即退/浏览器插件功能异常 | compose 已设 `security_opt: seccomp=unconfined`（内置 Chromium 需要）；确认未被覆盖 |
 | `docker compose up` 报 4 镜像缺失 | 4 个搜索栈镜像不在仓：先 `docker load`（或备齐 `./vendor/{firecrawl,searxng}` 源树并去掉 `--no-build`） |
 | bench 服务未就绪 | 40.9 GB bench 镜像未载入：先只起 7 个服务，载入后再 `up -d` 三个 `sm75-bench-*`；或 `SM75_BENCH_IMAGE` 指到本地等效镜像 |
-| 面板镜像无法构建 | 缺 `vendor/{lo26,ipsenav,node,python,pnpm,harness}` 与 `dsh-seed` 预置插件包（约 126 MB），均不随仓（见 `vendor/README.md`） |
+| 面板镜像无法构建 | 路线 B2 缺 `vendor/{lo26,ipsenav}` 或 `harness`：先跑 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh`（`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓）；或改用路线 B1 `docker/gpustack/scripts/load-panel-image-v1.sh` 零构建 |
 | SearXNG 挂载目录 `Permission denied` | SearXNG entrypoint 会把挂载的 `./searxng` chown 到 977:977；用 `sudo chown`/`sudo rm` 或改命名卷 |
 
 ## 八、升级与回退
@@ -227,8 +228,8 @@ bash deploy/deploy-probe.sh uninstall --remove-image vllm-v035-probe-1.1.0
 # 升级前备份 .env（不要提交）
 cp .env .env.bak-$(date +%Y%m%d-%H%M%S)
 
-# 升级面板镜像：改 .env 的 SM75_PANEL_IMAGE=sm75-panel:<新 tag> 后重建面板容器
-docker compose -f docker-compose.stack.yml up -d --no-build --pull never sm75-panel
+# 升级面板镜像：改 .env 的 SM75_PANEL_IMAGE=sm75-panel:<新 tag> 后重建面板容器（--no-deps 只重建面板）
+docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
 docker compose -f docker-compose.stack.yml ps
 
 # 回退面板：把 .env 的 SM75_PANEL_IMAGE 改回旧 tag（旧 tag 保留不删）后同样 up -d
@@ -238,6 +239,7 @@ docker compose -f docker-compose.stack.yml ps
 - 探针回退：行镜像 tag 改回旧探针镜像（如 `vllm-sm75-rt:v0.2.1-clean-probe-r6b` 或历史 `v0.2.0.0` 系 tag）并按平台流程重启行；或 `SM75_PROBE_P8_STUB=1` 回退旧桩、`SM75_PSTATE_DISABLE=1` 关 P8。
 - SearXNG：旧 tag `sm75-searxng:2026.12.26-34c1913` 保留作回退面（未打三引擎补丁）。
 - 面板扩展/插件数据在 `SM75_PANEL_DATA` 卷内，升级不删卷；DSH 数据在 `SM75_PANEL_DSH_DATA` 卷。
+- 面板镜像可直接从 Release `pkg-v1.26-assets` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建）；自建见路线 B2（`docker/gpustack/scripts/prefetch-panel-assets-v1.sh` + `docker build`，见 README）。
 
 ## 九、参数对拍表（参数 → 出处文件:行）
 
@@ -297,4 +299,5 @@ docker compose -f docker-compose.stack.yml ps
 - [docs/engines/rt.md](engines/rt.md) — Pure-RT 线与面板接入
 - [docs/engines/sm75.md](engines/sm75.md) — SM75 vLLM 主线参数逐项
 - [docs/platform.md](platform.md) — 平台界面实拍
+- [docker/gpustack/scripts/README.md](../docker/gpustack/scripts/README.md) — 面板镜像 load / 构建备件 prefetch 脚本用法
 - [NOTICE.md](../NOTICE.md) — 上游归属与许可

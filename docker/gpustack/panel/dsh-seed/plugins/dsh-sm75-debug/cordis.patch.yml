@@ -1,0 +1,4 @@
+# 仅插入一行；不覆写任何 shipped row；skill 目录由 index.js import.meta.url 自定位，不写死到 patch
+- insert:
+    - id: sm75-debug-skill
+      name: '@local/dsh-sm75-debug'
