@@ -1,0 +1,217 @@
+{
+  "schema": "sm75.probe.bundle.v1",
+  "probe_version": "1.1.0",
+  "package_version": "1.1.0-r6b",
+  "protocol": "sm75.probe.v1",
+  "panel_release": "panel-v15",
+  "probe_core_sha256": "988e5abc9f49b10f4582f0fc9ea28eac046a2e6612d3fa2a01b0b2af75ce5df0",
+  "p8": {
+    "supervisor": "pstate-supervisor.sh",
+    "supervisor_sha256": "af0e098534d677ff5632f5ff3453f97b8bb007b67b4b08f6a6e1460073c794e0",
+    "nvidia_pstated": {
+      "file": "p8/nvidia-pstated",
+      "version": "1.0.9",
+      "sha256": "4bf5b5eba202c65f5955e2981d184b4b4baa833d1d5df36b062445d736d1eda6",
+      "source": "https://github.com/sasha0552/nvidia-pstated",
+      "license": "GPL-3.0-only"
+    },
+    "env_template": "p8/env.p8.example"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "82d4351e33cdb19080bab8393c8a3f6fecbcd357d1ba05a08bd968c2935afeca",
+      "size": 19102,
+      "baked_in_engine": false
+    },
+    {
+      "path": "adapters_fastllm.py",
+      "sha256": "ffe3fd51e07089fda5f30807035f9f7b8781045c0fece461e12c8810a2bed7a6",
+      "size": 2307,
+      "baked_in_engine": true
+    },
+    {
+      "path": "adapters_vllm.py",
+      "sha256": "9d77f7c61aeb98da07e00977931a82d706260278168ce29450c9bd3df83f811d",
+      "size": 8835,
+      "baked_in_engine": true
+    },
+    {
+      "path": "deploy/README.md",
+      "sha256": "0318e3240d74f176896d8f88c32d4dcccd0ba16b5af030fffe38d79b19fff39a",
+      "size": 6424,
+      "baked_in_engine": false
+    },
+    {
+      "path": "deploy/build-manifest.sh",
+      "sha256": "c54a111863b4d3f80b54a81d09635d384c61501a793c7436bb5be159f6f51bb4",
+      "size": 5793,
+      "baked_in_engine": false
+    },
+    {
+      "path": "deploy/deploy-probe.sh",
+      "sha256": "2bf141199b2e81ae82d7ae22d94f0d9a710276874aa06b135722907e8dc060ef",
+      "size": 62697,
+      "baked_in_engine": false
+    },
+    {
+      "path": "deploy/probe-entrypoint.sh",
+      "sha256": "95711c6ead16db86776a23058530237fc6d2867e9a4fa6efc5dcd2e4a5554c2b",
+      "size": 8946,
+      "baked_in_engine": true
+    },
+    {
+      "path": "p8/LICENSE-GPL-3.0.txt",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "size": 35149,
+      "baked_in_engine": true
+    },
+    {
+      "path": "p8/NOTICE",
+      "sha256": "d293e9e6bdf127a32dbfee663a972b5a68877c8b4c1b903a1518b40510eb08af",
+      "size": 348,
+      "baked_in_engine": true
+    },
+    {
+      "path": "p8/env.p8.example",
+      "sha256": "416ea0eaab59924bee59309302b98ebcd5810f936c64f53ae90182aeea897d6b",
+      "size": 851,
+      "baked_in_engine": true
+    },
+    {
+      "path": "p8/nvidia-pstated",
+      "sha256": "4bf5b5eba202c65f5955e2981d184b4b4baa833d1d5df36b062445d736d1eda6",
+      "size": 26472,
+      "baked_in_engine": true,
+      "install_to": "/usr/local/bin/nvidia-pstated"
+    },
+    {
+      "path": "p8/nvidia-pstated.NOTICE",
+      "sha256": "d293e9e6bdf127a32dbfee663a972b5a68877c8b4c1b903a1518b40510eb08af",
+      "size": 348,
+      "baked_in_engine": true
+    },
+    {
+      "path": "probe_core.py",
+      "sha256": "988e5abc9f49b10f4582f0fc9ea28eac046a2e6612d3fa2a01b0b2af75ce5df0",
+      "size": 51035,
+      "baked_in_engine": true
+    },
+    {
+      "path": "pstate-supervisor.sh",
+      "sha256": "af0e098534d677ff5632f5ff3453f97b8bb007b67b4b08f6a6e1460073c794e0",
+      "size": 6281,
+      "baked_in_engine": true
+    },
+    {
+      "path": "sm75_engine_probe.py",
+      "sha256": "b5bde01927e167bdace86dbec4339fadb865af5e7086469b0a3dcc4f9948df47",
+      "size": 197,
+      "baked_in_engine": true
+    },
+    {
+      "path": "tests/mockbin/nvidia-pstated",
+      "sha256": "3bb5f786058c1d7bdea0a1d7d305dc7a3c2113f47f87b1c782e412b7b9cde2e7",
+      "size": 857,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/mockbin/nvidia-smi",
+      "sha256": "787c117bd1578f30d0057a1187a105b3d1cdd4c424c569c277b9af6b414b715d",
+      "size": 130,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/sample_rt_metrics_r3.txt",
+      "sha256": "a65db29207e1c1f9990cb96e7c2b90b6e724e898445efd45a1eed47694c9c97f",
+      "size": 1500,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/sample_vllm_metrics.txt",
+      "sha256": "f7e1834f19c25aa02a09fc4ca008076700e17100e5941f840e9563897f29e53e",
+      "size": 17755,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/smoke_test.py",
+      "sha256": "700c4a7106a587addecd6efb26a2ca47994f2570b288a953ee2a278638e74598",
+      "size": 10997,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_deploy_probe.sh",
+      "sha256": "47ab59c5f73032a3575f1497da334ffd84ea73f441c72caf66e4ed7b674cc00d",
+      "size": 42644,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_p8_supervisor.sh",
+      "sha256": "885b27d5680db19170e58a1a76ef1350ac025a84d89187e5bf4db8c429fec878",
+      "size": 7151,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_panel_sidecar_advertise.py",
+      "sha256": "14c57bb201f0a11c7cd4532b8ae463b0309132020db8ae184b127325c7e87866",
+      "size": 7678,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_commands.py",
+      "sha256": "15ecd817c40a63aaf16c4d1e9deac2c7c0019ac2d5990efeba9fe02ec2355fdc",
+      "size": 5865,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_frame_fields.py",
+      "sha256": "0666ad8438ce087dd1cac1f7172460018d3a643aedd70ddeee567001adea2ae9",
+      "size": 10498,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_host_ext.py",
+      "sha256": "a886d1e14061d4c6467d65dc51796e9c1eae806e6c508b4b1f7886c494e44892",
+      "size": 11281,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_host_metrics.py",
+      "sha256": "395fa6e4f0eeb013fd34dd7a49b3b855df0a2e7d092b7e126879951374ca0605",
+      "size": 11472,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_model_access.py",
+      "sha256": "90fba4eaf96172cbb4af3acf99816f238ad7cb9b936baa4190f04b9c5441b232",
+      "size": 19819,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_p2p.py",
+      "sha256": "63bc1c2b7d2213dd4c10f3048fa716d46a086b5c6b047907abac07654c9db1db",
+      "size": 8441,
+      "baked_in_engine": false
+    },
+    {
+      "path": "tests/test_probe_startup_args.py",
+      "sha256": "41d5105e7a9f620941cb2aceda039c7c78680af5e7a0c1ed9946466f794e6c5a",
+      "size": 10449,
+      "baked_in_engine": false
+    }
+  ],
+  "compat": {
+    "sm75_engine": [
+      "v0.1.7-cn-rebuild-v1-panel-v5-p2p-v2"
+    ],
+    "rt_engine": [
+      "v0.2.0.1-rebuild-vision-v1-panel-v5-p2p-v2"
+    ],
+    "fl_engine": [
+      "v2-rebuild-v1-panel-v5-p2p-v2"
+    ],
+    "vanilla_vllm": [
+      "v0.35.0"
+    ]
+  }
+}

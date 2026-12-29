@@ -1,0 +1,173 @@
+# SearXNG 本地实例配置 —— 面向机器调用（JSON API）
+# 由 docker-compose.stack.yml 的 searxng 服务挂载到 /etc/searxng。
+# 本文件不含任何真实凭据：secret_key 为占位，运行期由 compose 注入的
+# SEARXNG_SECRET 环境变量覆盖（SearXNG 的 SEARXNG_SECRET 环境变量优先于配置文件）。
+# SearXNG 不发布宿主端口：仅 firecrawl-api 在 compose 内网经 http://searxng:8080 调用。
+
+use_default_settings: true
+
+server:
+  bind_address: "0.0.0.0"          # 容器内监听全部接口；宿主不发布端口
+  secret_key: "${SEARXNG_SECRET}"  # 占位；实际值由 SEARXNG_SECRET 环境变量覆盖
+  limiter: false                   # 关闭限流器。?format=json 程序化调用必须关闭
+  public_instance: false
+  image_proxy: false
+
+search:
+  formats:
+    - html
+    - json                         # 关键开关：没有这项，/search?format=json 一律 403
+
+ui:
+  default_locale: zh-Hans-CN
+
+# ---------------------------------------------------------------------------
+# 引擎白名单（依据本机出口网络的实测：cn.bing/sogou/so.com/baidu 可达，
+# google/duckduckgo/brave/wikipedia/wikidata/yahoo/yandex 等超时）。
+#
+# SearXNG 最新版默认启用大量通用引擎；被封的引擎会拖满整体搜索时限，
+# 导致可达引擎即使有结果也被丢弃（日志中的
+# "add_unresponsive_engine after ResultContainer.close" 即此现象）。
+# 因此显式禁用全部不可达的默认启用 general 引擎，只留境内五件套：
+#   bing（base_url 覆盖为 cn.bing.com）/ baidu / sogou / 360search / quark
+# ---------------------------------------------------------------------------
+engines:
+  # ---- 保留的境内可达引擎（显式 disabled: false，防止未来版本改默认值）----
+  - name: bing
+    disabled: false
+    # 实测：www.bing.com/search 302→cn.bing.com，而引擎默认不跟随重定向
+    # ⇒ 空体 0 条；直连 cn.bing.com 得 200/10 条。
+    base_url: https://cn.bing.com
+  - name: baidu
+    disabled: false
+  - name: sogou
+    disabled: false
+  - name: 360search
+    disabled: false
+  - name: quark
+    disabled: false
+
+  # ---- 默认启用但本机网络不可达（或与五引擎重复），显式禁用 ----
+  - name: 1x
+    disabled: true
+  - name: 500px
+    disabled: true
+  - name: arch linux wiki
+    disabled: true
+  - name: arxiv
+    disabled: true
+  - name: bing images
+    disabled: true
+  - name: bing news
+    disabled: true
+  - name: bing videos
+    disabled: true
+  - name: bt4g
+    disabled: true
+  - name: chefkoch
+    disabled: true
+  - name: currency
+    disabled: true
+  - name: dailymotion
+    disabled: true
+  - name: dictzone
+    disabled: true
+  - name: duckduckgo
+    disabled: true
+  - name: europepmc
+    disabled: true
+  - name: genius
+    disabled: true
+  - name: github
+    disabled: true
+  - name: google cse
+    disabled: true
+  - name: google news
+    disabled: true
+  - name: google scholar
+    disabled: true
+  - name: google videos
+    disabled: true
+  - name: kickass
+    disabled: true
+  - name: lemmy comments
+    disabled: true
+  - name: lemmy communities
+    disabled: true
+  - name: lemmy posts
+    disabled: true
+  - name: lemmy users
+    disabled: true
+  - name: lingva
+    disabled: true
+  - name: mastodon hashtags
+    disabled: true
+  - name: mastodon users
+    disabled: true
+  - name: mixcloud
+    disabled: true
+  - name: mymemory translated
+    disabled: true
+  - name: openstreetmap
+    disabled: true
+  - name: pdbe
+    disabled: true
+  - name: pexels
+    disabled: true
+  - name: photon
+    disabled: true
+  - name: picjumbo
+    disabled: true
+  - name: pinterest
+    disabled: true
+  - name: piratebay
+    disabled: true
+  - name: pubmed
+    disabled: true
+  - name: pypi
+    disabled: true
+  - name: radio browser
+    disabled: true
+  - name: reuters
+    disabled: true
+  - name: semantic scholar
+    disabled: true
+  - name: sepiasearch
+    disabled: true
+  - name: shopify stock
+    disabled: true
+  - name: solidtorrents
+    disabled: true
+  - name: soundcloud
+    disabled: true
+  - name: stocksnap
+    disabled: true
+  - name: tootfinder
+    disabled: true
+  - name: unsplash
+    disabled: true
+  - name: vimeo
+    disabled: true
+  - name: wikidata
+    disabled: true
+  - name: wikipedia
+    disabled: true
+  - name: wordnik
+    disabled: true
+  - name: wttr.in
+    disabled: true
+  - name: youtube
+    disabled: true
+
+  # ---- onion 类引擎未配 Tor 代理（按设计排除），置 inactive 跳过注册 ----
+  - name: ahmia
+    inactive: true
+  - name: torch
+    inactive: true
+
+# ---- 出口超时 ----
+# 原档无 outgoing 段 ⇒ 用镜像默认 request_timeout: 3.0。
+# 实测单引擎墙钟：quark 0.97–1.90s、360search 取 cookie 0.556s + 正式 0.260s、bing 0.402s。
+# 3.0s 对 quark 只剩 1.1s 余量，而宿主同时在跑推理与 CI ⇒ 抬到 6.0s。
+outgoing:
+  request_timeout: 6.0

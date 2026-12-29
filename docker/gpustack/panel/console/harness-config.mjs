@@ -8,15 +8,34 @@ export function harnessPath(url) {
   return url.replace(/^\/(?:dsh|harness-ui)(?=\/|\?|$)/, '') || '/';
 }
 
-export function managedHarnessConfig(profile) {
+// MODEL-SETTINGS：DSH 默认模型接入与设置页「默认配置」同源（defaultAccessFromProbe）。
+// 探针未就绪/不可用时保持旧 env 拼法兜底（不得当作设置页「默认配置」显示）。
+export function managedHarnessConfig(profile, defaultAccess = null) {
   const args = profile.args;
-  const model = argValue(args, '--served-model-name', args[0]);
+  const argModel = argValue(args, '--served-model-name', args[0]);
+  const probe = defaultAccess && defaultAccess.available ? defaultAccess : null;
+  const model =
+    probe && Array.isArray(probe.models) && probe.models.length ? probe.models[0] : argModel;
   const contextWindow = parseTokenCount(argValue(args, '--max-model-len'), {auto: true});
-  const baseURL = (process.env.SM75_ENGINE_URL || `http://127.0.0.1:${profile.port}`).replace(/\/+$/, '') + '/v1';
+  const probeBase =
+    probe && typeof probe.baseUrl === 'string' && probe.baseUrl
+      ? probe.baseUrl.replace(/\/+$/, '')
+      : '';
+  const fallbackBase =
+    (process.env.SM75_ENGINE_URL || `http://127.0.0.1:${profile.port}`).replace(/\/+$/, '') + '/v1';
+  const baseURL = probeBase || fallbackBase;
   return {
     provider: {
       apiKeyEnv: 'SM75_ENGINE_KEY', api: 'openai-completions', thinkingBudgets,
       baseURL,
+      // Q186（v35 修正，窗口V34-HARNESS-FIX）：DSH pi-ai 的 compat 门控里
+      // allowEmptySignature 只在 anthropic-messages 协议 offer（ANTHROPIC_COMPAT_GATE）；
+      // sm75-local 是 openai-completions，route-level compat 带该键会被严格校验拒绝
+      // （"sets compat \"allowEmptySignature\", but no model on the route speaks a protocol
+      //  that takes it; it exists on anthropic-messages"）→ sm75-workbench 在 local-provider
+      // 阶段写设置失败 → /sm75/ready 503 → /api/harness/start 60s 超时 400。
+      // openai-completions 无 thinking signature 概念，故不写该键；RT anthropic 路径的
+      // allowEmptySignature 在 gpustack(anthropic-messages) provider（用户手动，面板不动）。
       compat: {supportsDeveloperRole: false, maxTokensField: 'max_tokens'},
       models: [{id: model, input: chatConfig(profile).input, ...harnessThinking(profile),
         ...(contextWindow > 0 ? {contextWindow} : {}),
@@ -40,6 +59,9 @@ export function harnessPatch(config) {
     {id: 'workspace-controller', config: {documentsDirectory: DSH_ROOT + '/workspace'}},
     // The upstream web profile disables its query index while exposing search.
     {id: 'session-query-sqlite', config: {path: DSH_ROOT + '/home/indexes/session-search.sqlite', openAt: 'first-search'}},
+    // Q89/D5（设计 §5.1-B）：Web profile 的右侧栏内置浏览器源码默认 disabled →
+    // 经 --patch 覆盖层启用（不改 profile 文件）；row id 漂移由升级自检脚本检出。
+    {id: 'ui-sidebar-browser', disabled: false},
     {insert: [
       {id: 'sm75-workbench', name: 'sm75-workbench', config},
       {id: 'sm75-brand', name: 'sm75-brand'},

@@ -1,0 +1,186 @@
+--- a/searx/engines/quark.py
++++ b/searx/engines/quark.py
+@@ -33,6 +33,21 @@
+ CAPTCHA_PATTERN = r'\{[^{]*?"action"\s*:\s*"captcha"\s*,\s*"url"\s*:\s*"([^"]+)"[^{]*?\}'
+ 
+ 
++def _html_text(value) -> str:
++    """quark 的 title/summary 有时是结构体（如 {'content': '<em>…</em>'}）而非字符串。
++
++    直接交给 html_to_text 会在 utils.py 的 .replace 上抛 AttributeError，
++    使整个引擎当次查询零结果。这里统一收敛取值口径：
++    str 原样、dict 取 content、其它一律空串（与 html_to_text 对 None 的既有行为一致）。
++    """
++    if isinstance(value, dict):
++        value = value.get("content")
++    if not isinstance(value, str):
++        return ""
++    return html_to_text(value)
++
++
++
+ def is_alibaba_captcha(html):
+     """
+     Detects if the response contains an Alibaba X5SEC CAPTCHA page.
+@@ -157,14 +172,19 @@
+                     # Append if it's a single result
+                     results.append(parsed_results)
+ 
+-    return results
++    # 无 url 的结果会让 ResultContainer 在 hash() 时抛 ValueError
++    # （result_types/_base.py:573 "missing a value in field 'parsed_url'"），
++    # 而 extend 整批中断 ⇒ 一条坏结果会连带丢掉同批其余好结果。
++    # 同族普查：sogou:77 / bing:108 / 360search:105 均已自带 url 过滤；
++    # baidu 用 entry["url"] 直取（缺失是 KeyError 不是 None）⇒ 只有 quark 需要这一处。
++    return [r for r in results if r.get("url")]
+ 
+ 
+ def parse_addition(data):
+     return {
+-        "title": html_to_text(data.get('title', {}).get('content')),
++        "title": _html_text(data.get('title', {}).get('content')),
+         "url": data.get('source', {}).get('url'),
+-        "content": html_to_text(data.get('summary', {}).get('content')),
++        "content": _html_text(data.get('summary', {}).get('content')),
+     }
+ 
+ 
+@@ -184,9 +204,9 @@
+ 
+         results.append(
+             {
+-                "title": html_to_text(item.get('title')),
++                "title": _html_text(item.get('title')),
+                 "url": item.get('url'),
+-                "content": html_to_text(content),
++                "content": _html_text(content),
+                 "publishedDate": published_date,
+             }
+         )
+@@ -195,9 +215,9 @@
+ 
+ def parse_baike_sc(data):
+     return {
+-        "title": html_to_text(data.get('data', {}).get('title')),
++        "title": _html_text(data.get('data', {}).get('title')),
+         "url": data.get('data', {}).get('url'),
+-        "content": html_to_text(data.get('data', {}).get('abstract')),
++        "content": _html_text(data.get('data', {}).get('abstract')),
+         "thumbnail": data.get('data', {}).get('img').replace("http://", "https://"),
+     }
+ 
+@@ -219,9 +239,9 @@
+         )
+     )
+     return {
+-        "title": html_to_text(data.get('company_name')),
++        "title": _html_text(data.get('company_name')),
+         "url": data.get('title_url'),
+-        "content": html_to_text(content),
++        "content": _html_text(content),
+     }
+ 
+ 
+@@ -233,9 +253,9 @@
+                 content_list.append(item['dot_text'])
+ 
+     return {
+-        "title": html_to_text(data.get('title')),
++        "title": _html_text(data.get('title')),
+         "url": data.get('title_url'),
+-        "content": html_to_text(' '.join(content_list)),
++        "content": _html_text(' '.join(content_list)),
+     }
+ 
+ 
+@@ -264,9 +284,9 @@
+ 
+ def parse_med_struct(data):
+     return {
+-        "title": html_to_text(data.get('title')),
++        "title": _html_text(data.get('title')),
+         "url": data.get('message', {}).get('statistics', {}).get('nu'),
+-        "content": html_to_text(data.get('message', {}).get('content_text')),
++        "content": _html_text(data.get('message', {}).get('content_text')),
+         "thumbnail": data.get('message', {}).get('video_img').replace("http://", "https://"),
+     }
+ 
+@@ -278,7 +298,7 @@
+             {
+                 "title": f"{item['song_name']} | {item['song_singer']}",
+                 "url": item.get("play_url"),
+-                "content": html_to_text(item.get("lyrics")),
++                "content": _html_text(item.get("lyrics")),
+                 "thumbnail": item.get("image_url").replace("http://", "https://"),
+             }
+         )
+@@ -286,7 +306,7 @@
+ 
+ 
+ def parse_nature_result(data):
+-    return {"title": html_to_text(data.get('title')), "url": data.get('url'), "content": html_to_text(data.get('desc'))}
++    return {"title": _html_text(data.get('title')), "url": data.get('url'), "content": _html_text(data.get('desc'))}
+ 
+ 
+ def parse_news_uchq(data):
+@@ -300,9 +320,9 @@
+ 
+         results.append(
+             {
+-                "title": html_to_text(item.get('title')),
++                "title": _html_text(item.get('title')),
+                 "url": item.get('url'),
+-                "content": html_to_text(item.get('summary')),
++                "content": _html_text(item.get('summary')),
+                 "thumbnail": item.get('image').replace("http://", "https://"),
+                 "publishedDate": published_date,
+             }
+@@ -327,7 +347,7 @@
+         thumbnail = None
+ 
+     return {
+-        "title": html_to_text(
++        "title": _html_text(
+             data.get('titleProps', {}).get('content')
+             # ss_kv variant 1 & 2
+             or data.get('title')
+@@ -337,7 +357,7 @@
+         or data.get('normal_url')
+         # ss_kv variant 2
+         or data.get('url'),
+-        "content": html_to_text(
++        "content": _html_text(
+             data.get('summaryProps', {}).get('content')
+             # ss_doc variant 1
+             or data.get('message', {}).get('replyContent')
+@@ -358,24 +378,24 @@
+         published_date = None
+ 
+     return {
+-        "title": html_to_text(data.get('title', {}).get('content')),
++        "title": _html_text(data.get('title', {}).get('content')),
+         "url": data.get('source', {}).get('dest_url'),
+-        "content": html_to_text(data.get('summary', {}).get('content')),
++        "content": _html_text(data.get('summary', {}).get('content')),
+         "publishedDate": published_date,
+     }
+ 
+ 
+ def parse_travel_dest_overview(data):
+     return {
+-        "title": html_to_text(data.get('strong', {}).get('title')),
++        "title": _html_text(data.get('strong', {}).get('title')),
+         "url": data.get('strong', {}).get('baike_url'),
+-        "content": html_to_text(data.get('strong', {}).get('baike_text')),
++        "content": _html_text(data.get('strong', {}).get('baike_text')),
+     }
+ 
+ 
+ def parse_travel_ranking_list(data):
+     return {
+-        "title": html_to_text(data.get('title', {}).get('text')),
++        "title": _html_text(data.get('title', {}).get('text')),
+         "url": data.get('title', {}).get('url'),
+-        "content": html_to_text(data.get('title', {}).get('title_tag')),
++        "content": _html_text(data.get('title', {}).get('title_tag')),
+     }

@@ -319,6 +319,9 @@ window.__ModuleLoader__.load({
         openSettings:()=>{selectSettings("appearance");emit("sm75-native-settings",{id:"appearance"});},
         setTheme:mode=>{
           if(["dark","light"].includes(mode)&&ctx.theme.getTheme().active.colorScheme!==mode)ctx.theme.setTheme(mode);
+        },
+        setFontSize:px=>{
+          try{ctx.theme.setFontSize?.("text",px);return true;}catch{return false;}
         }};
       globalThis.__SM75_WORKBENCH__=api;
       // Standalone workbench pages render with the upstream shell: pass the
@@ -334,29 +337,62 @@ window.__ModuleLoader__.load({
       ctx.effect(()=>{
         const readStored=key=>{try{return globalThis.localStorage?.getItem(key);}catch{return null;}};
         const writeStored=(key,value)=>{try{globalThis.localStorage?.setItem(key,value);}catch{}};
+        const removeStored=key=>{try{globalThis.localStorage?.removeItem(key);}catch{}};
         const cached=globalThis.__SM75_APPEARANCE_SNAPSHOT__;
-        const cachedFont=Number(cached?.fontSize ?? readStored("sm75-font-size"));
         const cachedMode=cached?.colorMode ?? readStored("sm75-color-mode");
-        let fontRestoring=true,themeRestoring=true;
+        const storedManualScale=()=>{
+          const raw=readStored("sm75-ui-scale");
+          if(raw==="auto")return null;
+          const scale=Number.parseFloat(raw);
+          if(Number.isFinite(scale)&&scale>=0.5&&scale<=3)return scale;
+          const legacy=Number(readStored("sm75-font-size"));
+          return Number.isInteger(legacy)&&legacy>=10&&legacy<=28&&legacy!==14?legacy/14:null;
+        };
+        // Q110/C356：自动档一律 1×（宿主高分辨率显示更多内容）；放大/缩小仅手动档。
+        const autoScale=width=>1;
+        const hostWidth=()=>{try{return globalThis.top?.innerWidth||globalThis.innerWidth||0;}catch{return globalThis.innerWidth||0;}};
+        const applyScale=()=>{
+          const manual=storedManualScale();
+          const scale=manual!==null?manual:autoScale(hostWidth());
+          const root=document.documentElement;
+          if(root.style.getPropertyValue("--ui-fs")!==String(scale))root.style.setProperty("--ui-fs",String(scale));
+          return scale;
+        };
+        let fontRestoring=true,themeRestoring=true,nativeFontSeen=null;
         const syncSnapshot=snapshot=>{
           // The native owner explicitly reports when its durable scope arrives.
           // Until then the pre-paint snapshot owns presentation; startup never
           // writes a cache/default preference back into the host settings.
           if(ctx.theme.sm75AppearanceRestored===false)return;
-          if(ctx.theme.sm75AppearanceRestored===true)fontRestoring=themeRestoring=false;
+          const durable=ctx.theme.sm75AppearanceRestored===true;
+          if(durable)fontRestoring=themeRestoring=false;
           const mode=snapshot.active.colorScheme;
           if(!(themeRestoring && ["dark","light"].includes(cachedMode) && cachedMode!==mode)) {
             themeRestoring=false;
             emit("sm75-set-theme",mode);
           }
           const size=Number(snapshot.fontSizes?.text);
-          if(!Number.isInteger(size)||size<12||size>17)return;
-          // Compatibility with an already-loaded older layout keeps the old
-          // cache protection until the saved size or settings UI confirms it.
-          if(fontRestoring&&cachedFont>=12&&cachedFont<=17&&cachedFont!==size)return;
+          if(!Number.isInteger(size)||size<10||size>22)return;
+          if(fontRestoring&&!durable){
+            const px=storedManualScale();
+            if(px!==null&&Math.abs(px*14-size)>0.01)return;
+          }
           fontRestoring=false;
-          writeStored("sm75-font-size",String(size));
-          document.documentElement.style.setProperty("--ui-fs",String(size/14));
+          if(nativeFontSeen===null){
+            nativeFontSeen=size;
+            // 首次同步：本地已有手动档位或显式自动时尊重本地；否则原生非默认值迁移为手动档位
+            const explicitAuto=readStored("sm75-ui-scale")==="auto";
+            if(size!==14&&storedManualScale()===null&&!explicitAuto){
+              writeStored("sm75-font-size",String(size));
+              writeStored("sm75-ui-scale",String(size/14));
+            }
+          } else if(size!==nativeFontSeen){
+            nativeFontSeen=size;
+            // Q99：原生字号 14（默认）代表「自动」；10–22px 为手动档位（扩展覆盖 4K）
+            if(size===14){removeStored("sm75-ui-scale");removeStored("sm75-font-size");}
+            else{writeStored("sm75-font-size",String(size));writeStored("sm75-ui-scale",String(size/14));}
+          }
+          applyScale();
         };
         const off=ctx.on("theme/change",syncSnapshot);
         const sync=event=>{themeRestoring=false;api.setTheme(event.detail);};
@@ -366,8 +402,12 @@ window.__ModuleLoader__.load({
           if(ctx.theme.sm75AppearanceRestored===false)return;
           fontRestoring=themeRestoring=false;syncSnapshot(ctx.theme.getTheme());
         };
+        const onStorage=event=>{if(event.key==="sm75-ui-scale"||event.key==="sm75-font-size")applyScale();};
+        const onResize=()=>{if(storedManualScale()===null)applyScale();};
+        globalThis.addEventListener?.("storage",onStorage);
+        globalThis.addEventListener?.("resize",onResize);
         document.addEventListener("sm75-native-settings",reconcileFont);
-        return ()=>{off();document.removeEventListener("sm75-native-settings",reconcileFont);document.removeEventListener("sm75-theme-mode",sync);settingsListeners.clear();settingsPage=null;api.ready=false;delete globalThis.__SM75_WORKBENCH__;delete globalThis.__SM75_NATIVE_SHELL__;};
+        return ()=>{off();document.removeEventListener("sm75-native-settings",reconcileFont);document.removeEventListener("sm75-theme-mode",sync);globalThis.removeEventListener?.("storage",onStorage);globalThis.removeEventListener?.("resize",onResize);settingsListeners.clear();settingsPage=null;api.ready=false;delete globalThis.__SM75_WORKBENCH__;delete globalThis.__SM75_NATIVE_SHELL__;};
       },"sm75 unified navigation, settings and theme");
     }
     return {apply,inject:["slots","layout","theme"]};

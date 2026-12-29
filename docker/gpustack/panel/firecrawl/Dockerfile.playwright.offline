@@ -1,0 +1,50 @@
+# sm75-firecrawl-playwright:2.0-20261225 — offline build (Q90-IMPL-S2, 2026-12-27)
+# Derived from firecrawl-latest/apps/playwright-service-ts/Dockerfile
+#   (upstream HEAD f9f78beab42ab2d645514b072b978137822a5146)
+# Offline changes vs upstream:
+#   - base image pre-baked at prefetch time (online once):
+#       sm75-playwright-base:q90 = node:22.23.5-slim@sha256:e9f565d3... + corepack pnpm@11.4.0
+#                                  + playwright chromium apt deps (`playwright install chromium --with-deps`)
+#                                  + chromium browsers at /usr/local/share/playwright
+#   - `pnpm install` uses the prefetched pnpm store (--offline), cache/deps network removed
+#   - `pnpm exec playwright install chromium --with-deps` removed (browsers + apt deps baked in base)
+#   - remaining stages (build, chown, PORT, USER node, CMD) unchanged
+# Offline build command (see scripts/build-offline-v1.sh):
+#   DOCKER_BUILDKIT=1 docker build --network=none \
+#     --build-context offline=<Q90_WORK>/offline/firecrawl \
+#     -f <panel>/firecrawl/Dockerfile.playwright.offline \
+#     -t sm75-firecrawl-playwright:2.0-20261225 \
+#     <Q90_WORK>/src/firecrawl/apps/playwright-service-ts
+
+FROM sm75-playwright-base:q90
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV CI=true
+
+WORKDIR /usr/src/app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --from=offline pnpm-store-playwright/ /pnpm/store/
+# pnpm_config_minimum_release_age=0: pnpm 11 still verifies pnpm-workspace.yaml's
+# `minimumReleaseAge` via registry metadata even with --offline; disable the age gate
+# for the offline build (lockfile is frozen, versions unchanged).
+ENV pnpm_config_minimum_release_age=0
+RUN pnpm install --frozen-lockfile --offline --store-dir /pnpm/store
+
+COPY . .
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/playwright
+
+RUN pnpm run build
+
+RUN chown -R node:node /usr/src/app \
+  && chmod -R a+rX /usr/local/share/playwright
+
+ARG PORT
+ENV PORT=${PORT}
+
+EXPOSE ${PORT}
+
+USER node
+
+CMD [ "pnpm", "start" ]

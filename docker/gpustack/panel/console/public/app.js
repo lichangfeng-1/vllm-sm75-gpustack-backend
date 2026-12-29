@@ -1,8 +1,33 @@
 import {mountBenchLocal} from './benchlocal-native-ui.js';
 import {mountApiAccess} from './api-access-ui.js';
+import {mountModelConnections} from './model-connections-ui.js';
+import {mountEngineOnboarding} from './engine-onboarding-ui.js';
+import {UNCONFIGURED_MESSAGE} from './cards-ui.js';
+import {
+  buildChatStatusItems,
+  buildMessageMetaFooter,
+  buildMessageMetaSummary,
+  buildHotProbeItems,
+  computePrefillStats,
+  isColdPrefillBaseline,
+  usageBreakdown,
+} from './chat-stats.js';
 
 // Shared by the legacy form and the quick combination editor. Keep imported
 // method-specific/unknown fields when editing the same draft configuration.
+// PANEL-v41（W3/Q205）：思考强度选项＝「模型默认」＋后端能力声明（chat-config.thinkingLevels，DSH 词表子集；
+// 中文标签由 chat-config.thinkingLabels 给，缺省回退内置）。不写死仅某模型 3 档——由 harnessThinking/parser 能力决定。
+const THINKING_LEVEL_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const THINKING_LEVEL_LABEL_FALLBACK = { off: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最大" };
+export function thinkingOptionList(defaults = {}) {
+  const labels = defaults && defaults.thinkingLabels && typeof defaults.thinkingLabels === "object" ? defaults.thinkingLabels : {};
+  const raw = defaults && Array.isArray(defaults.thinkingLevels) ? defaults.thinkingLevels : [];
+  const levels = THINKING_LEVEL_ORDER.filter((l) => raw.includes(l));
+  const rows = [{ value: "default", label: "模型默认" }];
+  for (const l of levels) rows.push({ value: l, label: (typeof labels[l] === "string" && labels[l]) || THINKING_LEVEL_LABEL_FALLBACK[l] || l });
+  return rows;
+}
+
 export function usesDraftModel(method) { return method === "dflash" || method === "dspark"; }
 export function speculationLabel(method) {
   return ({dflash:"DFLASH2", dspark:"DSpark", mtp:"MTP"})[method] || (method && !["base","none"].includes(method) ? method : "普通推理");
@@ -26,7 +51,177 @@ export function buildSpeculativeSelection(previous = {}, {method, model = "", to
 }
 
 // Shared workbench palette, including embedded console and monitoring frames.
+// Q115-②：快速会话媒体上限（移植上游 v0.2.1；差异：初始 allowVideo=false，
+// 待 /api/runtime·chat-config 的 modalities/mediaLimits 到达再放开，避免旧引擎窗口期误报）。
+export const MAX_CHAT_IMAGES = 64;
+const MAX_CHAT_VIDEO_BYTES = 100 * 1024 * 1024;
+const CHAT_IMAGE_UPLOAD_CONCURRENCY = 4;
+const DEFAULT_CHAT_MEDIA_LIMITS = {
+  allowImage: true,
+  allowVideo: false,
+  allowAudio: false,
+  maxImages: MAX_CHAT_IMAGES,
+  maxVideos: 0,
+  videoFps: 2.0,
+  videoMaxFrames: 32,
+};
 const SM75_UI_BUILD = "0.1.7-beta-debug-20260930";
+// Q112/A57 引擎展示单源：engine_id === model（或 model 缺省）时只展示一个名字；
+// 完整 id / model / runtime / 更新时间统一进 title。下拉项同样去重字段。
+export function formatEngineTime(ts) {
+  if (!Number.isFinite(ts)) return "无时间";
+  const ms = ts > 1e12 ? ts : ts * 1000;
+  try { return new Date(ms).toLocaleTimeString(); } catch { return String(ts); }
+}
+export function engineOptionLabel(meta = {}) {
+  const id = String(meta.engine_id || "").trim();
+  const model = String(meta.model || "").trim();
+  const names = [];
+  if (id) names.push(id);
+  if (model && model !== id) names.push(model);
+  return `${names.join(" · ") || "模型未知"} · ${meta.stale ? "离线/过期" : "在线"}`;
+}
+// 单引擎时徽标已展示短名/状态/时间；下拉不再重复长 id（A57① 全页引擎名 ≤1 处显著文本）。
+// 多引擎仍用去重后的名称列表以便切换区分。
+export function engineSelectLabel(meta = {}, { multi = false } = {}) {
+  if (!multi) {
+    const id = String(meta.engine_id || "").trim();
+    const model = String(meta.model || "").trim();
+    return id || model ? "唯一引擎" : "无引擎";
+  }
+  return engineOptionLabel(meta);
+}
+export function enginePrimaryName(meta = {}) {
+  const id = String(meta.engine_id || "").trim();
+  const model = String(meta.model || "").trim();
+  return (model && model !== id ? model : id) || "引擎未知";
+}
+export function engineBadgeView(meta = {}, { multi = false, time = "" } = {}) {
+  const status = meta.stale ? "离线/过期" : "在线";
+  const timeText = time || formatEngineTime(meta.updatedAt);
+  return {
+    state: meta.stale ? "stale" : "online",
+    multi: multi ? "1" : "0",
+    text: `${enginePrimaryName(meta)} · ${status} · ${timeText}`,
+    title: `当前引擎：${meta.engine_id}\n模型：${meta.model || "未知"}\n运行环境：${meta.runtime || "未知"}\n状态：${status}${meta.stale ? "（选中引擎已过期，不回退其它引擎）" : ""}\n更新时间：${timeText}`,
+  };
+}
+// PANEL-v37（K5/I6）：M2 hint 状态选择纯函数（行为等价于原 syncEngineAutoHintState 内联逻辑，供单测）。
+// snap={engineId,text}；list=引擎列表；meta=本轮选中引擎 meta；aliases=engine_id→别名。
+// 离线判定：无同 id 的 meta/行、stale===true、或 online===false → 「监控引擎已离线/过期：<name>（可手动选择）」；在线 → snap.text。
+export function engineAutoHintText(snap, list, meta, aliases = {}) {
+  if (!snap || !snap.engineId) return "";
+  const row = (Array.isArray(list) ? list : []).find((e) => e && e.engine_id === snap.engineId);
+  const metaForHint = meta && meta.engine_id === snap.engineId ? meta : row;
+  const offline = !metaForHint || metaForHint.stale === true || metaForHint.online === false;
+  if (!offline) return String(snap.text || "");
+  const name = (aliases && aliases[snap.engineId]) || snap.engineId;
+  const value = String("监控引擎已离线/过期：" + name);
+  return value.includes("可手动选择") ? value : value + "（可手动选择）";
+}
+
+// PANEL-v37（Q192/K3）：主机指标展示纯函数（null/非法→「—」不伪造；单位统一 GHz / GiB / °C / 天时分 / KiB·MiB/s）。
+export function formatHostPct(v) {
+  return Number.isFinite(v) ? v.toFixed(1) : "—";
+}
+export function formatHostGib(kib, digits = 1) {
+  if (!Number.isFinite(kib) || kib < 0) return "—";
+  return (kib / 1048576).toFixed(digits);
+}
+export function formatHostFreq(mhz) {
+  if (!Number.isFinite(mhz) || mhz <= 0) return "—";
+  return mhz >= 1000 ? (mhz / 1000).toFixed(2) + " GHz" : Math.round(mhz) + " MHz";
+}
+export function formatHostTemp(c) {
+  return Number.isFinite(c) ? c.toFixed(1) + " °C" : "—";
+}
+export function formatHostUptime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  const s = Math.floor(seconds);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + "天 " + h + "小时";
+  if (h > 0) return h + "小时" + String(m).padStart(2, "0") + "分";
+  if (m > 0) return m + "分" + String(s % 60).padStart(2, "0") + "秒";
+  return s + "秒";
+}
+export function formatHostLoad(host = {}) {
+  const f = (v) => (Number.isFinite(v) ? v.toFixed(2) : "—");
+  return f(host && host.load1) + " / " + f(host && host.load5) + " / " + f(host && host.load15);
+}
+export function formatHostSwap(host = {}) {
+  if (!host || !Number.isFinite(host.swap_total_kib)) return "—";
+  if (host.swap_total_kib <= 0) return "未启用";
+  if (!Number.isFinite(host.swap_used_kib)) return "—";
+  return (host.swap_used_kib / 1048576).toFixed(1) + " / " + (host.swap_total_kib / 1048576).toFixed(1) + " GiB";
+}
+export function formatHostNet(v) {
+  if (!Number.isFinite(v) || v < 0) return "—";
+  if (v >= 1024 * 1024) return (v / 1048576).toFixed(1) + " GiB/s";
+  if (v >= 1024) return (v / 1024).toFixed(1) + " MiB/s";
+  return Math.round(v) + " KiB/s";
+}
+export function formatHostDisk(disk) {
+  if (!Array.isArray(disk) || !disk.length) return "—";
+  let best = null;
+  for (const d of disk) {
+    if (!d || typeof d !== "object") continue;
+    const pct = Number.isFinite(d.used_pct)
+      ? d.used_pct
+      : Number.isFinite(d.total_kib) && d.total_kib > 0 && Number.isFinite(d.used_kib)
+        ? (100 * d.used_kib) / d.total_kib
+        : null;
+    if (pct === null) continue;
+    if (!best || pct > best.pct) best = { pct, mount: d.mount || "?" };
+  }
+  return best ? best.mount + " " + best.pct.toFixed(0) + "%" : "—";
+}
+export function hostMemorySummary(host) {
+  if (!host || typeof host !== "object") return null;
+  const total = Number.isFinite(host.mem_total_kib) && host.mem_total_kib > 0 ? host.mem_total_kib : null;
+  const avail = Number.isFinite(host.mem_available_kib) ? host.mem_available_kib : null;
+  const used = Number.isFinite(host.mem_used_kib)
+    ? host.mem_used_kib
+    : total !== null && avail !== null ? total - avail : null;
+  const pct = total !== null && used !== null ? Math.max(0, Math.min(100, (100 * used) / total)) : null;
+  return { total, avail, used, pct };
+}
+
+// PANEL-v34（Q181 R1）：顶栏 ⋯ 溢出面板视口夹取（纯函数，便于单测）。
+// 约束：left ≥ margin、right ≤ viewportWidth − margin；top 位于整个头部（含 enginePicker）下方，不覆盖头部元素；
+// maxHeight 让面板底部不越视口（viewportHeight − top − margin）；返回值含视口坐标与相对锚点容器（⋯ wrap）的偏移。
+export function clampOverflowPanelPosition({
+  viewportWidth = 0, viewportHeight = 0,
+  wrapLeft = 0, wrapTop = 0, wrapRight = 0, headerBottom = 0,
+  panelWidth = 0, uiFs = 1, margin = 8,
+} = {}) {
+  const vw = Math.max(0, Number(viewportWidth) || 0);
+  const vh = Math.max(0, Number(viewportHeight) || 0);
+  const fs = Number.isFinite(Number(uiFs)) && Number(uiFs) > 0 ? Number(uiFs) : 1;
+  const safe = Number.isFinite(Number(margin)) && Number(margin) > 0 ? Number(margin) : 8;
+  const maxWidth = Math.max(0, Math.round(vw - safe * 2));
+  const width = Math.min(Math.max(0, Number(panelWidth) || 0), maxWidth);
+  const anchorRight = Number.isFinite(Number(wrapRight)) ? Number(wrapRight) : (Number(wrapLeft) || 0) + width;
+  const left = Math.max(safe, Math.min(anchorRight - width, Math.max(safe, vw - safe - width)));
+  const gap = Math.round(4 * fs);
+  const baseTop = Math.max(Number(headerBottom) || 0, Number(wrapTop) || 0);
+  const top = Math.max(safe, Math.min(Math.round(baseTop + gap), Math.max(safe, vh - safe)));
+  const wl = Number(wrapLeft) || 0;
+  const wt = Number(wrapTop) || 0;
+  // 相对锚点容器的偏移向上取整：保证亚像素换行后视口左缘仍 ≥ margin、顶缘 ≥ 头部底部（实际值只增不减）。
+  const leftOffset = Math.ceil(left - wl);
+  const topOffset = Math.ceil(top - wt);
+  const actualTop = wt + topOffset;
+  const maxHeight = Math.max(0, Math.floor(vh - actualTop - safe));
+  return {
+    left: Math.round(left),
+    top,
+    leftOffset,
+    topOffset,
+    maxWidth,
+    maxHeight,
+  };
+}
+
 // Asset cache validation is handled by HTTP; never reload a live conversation for a build marker.
 function installWorkbenchTheme() {
   if (globalThis.__sm75ThemeInstalled) return;
@@ -441,11 +636,25 @@ function installWorkbenchTheme() {
   }
 
   const frames = new WeakSet();
+  const nativeTableFrames = new WeakSet();
+  // Q135-③：DSH 文档内注入表格断行修正（幂等，单 style 节点；类名带构建 hash，用属性选择器兜住）。
+  const NATIVE_TABLE_CSS =
+    '[class*="_tableScroll"]{overflow-x:auto}' +
+    '[class*="_tableScroll"] table{width:max-content;max-width:none}' +
+    '[class*="_tableScroll"] th{white-space:nowrap}' +
+    '[class*="_tableScroll"] td{word-break:normal;overflow-wrap:normal}';
+  function ensureNativeTableStyle(child) {
+    if (!child || !child.documentElement || child.getElementById("sm75-native-table-style")) return;
+    const style = child.createElement("style");
+    style.id = "sm75-native-table-style";
+    style.textContent = NATIVE_TABLE_CSS;
+    (child.head || child.documentElement).append(style);
+  }
   let lastCss = "", lastFrameCss = "";
   function scan(root) {
     const isFrameDoc = !!(root.defaultView && root.defaultView !== globalThis);
     const inject = !embedded || isFrameDoc;
-    let style = inject ? root.querySelector("style[data-sm75-theme]") : null;
+    let style = inject ? root.querySelector("style[data-sm75-theme]:not([data-sm75-bench-shell])") : null;
     if (inject) {
       if (!style) {
         style = doc.createElement("style");
@@ -460,6 +669,16 @@ function installWorkbenchTheme() {
     }
     for (const el of root.querySelectorAll("*")) {
       if (el.shadowRoot) scan(el.shadowRoot);
+      // Q135-③（V26 问题3）：工作台（DSH，同源 iframe）markdown 表格短词断行——
+      // 容器 overflow-wrap:anywhere＋列宽挤压使「断言/包契约/源码卫生」等折成 2–4 行。
+      // 只注入表格断行策略（表头不折行、单元格按词断行、允许横向滚动），不动主题/字号管线。
+      if (el.tagName === "IFRAME" && el.hasAttribute?.("data-sm75-native")) {
+        if (!nativeTableFrames.has(el)) {
+          nativeTableFrames.add(el);
+          el.addEventListener("load", () => { try { ensureNativeTableStyle(el.contentDocument); } catch {} });
+        }
+        try { ensureNativeTableStyle(el.contentDocument); } catch {}
+      }
       if (
         el.tagName === "IFRAME" &&
         (el.id === "monitorFrame" || el.id?.startsWith("benchFrame-"))
@@ -514,6 +733,13 @@ function installWorkbenchTheme() {
   let announcedMode;
   function apply() {
     fontScale = readFontScale();
+    // PANEL-v43（窗口UI-W4FIX/Q209）：主题模式同步到根元素——:root[data-sm75-color-mode="light"] 的浅色 glass 令牌随主题切换生效
+    // （与 appearance-bootstrap.js 首屏逻辑一致；按钮/sm75-set-theme/sm75-toggle-local/storage/embedded 各入口最终都经 apply()）。
+    const rootEl = doc.documentElement;
+    if (rootEl) {
+      if (rootEl.dataset.sm75ColorMode !== mode) rootEl.dataset.sm75ColorMode = mode;
+      if (rootEl.style.colorScheme !== mode) rootEl.style.colorScheme = mode;
+    }
     if (!lastCss || announcedMode !== mode) {
       lastCss = css();
       lastFrameCss = css(true);
@@ -597,9 +823,10 @@ function installWorkbenchTheme() {
 
 if (globalThis.document?.body) installWorkbenchTheme();
 
-import { mountLiveSummary, metricLevel as gpuLevel } from "/live-summary.js";
+import { mountLiveSummary, metricLevel as gpuLevel } from "./live-summary.js";
 import {readContextSettings, applyContextSettings, argValue as readArgument, setArg, oneMillionContext, retargetContextModel} from "./context-config.js";
 import {validateLMCacheProfile, isLMCacheEnabled, lmcacheLayoutKey, lmcacheDefaultDiskPath, lmcacheHintsFromLog} from "./lmcache-config.js";
+import {p2pResultText, topologyTexts} from "./p2p-copy.js";
 
 // The dedicated form edits the argv stored by profiles/templates. This binding
 // can be exercised without mounting the rest of the console or starting an engine.
@@ -853,17 +1080,76 @@ export function usesDedicatedCacheField(args, key) {
 
 export function mountConsole(document = globalThis.document, options = {}) {
   const $ = (id) => document.getElementById(id);
+  // Q75 MULTI-ENGINE：当前选中引擎（URL ?engine= 优先，其次 localStorage；空=未指定，由服务端 env→唯一→第一引擎决定）
+  let engineId = "";
+  try {
+    engineId = new URLSearchParams(location.search).get("engine") || localStorage.getItem("sm75-engine-id") || "";
+  } catch { engineId = new URLSearchParams(location.search).get("engine") || ""; }
+  let engineList = [];
+  let engineStateSnapshot = null;
+  // PANEL-v32 §B/§C：测试选卡（3 测试页统一）＋监控引擎实例名别名（GPUStack model-instances.name 展示）。
+  let testCardId = "";
+  try { testCardId = localStorage.getItem("sm75-test-card-id") || ""; } catch {}
+  let testCards = [], testCardDefault = { available: false, reason: "unconfigured" };
+  const engineAliases = {};
+  // 引擎相关接口：GET 追加 ?engine=<id>，全部请求带 x-sm75-engine 头（POST body 无需改动）
+  const ENGINE_SCOPED_PATHS = [
+    "/console-api/engine/v1/state",
+    "/console-api/engine/v1/command",
+    "/console-api/live-summary",
+    "/console-api/hardware",
+    "/console-api/system",
+    "/console-api/model-access",
+    "/console-api/chat-models",
+    "/api/benchlocal",
+  ];
   const p8Btn = $("sm75P8");
   if (p8Btn) {
     p8Btn.onclick = async () => {
       p8Btn.disabled = true;
       try {
-        await api("/console-api/power/p8", {});
+        await api("/console-api/engine/v1/command", { op: "p8" });
         $("notice").textContent = "已请求进入 P8（数秒内生效）";
       } catch (e) {
         report(e);
       } finally {
         p8Btn.disabled = false;
+      }
+    };
+  }
+  const pActiveBtn = $("sm75PActive");
+  if (pActiveBtn) {
+    pActiveBtn.onclick = async () => {
+      pActiveBtn.disabled = true;
+      try {
+        await api("/console-api/engine/v1/command", { op: "active" });
+        $("notice").textContent = "已请求恢复驱动自动";
+      } catch (e) {
+        report(e);
+      } finally {
+        pActiveBtn.disabled = false;
+      }
+    };
+  }
+  const pIdleApplyBtn = $("sm75PIdleApply");
+  if (pIdleApplyBtn) {
+    pIdleApplyBtn.onclick = async () => {
+      const seconds = Number.parseInt($("sm75PIdleSeconds").value, 10);
+      if (!Number.isInteger(seconds) || seconds < 30 || seconds > 86400) {
+        $("notice").textContent = "空闲秒数需为 30–86400 的整数";
+        return;
+      }
+      pIdleApplyBtn.disabled = true;
+      try {
+        await api("/console-api/engine/v1/command", {
+          op: "set_idle_timeout",
+          args: { seconds },
+        });
+        $("notice").textContent = `已设置空闲 ${seconds} 秒进 P8`;
+      } catch (e) {
+        report(e);
+      } finally {
+        pIdleApplyBtn.disabled = false;
       }
     };
   }
@@ -897,7 +1183,10 @@ export function mountConsole(document = globalThis.document, options = {}) {
       new URLSearchParams(location.search).get("page") ||
       "profiles",
     abort,
-    chat = [];
+    chat = [],
+    lastProbeRequest = null,
+    probeController = null;
+  const chatPrefillBaselineKey = "sm75-chat-prefill-baseline-v1";
   const routeTitles = {
     chat: "快速会话",
     harness: "工作台",
@@ -918,54 +1207,296 @@ export function mountConsole(document = globalThis.document, options = {}) {
     workspaceLoadTask = null,
     disposed = false,
     refreshing = false;
+  // PANEL-v37（Q192/K3）：主机资源卡状态（CPU/内存各 60 点环形缓冲；切引擎清空）。声明在 mountLiveSummary 之前——
+  // mount 内同步 render()→onData(null) 会进入 renderHostCards。
+  const HOST_HISTORY_MAX = 60;
+  const hostHistory = { cpu: [], mem: [] };
+  let hostEls = null;
   const stopLiveSummary = mountLiveSummary($("liveSummary"), {
     enabled: () =>
       !disposed &&
       authState === "authenticated" &&
       options.isActive?.() !== false,
+    engineId: () => engineId,
+    onData: (data, meta) => renderHostCards(data, meta),
   });
   const shell = document.querySelector("main");
   shell.classList.add("engine-toolbar");
   $("liveSummary").hidden = false;
+
+  // PANEL-v37（Q192/K3）：性能监控页「主机资源」区（GPU 实时状态上方，3 卡：处理器/内存/系统与网络）。
+  // 数据来自 /console-api/live-summary 的 host（探针帧顶层 host 透传）；逐字段 null→「—」不伪造；stale 标「数据滞后」。
+  function ensureHostSection() {
+    if (hostEls) return hostEls;
+    const liveView = $("monitorLiveView");
+    if (!liveView) return null; // 非监控页/精简 DOM 降级
+    const section = document.createElement("section");
+    section.id = "hostSection";
+    section.className = "host-section";
+    section.setAttribute("aria-label", "主机资源");
+    section.innerHTML = `
+      <div class="host-section-head">
+        <h2>主机资源</h2>
+        <div class="host-section-meta">
+          <span id="hostSampledAt" class="host-stamp"></span>
+          <span id="hostFreshPill" class="host-state-pill" data-state="unknown"><i class="host-dot" aria-hidden="true"></i><span id="hostPillText">等待采样</span></span>
+        </div>
+      </div>
+      <div id="hostCards" class="host-grid">
+        <article class="host-card" data-host="cpu" aria-label="处理器">
+          <h3>处理器</h3>
+          <div class="host-main">
+            <div><div class="host-figure"><span id="hostCpuUsage">—</span><small>%</small></div><div class="host-sub">CPU 使用率</div></div>
+            <svg class="host-spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline id="hostCpuSpark" fill="none" stroke-width="1.6" vector-effect="non-scaling-stroke" points=""></polyline></svg>
+          </div>
+          <div class="host-meter" aria-hidden="true"><i id="hostCpuMeter"></i></div>
+          <div class="host-rows">
+            <span><span class="k">频率</span><span class="v" id="hostCpuFreq">—</span></span>
+            <span><span class="k">温度</span><span class="v" id="hostCpuTemp">—</span></span>
+            <span><span class="k">负载 1/5/15</span><span class="v" id="hostLoad">—</span></span>
+            <span><span class="k">运行时长</span><span class="v" id="hostUptime">—</span></span>
+          </div>
+          <div class="host-model" id="hostCpuModel">—</div>
+        </article>
+        <article class="host-card" data-host="mem" aria-label="内存">
+          <h3>内存</h3>
+          <div class="host-main">
+            <div><div class="host-figure"><span id="hostMemPct">—</span><small>%</small></div><div class="host-sub" id="hostMemSub">已用 — / — GiB</div></div>
+            <svg class="host-spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline id="hostMemSpark" fill="none" stroke-width="1.6" vector-effect="non-scaling-stroke" points=""></polyline></svg>
+          </div>
+          <div class="host-meter" aria-hidden="true"><i id="hostMemMeter"></i></div>
+          <div class="host-rows">
+            <span><span class="k">可用</span><span class="v na" id="hostMemAvail">—</span></span>
+            <span><span class="k">交换</span><span class="v na" id="hostSwap">—</span></span>
+            <span><span class="k">总量</span><span class="v na" id="hostMemTotal">—</span></span>
+            <span><span class="k">已用</span><span class="v na" id="hostMemUsed">—</span></span>
+          </div>
+          <div class="host-model">MemAvailable 口径（含缓存可回收）；used = total − available</div>
+        </article>
+        <article class="host-card" data-host="sys" aria-label="系统与网络">
+          <h3>系统与网络</h3>
+          <div class="host-main">
+            <div><div class="host-figure" id="hostSysUptime">—</div><div class="host-sub">运行时长（uptime）</div></div>
+          </div>
+          <div class="host-rows host-rows-sys">
+            <span><span class="k">主机名</span><span class="v na" id="hostHostname">—</span></span>
+            <span><span class="k">磁盘</span><span class="v na" id="hostDisk">—</span></span>
+            <span><span class="k">网络 ↓</span><span class="v na" id="hostNetRx">—</span></span>
+            <span><span class="k">网络 ↑</span><span class="v na" id="hostNetTx">—</span></span>
+          </div>
+          <div class="host-model" id="hostSysNote">主机名/网络/磁盘 待探针增补（A114）→ 目前「—」降级，不伪造</div>
+        </article>
+      </div>`;
+    const overview = $("overview");
+    if (overview && overview.parentNode === liveView) liveView.insertBefore(section, overview);
+    else liveView.prepend(section);
+    const q = (sel) => section.querySelector(sel);
+    hostEls = {
+      section,
+      sampledAt: q("#hostSampledAt"),
+      freshPill: q("#hostFreshPill"),
+      pillText: q("#hostPillText"),
+      cpuUsage: q("#hostCpuUsage"),
+      cpuSpark: q("#hostCpuSpark"),
+      cpuMeter: q("#hostCpuMeter"),
+      cpuFreq: q("#hostCpuFreq"),
+      cpuTemp: q("#hostCpuTemp"),
+      load: q("#hostLoad"),
+      uptime: q("#hostUptime"),
+      cpuModel: q("#hostCpuModel"),
+      memPct: q("#hostMemPct"),
+      memSub: q("#hostMemSub"),
+      memSpark: q("#hostMemSpark"),
+      memMeter: q("#hostMemMeter"),
+      memAvail: q("#hostMemAvail"),
+      swap: q("#hostSwap"),
+      memTotal: q("#hostMemTotal"),
+      memUsed: q("#hostMemUsed"),
+      sysUptime: q("#hostSysUptime"),
+      hostname: q("#hostHostname"),
+      disk: q("#hostDisk"),
+      netRx: q("#hostNetRx"),
+      netTx: q("#hostNetTx"),
+      sysNote: q("#hostSysNote"),
+    };
+    return hostEls;
+  }
+  function drawHostSpark(poly, samples, level) {
+    if (!poly) return;
+    const pts = [];
+    const n = samples.length;
+    for (let i = 0; i < n; i++) {
+      const v = samples[i];
+      if (!Number.isFinite(v)) continue;
+      const x = 120 - (n - 1 - i) * (120 / (HOST_HISTORY_MAX - 1));
+      const y = 30 - Math.max(0, Math.min(100, v)) * 0.26;
+      pts.push(x.toFixed(1) + "," + y.toFixed(1));
+    }
+    poly.setAttribute("points", pts.length >= 2 ? pts.join(" ") : "");
+    const svg = poly.closest ? poly.closest(".host-spark") : poly.parentNode;
+    if (svg && svg.dataset) svg.dataset.level = pts.length ? level || "unknown" : "unknown";
+  }
+  function renderHostCards(data, meta = {}) {
+    const els = ensureHostSection();
+    if (!els) return;
+    const host = data && typeof data === "object" && data.host && typeof data.host === "object" ? data.host : null;
+    const fresh = !!(data && data.fresh);
+    const interrupted = !!(meta && meta.interrupted);
+    const live = !!(host && fresh && !interrupted);
+    const setVal = (el, text, title) => {
+      el.textContent = text;
+      el.classList.toggle("na", text === "—" || text === "未启用");
+      if (title !== undefined) el.title = title || "";
+    };
+    const sampledAt = data && data.sampledAt ? new Date(data.sampledAt).toLocaleTimeString() : "";
+    els.sampledAt.textContent = sampledAt ? "采样 " + sampledAt : "";
+    els.freshPill.dataset.state = !host ? "unknown" : live ? "online" : "stale";
+    els.pillText.textContent = !host ? "等待采样" : interrupted ? "采样中断" : fresh ? "在线采样 · 1s" : "数据滞后";
+    els.freshPill.title = !host
+      ? "尚无主机指标帧（探针 r6 起在帧顶层上报 host）"
+      : interrupted
+        ? "采样中断：显示上次数据，自动重试中"
+        : fresh
+          ? "主机资源随 KPI 每 1 秒更新（后台页签暂停）"
+          : "探针帧已过期：主机数据为上次采样值";
+    els.section.dataset.stale = host && !live ? "1" : "0";
+
+    // 处理器
+    const usage = host && Number.isFinite(host.cpu_usage_pct) ? host.cpu_usage_pct : null;
+    const usageLevel = usage === null ? "unknown" : gpuLevel(usage, [50, 75, 90]);
+    els.cpuUsage.textContent = usage === null ? "—" : usage.toFixed(1);
+    els.cpuUsage.dataset.level = usageLevel;
+    els.cpuUsage.title = usage === null
+      ? "首帧无采样（/proc/stat 需两次 tick 差值），约 1–2 秒后出现"
+      : "CPU 使用率 = busy/total（top 口径，探针跨 tick 差值）";
+    els.cpuMeter.style.width = usage === null ? "0%" : Math.max(0, Math.min(100, usage)).toFixed(1) + "%";
+    els.cpuMeter.dataset.level = usageLevel;
+    setVal(els.cpuFreq, host ? formatHostFreq(host.cpu_freq_mhz) : "—",
+      host && !Number.isFinite(host.cpu_freq_mhz) ? "探针未取到频率（scaling_cur_khz / cpuinfo 均值）" : "");
+    setVal(els.cpuTemp, host ? formatHostTemp(host.cpu_temp_c) : "—",
+      host && !Number.isFinite(host.cpu_temp_c) ? "容器未透传 thermal/hwmon 节点 → 常见为 —（探针可选指标）" : "");
+    setVal(els.load, formatHostLoad(host || {}), "系统平均负载（1 / 5 / 15 分钟）");
+    setVal(els.uptime, formatHostUptime(host && host.uptime_s), "主机 uptime（/proc/uptime）");
+    els.cpuModel.textContent = host && host.cpu_model ? host.cpu_model : "—";
+    els.cpuModel.title = host && host.cpu_model ? host.cpu_model : "";
+
+    // 内存
+    const mem = hostMemorySummary(host);
+    const memPct = mem && Number.isFinite(mem.pct) ? mem.pct : null;
+    const memLevel = memPct === null ? "unknown" : gpuLevel(memPct, [50, 75, 90]);
+    els.memPct.textContent = memPct === null ? "—" : memPct.toFixed(1);
+    els.memPct.dataset.level = memLevel;
+    els.memPct.title = memPct === null
+      ? "探针未报内存总量/已用（mem_total_kib / mem_used_kib / mem_available_kib）"
+      : "内存占用率 = used / total（used = MemTotal − MemAvailable）";
+    els.memMeter.style.width = memPct === null ? "0%" : Math.max(0, Math.min(100, memPct)).toFixed(1) + "%";
+    els.memMeter.dataset.level = memLevel;
+    els.memSub.textContent = mem && mem.used !== null && mem.total !== null
+      ? `已用 ${formatHostGib(mem.used)} / ${formatHostGib(mem.total)} GiB`
+      : "已用 — / — GiB";
+    setVal(els.memAvail, mem && mem.avail !== null ? formatHostGib(mem.avail) + " GiB" : "—", "MemAvailable（可回收缓存计入可用）");
+    setVal(els.memTotal, mem && mem.total !== null ? formatHostGib(mem.total) + " GiB" : "—");
+    setVal(els.memUsed, mem && mem.used !== null ? formatHostGib(mem.used) + " GiB" : "—");
+    setVal(els.swap, formatHostSwap(host || {}), "Swap：total=0 → 「未启用」；探针缺失 → 「—」");
+
+    // 系统与网络（hostname/net/disk 属 A114 增补，r6 未含 → 「—」不伪造）
+    els.sysUptime.textContent = formatHostUptime(host && host.uptime_s);
+    setVal(els.hostname, host && host.hostname ? host.hostname : "—",
+      host && host.hostname ? host.hostname : "待探针增补（A114）");
+    setVal(els.disk, formatHostDisk(host && host.disk), formatHostDisk(host && host.disk) === "—" ? "待探针增补（A114）：disk 数组（mount/total/used/avail/used_pct）" : "最高占用挂载");
+    setVal(els.netRx, host ? formatHostNet(host.net_rx_kib_s) : "—",
+      host && !Number.isFinite(host.net_rx_kib_s) ? "待探针增补（A114）：/proc/net/dev 双采样" : "接收速率");
+    setVal(els.netTx, host ? formatHostNet(host.net_tx_kib_s) : "—",
+      host && !Number.isFinite(host.net_tx_kib_s) ? "待探针增补（A114）：/proc/net/dev 双采样" : "发送速率");
+    const hasA114 = !!(host && (host.hostname || Number.isFinite(host.net_rx_kib_s) || Number.isFinite(host.net_tx_kib_s) || (Array.isArray(host.disk) && host.disk.length)));
+    els.sysNote.textContent = hasA114
+      ? "主机名/网络/磁盘 来自探针帧 host（A114）"
+      : "主机名/网络/磁盘 待探针增补（A114）→ 目前「—」降级，不伪造";
+
+    // 60 点 sparkline 缓冲：仅有效帧推进；切引擎清空（applyEngineSwitch）。
+    if (live) {
+      hostHistory.cpu.push(usage);
+      if (hostHistory.cpu.length > HOST_HISTORY_MAX) hostHistory.cpu.shift();
+      hostHistory.mem.push(memPct);
+      if (hostHistory.mem.length > HOST_HISTORY_MAX) hostHistory.mem.shift();
+    }
+    drawHostSpark(els.cpuSpark, hostHistory.cpu, usageLevel);
+    drawHostSpark(els.memSpark, hostHistory.mem, memLevel);
+  }
   // Reserve metric text at the user's font size. Move auxiliary controls into
   // the existing sidebar only when their minimum widths no longer fit.
   // Reserve the same conversation-toolbar space on every page so navigation
   // cannot relocate the profile selector or add a row above the main links.
   const header = $("appHeader");
-  const headerAux = [$("active"), $("signout"), $("taskToggle")].map(node => {
-    const anchor = document.createComment("header-" + node.id);
-    node.before(anchor);
-    return { node, anchor };
+  // Q112/A57：页面头精简为「标题＋引擎选择器＋更多控制」；运行配置/P 态/日志/退出/后台任务
+  // 统一收进 #headerOverflowPanel。auxInSidebar 保留为兼容字段（恒 "false"）；主题按钮仍由
+  // placeThemeButton 放进侧栏 #sidebarHeaderActions。
+  const headerOverflow = $("headerOverflow");
+  const headerOverflowPanel = $("headerOverflowPanel");
+  // PANEL-v34（Q181 R1）：打开/缩放/视口变化时按实际几何夹取溢出面板（8px 安全边＋头部下方），
+  // 修 F-1（⋯ 靠左时右对齐面板左缘越出视口 l<0）与 F-2（放大档盖住 enginePicker 下部）。
+  const positionHeaderOverflow = () => {
+    if (!headerOverflowPanel || headerOverflowPanel.hidden) return;
+    if (typeof header.getBoundingClientRect !== "function") return;
+    const rect = header.getBoundingClientRect();
+    const wrap = headerOverflowPanel.parentElement || header;
+    const wrapRect = typeof wrap.getBoundingClientRect === "function" ? wrap.getBoundingClientRect() : rect;
+    const docEl = document.documentElement;
+    const vw = docEl.clientWidth || globalThis.innerWidth || 0;
+    const vh = globalThis.innerHeight || docEl.clientHeight || 0;
+    if (!vw || !vh) return;
+    const uiFsText = typeof globalThis.getComputedStyle === "function"
+      ? globalThis.getComputedStyle(docEl).getPropertyValue("--ui-fs")
+      : "";
+    const uiFs = Number.parseFloat(uiFsText) || 1;
+    const pos = clampOverflowPanelPosition({
+      viewportWidth: vw,
+      viewportHeight: vh,
+      wrapLeft: wrapRect.left,
+      wrapTop: wrapRect.top,
+      wrapRight: wrapRect.right,
+      headerBottom: Math.max(rect.bottom, wrapRect.bottom),
+      panelWidth: headerOverflowPanel.offsetWidth || 0,
+      uiFs,
+    });
+    headerOverflowPanel.style.left = pos.leftOffset + "px";
+    headerOverflowPanel.style.right = "auto";
+    headerOverflowPanel.style.top = pos.topOffset + "px";
+    headerOverflowPanel.style.maxWidth = pos.maxWidth + "px";
+    headerOverflowPanel.style.maxHeight = pos.maxHeight + "px";
+  };
+  const setHeaderOverflow = (open) => {
+    if (!headerOverflow || !headerOverflowPanel) return;
+    headerOverflowPanel.hidden = !open;
+    headerOverflow.setAttribute("aria-expanded", String(open));
+    if (open) {
+      positionHeaderOverflow();
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(positionHeaderOverflow);
+    }
+  };
+  if (headerOverflow) headerOverflow.onclick = (event) => {
+    event.stopPropagation();
+    setHeaderOverflow(headerOverflowPanel.hidden);
+  };
+  document.addEventListener("click", (event) => {
+    if (!headerOverflowPanel || headerOverflowPanel.hidden) return;
+    const target = event.target;
+    if (headerOverflowPanel.contains(target) || headerOverflow?.contains(target)) return;
+    setHeaderOverflow(false);
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && headerOverflowPanel && !headerOverflowPanel.hidden) setHeaderOverflow(false);
+  });
+  for (const id of ["monitorLogs", "signout", "taskToggle"])
+    $(id)?.addEventListener("click", () => setHeaderOverflow(false));
   let headerLayoutFrame = 0;
   const fitHeader = () => {
     headerLayoutFrame = 0;
     if (disposed || header.hidden || !header.clientWidth) return;
-    const toolbar = $("workspaceToolbar");
-    const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-fs")) || 1;
-    const gap = Number.parseFloat(getComputedStyle(header).gap) || 0;
-    // Use one budget on every page; a workbench title may shrink inside its own
-    // slot, while the status and metric slots always retain their full widths.
-    const leading = Math.max(160 * scale, Number.parseFloat(getComputedStyle(toolbar).minWidth) || 0);
-    const minimum = node => Math.max(node.getBoundingClientRect().width,
-      Number.parseFloat(getComputedStyle(node).minWidth) || 0);
-    const fixedControls = [$("sm75P8"), $("monitorLogs")];
-    // Reserve both action slots on every page, including while hidden, so
-    // moving to monitoring cannot relocate the profile selector.
-    const controls = fixedControls.reduce((width, node) => width + Math.max(30 * scale, minimum(node)), 0);
-    const summary = $("liveSummary");
-    const summaryBar = summary.shadowRoot?.querySelector(".bar");
-    const summaryWidth = Math.max(summary.getBoundingClientRect().width, summaryBar?.scrollWidth || 0);
-    const required = leading + 96 * scale + summaryWidth
-      + controls + minimum($("signout")) + Math.max(46 * scale, minimum($("taskToggle")))
-      + gap * (5 + fixedControls.length);
-    const compact = required > header.clientWidth;
-    if (header.dataset.auxInSidebar === String(compact)) return;
-    header.dataset.auxInSidebar = String(compact);
-    for (const {node, anchor} of headerAux) {
-      if (compact) $(node.id === "active" ? "sidebarActiveProfile" : "sidebarHeaderActions").append(node);
-      else anchor.after(node);
-    }
+    const compact = header.scrollWidth > header.clientWidth + 1;
+    if (header.dataset.compact !== String(compact)) header.dataset.compact = String(compact);
+    if (header.dataset.auxInSidebar !== "false") header.dataset.auxInSidebar = "false";
+    positionHeaderOverflow();
   };
   const queueHeaderLayout = () => {
     if (!headerLayoutFrame) headerLayoutFrame = requestAnimationFrame(fitHeader);
@@ -973,10 +1504,12 @@ export function mountConsole(document = globalThis.document, options = {}) {
   const headerSizeObserver = new ResizeObserver(queueHeaderLayout);
   headerSizeObserver.observe(header);
   headerSizeObserver.observe($("liveSummary"));
+  if ($("enginePicker")) headerSizeObserver.observe($("enginePicker"));
   const headerContentObserver = new MutationObserver(queueHeaderLayout);
   headerContentObserver.observe(header, {childList:true, subtree:true, attributes:true, attributeFilter:["hidden"]});
   const fontScaleObserver = new MutationObserver(queueHeaderLayout);
   fontScaleObserver.observe(document.documentElement, {attributes:true, attributeFilter:["style"]});
+  globalThis.addEventListener?.("resize", positionHeaderOverflow);
   queueHeaderLayout();
   shell.classList.toggle("header-only", !!options.headerOnly);
   for (const type of ["input", "change"])
@@ -1097,9 +1630,18 @@ export function mountConsole(document = globalThis.document, options = {}) {
   }
   async function api(url, data) {
     const generation = authGeneration;
-    const r = await fetch(url, {
+    // Q75 MULTI-ENGINE：引擎相关接口带 ?engine=<选中id>；所有请求带 x-sm75-engine 头（切换后数据请求全部按选中引擎）
+    let target = url;
+    const pathOnly = String(url || "").split("?")[0];
+    const scoped = ENGINE_SCOPED_PATHS.includes(pathOnly) ||
+      ENGINE_SCOPED_PATHS.some((p) => pathOnly.startsWith(p + "/"));
+    if (engineId && scoped && !/[?&]engine=/.test(url))
+      target += (url.includes("?") ? "&" : "?") + "engine=" + encodeURIComponent(engineId);
+    const headers = data ? { "Content-Type": "application/json" } : {};
+    if (engineId) headers["x-sm75-engine"] = engineId;
+    const r = await fetch(target, {
       method: data ? "POST" : "GET",
-      headers: data ? { "Content-Type": "application/json" } : {},
+      headers,
       body: data ? JSON.stringify(data) : undefined,
       signal: AbortSignal.timeout(30000),
     });
@@ -1130,6 +1672,166 @@ export function mountConsole(document = globalThis.document, options = {}) {
         report(e);
       }
     };
+  // ---------- Q75 MULTI-ENGINE：引擎选择器 / 当前引擎徽标 / 切换即重载 ----------
+  function monitorEngineQuery() {
+    return engineId ? "?engine=" + encodeURIComponent(engineId) : "";
+  }
+  function paintEngineSelector(state = engineStateSnapshot) {
+    const select = $("engineSelect");
+    const badge = $("engineBadge");
+    const rows = Array.isArray(engineList) ? engineList : [];
+    if (select) {
+      const current = engineId && rows.some((e) => e.engine_id === engineId) ? engineId : (rows[0]?.engine_id || "");
+      const options = rows.length
+        ? rows.map((e) => {
+          const option = new Option(engineSelectLabel(e, { multi: rows.length > 1 }), e.engine_id);
+          option.title = [e.engine_id, e.model && e.model !== e.engine_id ? e.model : "", e.runtime || ""].filter(Boolean).join(" · ");
+          return option;
+        })
+        : [new Option("无引擎上报（本机直读兜底）", "")];
+      const signature = options.map((o) => o.value + "\u0000" + (o.label || o.text || "")).join("|");
+      if (select.dataset?.signature !== signature) {
+        select.replaceChildren(...options);
+        if (select.dataset) select.dataset.signature = signature;
+      }
+      select.value = current;
+      select.disabled = rows.length === 0;
+      select.title = rows.length > 1
+        ? "切换当前引擎（共 " + rows.length + " 个引擎）：" + current
+        : rows.length === 1 ? "当前仅 1 个引擎：" + rows[0].engine_id + (rows[0].model && rows[0].model !== rows[0].engine_id ? "\n模型：" + rows[0].model : "") + (rows[0].runtime ? "\n运行环境：" + rows[0].runtime : "") : "尚无探针引擎上报";
+    }
+    const currentMeta = rows.find((e) => e.engine_id === engineId) || null;
+    if (badge) {
+      const meta = currentMeta;
+      const requestedMissing = !!(state && state.selected_error === "unknown_engine" && state.requested_engine_id);
+      if (requestedMissing && !meta) {
+        badge.dataset.state = "error";
+        badge.dataset.multi = rows.length > 1 ? "1" : "0";
+        badge.textContent = "引擎不存在：" + state.requested_engine_id;
+        badge.title = "请求的引擎不在登记列表中（已回退到可用引擎）";
+      } else if (!meta) {
+        badge.dataset.state = "unknown";
+        badge.dataset.multi = "0";
+        badge.textContent = rows.length ? "引擎待确认" : "无引擎上报 · 本机直读";
+        badge.title = "尚无探针引擎上报；硬件数据走本机直读兜底（仅同机）";
+      } else {
+        const view = engineBadgeView(meta, { multi: rows.length > 1 });
+        badge.dataset.state = view.state;
+        badge.dataset.multi = view.multi;
+        badge.textContent = view.text;
+        badge.title = view.title;
+      }
+    }
+    syncEngineAutoHintState(currentMeta);
+  }
+  async function refreshEngines() {
+    let state;
+    try {
+      state = await api("/console-api/engine/v1/state");
+    } catch (e) {
+      if (e?.status === 401) throw e;
+      return;
+    }
+    engineStateSnapshot = state;
+    engineList = Array.isArray(state.engine_list) ? state.engine_list : [];
+    const ids = engineList.map((e) => e.engine_id);
+    if (engineId && !ids.includes(engineId)) {
+      const missing = engineId;
+      engineId = state.selected_engine_id || ids[0] || "";
+      try { engineId ? localStorage.setItem("sm75-engine-id", engineId) : localStorage.removeItem("sm75-engine-id"); } catch {}
+      if (ids.length) $("notice").textContent = "引擎不存在：" + missing + "，已回退到 " + engineId;
+    } else if (!engineId && ids.length) {
+      engineId = state.selected_engine_id || ids[0];
+    }
+    paintEngineSelector(state);
+  }
+  async function applyEngineSwitch() {
+    if (abort) abort.abort();
+    gpuHistory.clear();
+    // PANEL-v37（K3）：切引擎清空主机 sparkline 缓冲（与 gpuHistory 同点）。
+    hostHistory.cpu.length = 0;
+    hostHistory.mem.length = 0;
+    $("notice").textContent = "已切换监控引擎：" + (engineId || "默认");
+    try { stopLiveSummary.refresh(); } catch {}
+    // PANEL-v32 §C：引擎选择器只切性能监控/硬件/指标——
+    // 不再清测试 iframe 的 src（不打断测速/不掉历史）、不重载工作台 iframe、不动快速会话选择。
+    if ($("monitorFrame")) $("monitorFrame").removeAttribute("src");
+    await refreshEngines().catch(() => {});
+    await refresh();
+    commitPage(current, { record: false });
+  }
+  async function switchEngine(next) {
+    if (next === engineId) return;
+    engineId = next || "";
+    try { engineId ? localStorage.setItem("sm75-engine-id", engineId) : localStorage.removeItem("sm75-engine-id"); } catch {}
+    if (!options.embedded) {
+      const url = new URL(location.href);
+      if (engineId) url.searchParams.set("engine", engineId); else url.searchParams.delete("engine");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    await applyEngineSwitch();
+  }
+  if ($("engineSelect")) $("engineSelect").onchange = run(() => switchEngine($("engineSelect").value));
+  // PANEL-v34（Q182/Q181）：提示全文可读（title/aria-label 同步，CSS 允许换行不截断）＋中性降级文案。
+  let engineAutoHintSnapshot = null;
+  const setEngineAutoHint = (text) => {
+    const hint = $("engineAutoHint");
+    if (!hint) return;
+    const value = String(text || "");
+    hint.hidden = !value;
+    if (!value) return;
+    hint.textContent = value;
+    hint.title = value;
+    hint.setAttribute("aria-label", value);
+  };
+  const manualEngineHint = (text) => {
+    const value = String(text || "");
+    return value.includes("可手动选择") ? value : value + "（可手动选择）";
+  };
+  // BROWSER-V34 MINOR M2：badge 标离线/过期时在线态 hint 文案即时改写（同轮 refreshEngines 同步）。
+  // PANEL-v37（K5/I6）：选择逻辑抽纯函数 engineAutoHintText（行为等价，单测覆盖 4 态）。
+  function syncEngineAutoHintState(meta) {
+    if (!engineAutoHintSnapshot || !engineAutoHintSnapshot.engineId) return;
+    setEngineAutoHint(engineAutoHintText(engineAutoHintSnapshot, engineList, meta, engineAliases));
+  }
+  // PANEL-v32 §C/§E：监控自动跟随默认配置卡片（GPUStack 实例名 + 端口匹配探针帧）→ 选中该 engine；
+  // PANEL-v34 §R2：未显式配置 GPUStack 管理 API／401/403/不可达/无路由 → 服务端按探针帧自动选第一个在线非 stale 引擎
+  // （degraded:true / mode:"probe"）；前端不再出现「鉴权失败（HTTP 403）」式红错；无可选 → 保留手动选择器。
+  async function autoFollowDefaultCard(cardId) {
+    let r;
+    try {
+      r = await api("/console-api/engine/auto" + (cardId ? "?card=" + encodeURIComponent(cardId) : ""));
+    } catch (e) {
+      setEngineAutoHint(manualEngineHint("监控引擎未自动匹配：" + (e.message || "请求失败")));
+      return;
+    }
+    if (r && r.ok) {
+      if (r.engine_id && r.engine_name) engineAliases[r.engine_id] = r.engine_name;
+      let hintText;
+      if (r.degraded) {
+        hintText = r.engine_id
+          ? manualEngineHint("监控已按在线探针引擎自动选择：" + (r.engine_name || r.engine_id) + (r.port ? "（端口 " + r.port + "）" : "") + " → " + r.engine_id)
+          : manualEngineHint(r.message || "监控引擎未匹配");
+      } else if (r.engine_id) {
+        hintText = "监控跟随默认卡：" + (r.engine_name || r.engine_id) + (r.port ? "（端口 " + r.port + "）" : "") + " → " + r.engine_id;
+      } else {
+        hintText = manualEngineHint(r.message || "监控引擎未匹配");
+      }
+      engineAutoHintSnapshot = r.engine_id ? { engineId: r.engine_id, text: hintText } : null;
+      setEngineAutoHint(hintText);
+      if (r.engine_id && r.engine_id !== engineId && engineList.some((e) => e.engine_id === r.engine_id)) {
+        engineId = r.engine_id;
+        try { localStorage.setItem("sm75-engine-id", engineId); } catch {}
+        await applyEngineSwitch();
+      } else {
+        paintEngineSelector();
+        syncEngineAutoHintState();
+      }
+      return;
+    }
+    engineAutoHintSnapshot = null;
+    setEngineAutoHint(manualEngineHint("监控引擎未自动匹配：" + ((r && (r.message || r.reason)) || "未知原因")));
+  }
   const contextEditor = bindContextEditor(document, {
     getArgs: () => JSON.parse($("args").value),
     setArgs: args => {$("args").value = JSON.stringify(args, null, 2); editorDirty = true;},
@@ -1173,6 +1875,22 @@ export function mountConsole(document = globalThis.document, options = {}) {
     try {await task;}
     finally {if (workspaceLoadTask === task) workspaceLoadTask = null;}
   }
+  // Q115-③：版本徽标（移植上游 v0.2.1 syncVersionBadge；我方版本来源＝/api/session.version，
+  // 即 SM75_PANEL_VERSION env 或 package.json；无对应 DOM 节点时静默跳过，不影响 Q112 顶栏）。
+  function syncVersionBadge(rawVersion) {
+    const raw = String(rawVersion || "").trim();
+    if (!raw) return;
+    const shortVer = raw.replace(/-(?:rt-)?(?:ultra|standard)$/i, "");
+    const badgeText = /^rt\b/i.test(shortVer) ? shortVer : `RT ${shortVer}`;
+    const fullTitle = `VLLM-SM75-RT ${raw}`;
+    for (const id of ["sm75VersionBadge", "sm75LoginVersion"]) {
+      const el = $(id);
+      if (!el) continue;
+      el.textContent = badgeText;
+      el.hidden = false;
+      if (id === "sm75VersionBadge") el.title = fullTitle;
+    }
+  }
   function checkSession() {
     if (authTask) return authTask;
     const generation = ++authGeneration;
@@ -1185,6 +1903,9 @@ export function mountConsole(document = globalThis.document, options = {}) {
         if (!r.ok) throw Error("登录状态暂不可用");
         const d = await r.json();
         if (disposed || generation !== authGeneration) return;
+        syncVersionBadge(d.version);
+        // Q115-②：session 也带 modalities/mediaLimits，先到先应用（后续 runtime/chat-config 覆盖）
+        if (d.modalities || d.mediaLimits) applyChatMediaLimits(d, null);
         externalEngineMode = !!d.externalEngine;
         applyEngineMode();
         syncLoginMode(d.accountConfigured);
@@ -1243,6 +1964,11 @@ export function mountConsole(document = globalThis.document, options = {}) {
   function applyEngineMode() {
     if (!externalEngineMode) return;
     document.documentElement.dataset.externalEngine = "1";
+    // T2.6：GPUStack 托管形态不提供本机模型 API 接入，隐藏入口与区块。
+    $("modelApiSettings").hidden = true;
+    $("apiAccessDialog").hidden = true;
+    for (const button of document.querySelectorAll("[data-open-api-access]"))
+      button.hidden = true;
     // models/profiles are managed by GPUStack; settings stays available so the
     // panel's own deployment/account/sampling options remain reachable (FR-2).
     for (const el of document.querySelectorAll("[data-page]"))
@@ -1357,6 +2083,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     for (const section of shell.querySelectorAll(":scope>section"))
       section.hidden = section.id !== content;
     $("title").textContent = routeTitles[id];
+    $("title").title = $("title").textContent;
     $("title").hidden = id === "harness";
     $("workspaceToolbar").hidden = true;
     $("workspaceSidebar").hidden = true;
@@ -1375,7 +2102,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     if (id === "settings") activateSettingsTab().catch(report);
     else globalThis.__SM75_WORKBENCH__?.selectSettings(null);
     if (id === "monitor" && active) {
-      const src = route("monitor");
+      const src = route("monitor") + monitorEngineQuery();
       if ($("monitorFrame").getAttribute("src") !== src) $("monitorFrame").src = src;
     }
   }
@@ -1387,27 +2114,104 @@ export function mountConsole(document = globalThis.document, options = {}) {
 
   const apiAccessSettings = mountApiAccess($('apiAccessSettings'),{api});
   const apiAccessDialog = mountApiAccess($('apiAccessDialogBody'),{api});
+  const modelConnectionsSettings = mountModelConnections($('modelConnectionsMount'),{api, onChanged:()=>{ void refreshTestCards().then(()=>benchLocalUI.refresh()).then(()=>autoFollowDefaultCard()).catch(report); }});
+  const engineOnboardingSettings = mountEngineOnboarding($('engineOnboardingMount'),{api});
   for (const button of document.querySelectorAll('[data-open-api-access]')) button.onclick = run(async()=>{
+    if (externalEngineMode) return;
     $('apiAccessDialog').showModal();
     await apiAccessDialog.load();
   });
   $('closeApiAccess').onclick=()=>$('apiAccessDialog').close();
   $('apiAccessDialog').addEventListener('close',()=>apiAccessDialog.clear());
-  let settingsTab = "deployment";
+  let settingsTab = "connections";
   let settingsGeneration = 0;
-  const nativeSettingsTabs = new Set(["appearance", "assistant"]);
   const settingsHints = {
-      appearance: "主题和字号调整后立即保存。",
-      assistant: "默认助手选择立即保存；其他配置使用对应的保存操作。",
       connections: "连接配置在对应表单中校验并保存。",
       sampling: "保存后用于后续请求；当前会话正在生成的内容不受影响。",
-      deployment: "目录与默认启动配置保存后生效；正在运行的模型保持原配置。",
+      deployment: "硬件检测为只读；无需保存。",
       security: "账号与访问网段分别保存；修改已有配置需验证当前密码。",
+      display: "界面缩放调整后立即保存；「自动」固定 1×（高分辨率显示更多内容），放大或缩小请用手动档。",
     };
+  // Q114/A59：external 下部署硬件只剩只读 P2P/拓扑，无保存对象。
+  const EXTERNAL_DEPLOYMENT_HINT = "硬件检测为只读；无需保存";
+  function syncSettingsSaveState() {
+    const deploymentReadOnly = externalEngineMode && settingsTab === "deployment";
+    const saveButton = $("saveUnifiedSettings");
+    const targetId = settingsTab === "sampling" ? "saveModelSampling" : "saveSettings";
+    const canSave = !deploymentReadOnly && typeof $(targetId)?.onclick === "function";
+    saveButton.hidden = false;
+    saveButton.disabled = !canSave;
+    saveButton.setAttribute("aria-disabled", String(!canSave));
+    saveButton.title = canSave
+      ? "保存当前页签设置"
+      : deploymentReadOnly ? EXTERNAL_DEPLOYMENT_HINT : "当前页签在各自表单内保存";
+    $("settingsSaveHint").textContent = deploymentReadOnly ? EXTERNAL_DEPLOYMENT_HINT : settingsHints[settingsTab];
+  }
+  const uiScaleSelect = $("uiScaleSelect");
+  const uiScaleHint = $("uiScaleHint");
+  function readUiScaleState() {
+    try {
+      const raw = localStorage.getItem("sm75-ui-scale");
+      if (raw === "auto") return "auto";
+      const scale = Number.parseFloat(raw);
+      if (Number.isFinite(scale) && scale >= 0.5 && scale <= 3) return scale;
+      const legacy = Number(localStorage.getItem("sm75-font-size"));
+      if (Number.isInteger(legacy) && legacy >= 10 && legacy <= 28 && legacy !== 14) return legacy / 14;
+    } catch {}
+    return "auto";
+  }
+  function updateUiScaleHint() {
+    if (!uiScaleHint) return;
+    const state = readUiScaleState();
+    const effective = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-fs")) || 1;
+    const width = globalThis.innerWidth || 0;
+    const auto = globalThis.__SM75_FONT_SCALE__?.autoScale?.(width) ?? 1;
+    uiScaleHint.textContent = state === "auto"
+      ? `当前生效：${effective.toFixed(2)}×（自动 1×，窗口宽度 ${width}px）`
+      : `当前生效：${effective.toFixed(2)}×（手动 ${Math.round(state * 14)} px）`;
+  }
+  function syncUiScaleControl() {
+    if (uiScaleSelect) {
+      const state = readUiScaleState();
+      if (state === "auto") uiScaleSelect.value = "auto";
+      else {
+        const px = String(Math.round(state * 14));
+        uiScaleSelect.value = [...uiScaleSelect.options].some(option => option.value === px) ? px : "auto";
+      }
+    }
+    updateUiScaleHint();
+  }
+  function applyUiScaleChoice(value) {
+    try {
+      if (value === "auto") {
+        localStorage.setItem("sm75-ui-scale", "auto");
+        localStorage.removeItem("sm75-font-size");
+      } else {
+        const px = Number.parseInt(value, 10);
+        if (!Number.isInteger(px) || px < 10 || px > 28) return;
+        localStorage.setItem("sm75-ui-scale", String(px / 14));
+        localStorage.setItem("sm75-font-size", String(px));
+      }
+    } catch {}
+    if (value === "auto") globalThis.__SM75_WORKBENCH__?.setFontSize?.(14);
+    if (globalThis.__SM75_FONT_SCALE__?.apply) globalThis.__SM75_FONT_SCALE__.apply();
+    else document.documentElement.style.setProperty("--ui-fs", value === "auto" ? "1" : String(Number(value) / 14));
+    updateUiScaleHint();
+  }
+  if (uiScaleSelect) uiScaleSelect.addEventListener("change", () => applyUiScaleChoice(uiScaleSelect.value));
+  globalThis.addEventListener("storage", event => {
+    if (event.key === "sm75-ui-scale" || event.key === "sm75-font-size") {
+      globalThis.__SM75_FONT_SCALE__?.apply?.();
+      syncUiScaleControl();
+    }
+  });
+  globalThis.addEventListener("resize", () => { if (settingsTab === "display") updateUiScaleHint(); });
   function selectSettingsTab(id) {
-    const allowed = new Set(["connections", "sampling", "deployment", "security"]);
+    const allowed = new Set(["connections", "sampling", "deployment", "security", "display"]);
     apiAccessSettings.clear();
-    settingsTab = allowed.has(id) ? id : "deployment";
+    modelConnectionsSettings.clear();
+    engineOnboardingSettings.clear();
+    settingsTab = allowed.has(id) ? id : "connections";
     ++settingsGeneration;
     for (const button of document.querySelectorAll("[data-settings-tab]")) {
       const selected = button.dataset.settingsTab === settingsTab;
@@ -1416,27 +2220,31 @@ export function mountConsole(document = globalThis.document, options = {}) {
       button.tabIndex = selected ? 0 : -1;
     }
     for (const panel of document.querySelectorAll("[data-settings-panel]"))
-      panel.hidden = panel.dataset.settingsPanel !== settingsTab;
-    $("nativeSettingsSurface").hidden = !nativeSettingsTabs.has(settingsTab);
-    $("saveUnifiedSettings").hidden = !["deployment", "sampling"].includes(settingsTab);
-    $("settingsSaveHint").textContent = settingsHints[settingsTab];
+      panel.hidden = panel.dataset.settingsPanel !== settingsTab ||
+        (externalEngineMode && panel.id === "modelApiSettings");
+    syncSettingsSaveState();
     try { localStorage.setItem("sm75-settings-tab", settingsTab); } catch {}
     if (current === "settings" && authState === "authenticated") activateSettingsTab().catch(report);
   }
   async function activateSettingsTab() {
     const generation = settingsGeneration;
-    if (settingsTab === "connections") await apiAccessSettings.load();
+    if (settingsTab === "display") syncUiScaleControl();
+    if (settingsTab === "connections") {
+      if (!externalEngineMode) await apiAccessSettings.load();
+      await modelConnectionsSettings.load();
+      await engineOnboardingSettings.load();
+    }
     if (current !== "settings" || generation !== settingsGeneration) return;
-    const native = nativeSettingsTabs.has(settingsTab);
-    if (!native) {globalThis.__SM75_WORKBENCH__?.selectSettings(null); return;}
-    // Appearance/assistant settings live in the full DSH page now.
-    $("settingsSaveHint").textContent = "外观与助手类设置请在工作台页面内配置。";
+    syncSettingsSaveState();
+    globalThis.__SM75_WORKBENCH__?.selectSettings(null);
   }
   $("saveUnifiedSettings").onclick = run(async () => {
     const target = settingsTab === "sampling" ? "saveModelSampling" : "saveSettings";
+    const handler = $(target)?.onclick;
+    if (typeof handler !== "function") throw Error("当前页签在各自表单内保存");
     $("saveUnifiedSettings").disabled = true;
-    try {await $(target).onclick();}
-    finally {$("saveUnifiedSettings").disabled = false;}
+    try {await handler();}
+    finally {syncSettingsSaveState();}
   });
   const settingsButtons = [...document.querySelectorAll("[data-settings-tab]")];
   for (const button of settingsButtons) {
@@ -1451,8 +2259,8 @@ export function mountConsole(document = globalThis.document, options = {}) {
       selectSettingsTab(settingsButtons[next].dataset.settingsTab);
     };
   }
-  try {selectSettingsTab(localStorage.getItem("sm75-settings-tab") || "deployment");}
-  catch {selectSettingsTab("deployment");}
+  try {selectSettingsTab(localStorage.getItem("sm75-settings-tab") || "connections");}
+  catch {selectSettingsTab("connections");}
   function fillProfile(imported = null) {
     const p = imported || profiles.find((p) => p.id === active);
     if (!p) return;
@@ -1513,6 +2321,11 @@ export function mountConsole(document = globalThis.document, options = {}) {
     $("active").title = profiles.find(p => p.id === active)?.name || "当前运行配置";
     if ($("profileEditor").hidden) fillProfile();
     $("login").hidden = true;
+    // Q75 MULTI-ENGINE：进入工作区先同步引擎列表与当前选中引擎（URL/localStorage），随后页面数据全带 engine 参数
+    await refreshEngines();
+    // PANEL-v32：测试配置卡片列表 + 监控随默认卡自动切换（在页面数据前完成）。
+    await refreshTestCards().catch(() => {});
+    await autoFollowDefaultCard().catch(() => {});
     // A save performed by the unsaved-draft dialog must not invalidate the
     // navigation that is waiting for that save to complete.
     if (!pendingNavigation) await page(current, { record: false });
@@ -1524,7 +2337,53 @@ export function mountConsole(document = globalThis.document, options = {}) {
   const iframeBust = Date.now();
   const benchmarkTypes = ["speedtest", "sql"],
     benchmarkPending = new Set();
-  const benchLocalUI=mountBenchLocal({api,run,getProfile:()=>active});
+  const benchLocalUI=mountBenchLocal({api,run,getProfile:()=>active,getCardId:()=>testCardId||activeTestCard()?.id||''});
+  // PANEL-v32 §B/§H：3 测试页统一配置卡片选择（屏蔽手填 API；未配置统一占位；切卡只换测试执行区目标）。
+  function activeTestCard(){
+    return testCards.find((c)=>c.id===testCardId)||testCards.find((c)=>c.isDefault)||testCards[0]||null;
+  }
+  function renderTestCardBar(){
+    const card=activeTestCard(),status=$("testCardStatus"),note=$("testCardNote");
+    const unconfigured=!testCards.length||!(testCardDefault&&testCardDefault.available);
+    if(status){status.textContent=unconfigured?UNCONFIGURED_MESSAGE:"";if(status.dataset)status.dataset.state=unconfigured?"unconfigured":"ready";}
+    if(note)note.textContent=card?(card.note?"备注："+card.note:"备注：（空，记录名回退模型）"):"";
+  }
+  async function refreshTestCards(){
+    let data;
+    try{data=await api("/console-api/model-access");}catch{return;}
+    testCards=Array.isArray(data.cards)?data.cards:[];
+    testCardDefault=data.cardDefault&&typeof data.cardDefault==="object"?data.cardDefault:{available:false,reason:"unconfigured"};
+    const select=$("testCardSelect");
+    if(select){
+      const options=testCards.length
+        ?testCards.map((c)=>new Option((c.isDefault?"★ ":"")+(c.name||c.id)+" · "+(c.model||""),c.id))
+        :[new Option(UNCONFIGURED_MESSAGE,"")];
+      select.replaceChildren(...options);
+      if(testCardId&&!testCards.some((c)=>c.id===testCardId))testCardId="";
+      const fallback=(testCards.find((c)=>c.isDefault)||testCards[0]||{}).id||"";
+      select.value=testCardId||fallback;
+      select.disabled=!testCards.length;
+    }
+    const probe=$("testCardProbe");
+    if(probe)probe.disabled=!testCards.length;
+    renderTestCardBar();
+  }
+  async function switchTestCard(next){
+    testCardId=String(next||"").trim();
+    try{testCardId?localStorage.setItem("sm75-test-card-id",testCardId):localStorage.removeItem("sm75-test-card-id");}catch{}
+    renderTestCardBar();
+    await refreshBenchmarks();
+  }
+  if($("testCardSelect"))$("testCardSelect").onchange=run(()=>switchTestCard($("testCardSelect").value));
+  if($("testCardProbe"))$("testCardProbe").onclick=run(async()=>{
+    const card=activeTestCard(),status=$("testCardStatus");
+    if(!card){if(status)status.textContent=UNCONFIGURED_MESSAGE;return;}
+    const data=await api("/console-api/benchlocal/models",{card_id:card.id});
+    const models=Array.isArray(data.models)?data.models:[];
+    if(status)status.textContent=models.length
+      ?("连接成功，发现 "+models.length+" 个模型"+(models.includes(card.model)?"；当前卡片模型 "+card.model+" 在列表中":"；当前卡片模型 "+card.model+" 不在列表中"))
+      :"连接成功，但没有模型列表";
+  });
   async function refreshBenchmarks() {
     await benchLocalUI.refresh();
     await Promise.all(
@@ -1544,6 +2403,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
         status.hidden = !status.textContent;
         const ready = ext.enabled && ext.installed;
         frame.hidden = !ready;
+        const _testCard = activeTestCard();
         const src =
           "/bench-app/" +
           type +
@@ -1551,6 +2411,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
           (type === "sql" ? "sql_benchmark.html" : "") +
           "?profile=" +
           encodeURIComponent(active) +
+          (_testCard && _testCard.id ? "&card=" + encodeURIComponent(_testCard.id) : "") +
           "&v=" +
           iframeBust;
         if (ready && frame.getAttribute("src") !== src) frame.src = src;
@@ -1635,6 +2496,8 @@ export function mountConsole(document = globalThis.document, options = {}) {
     if (current === "models") await refreshModels();
     if (current === "tests") await refreshBenchmarks();
     const runtime = await api('/console-api/runtime');
+    // Q115-②：runtime 携带 modalities/mediaLimits 时刷新快速会话按钮/pill
+    if (runtime && (runtime.modalities || runtime.mediaLimits)) applyChatMediaLimits(runtime, null);
     runningProfile = runtime.phase === 'ready' ? runtime.profile : null;
     $('active').disabled = !!runtime.profile;
     if (runningProfile && active !== runningProfile) {
@@ -1665,27 +2528,35 @@ export function mountConsole(document = globalThis.document, options = {}) {
     if (active) {
       const st = await api(route("status"));
       $("state").textContent = runtime.phase === 'starting' ? '正在加载：'+(profiles.find(p=>p.id===runtime.profile)?.name || runtime.profile) : st.running ? '模型进程运行' : '未运行';
-      if ($("sm75P8"))
-        $("sm75P8").hidden = !(
+      if ($("sm75P8")) {
+        // 注意：该布尔值赋给 .hidden（true＝隐藏），即「运行中且 power.mode==="pstate"」才显示。
+        const p8Visible = !(
           st.running &&
           profiles.find((p) => p.id === active)?.power?.mode === "pstate"
         );
+        for (const id of ["sm75P8", "sm75PActive", "sm75PIdleSeconds", "sm75PIdleApply"])
+          if ($(id)) $(id).hidden = p8Visible;
+        if ($("sm75PGroup")) $("sm75PGroup").hidden = p8Visible;
+      }
       if (st.running) {
         try {
-          const pw = await api("/console-api/power");
+          // W12：P8 状态改读 /api/live-summary 的探针 powerState（旧 /console-api/power 直读已退役）
+          const ls = await api("/console-api/live-summary" + (active ? "?profile=" + encodeURIComponent(active) : ""));
+          const ps = (ls && ls.powerState) || null;
           const pm = profiles.find((p) => p.id === active)?.power?.mode;
-          if (pw.state) {
-            if (pw.state.mode === "idle")
-              $("state").textContent += " · P-State 空闲 P8（已进入）";
-            else {
-              const r = Math.max(0, pw.state.idle_remaining || 0);
-              $("state").textContent +=
-                " · P-State 驱动自动（" +
-                (r < 120
-                  ? r + " 秒后进入 P8"
-                  : Math.round(r / 60) + " 分后进入 P8") +
-                "）";
-            }
+          const idleEl = $("sm75PIdleSeconds");
+          if (idleEl && !idleEl.hidden && document.activeElement !== idleEl && !idleEl.value)
+            idleEl.value = String(ps?.idle_timeout ?? 1800);
+          if (ps && ps.mode === "idle")
+            $("state").textContent += " · P-State 空闲 P8（已进入）";
+          else if (ps && Number.isFinite(ps.idle_remaining) && ps.mode !== "pending") {
+            const r = Math.max(0, ps.idle_remaining || 0);
+            $("state").textContent +=
+              " · P-State 驱动自动（" +
+              (r < 120
+                ? r + " 秒后进入 P8"
+                : Math.round(r / 60) + " 分后进入 P8") +
+              "）";
           } else if (pm === "pstate")
             $("state").textContent += " · P-State 等待生效";
         } catch {}
@@ -2016,16 +2887,33 @@ export function mountConsole(document = globalThis.document, options = {}) {
   };
   let chatControlsLoading = false,
     chatModelReady = false;
-  let chatDefaults = { sampling: {}, thinking: false, budgets: {} },
+  let chatDefaults = { sampling: {}, thinking: false, budgets: {}, thinkingLevels: [], thinkingMode: "", effortMap: {}, thinkingLabels: {} },
     chatPreference = { mode: "recommended", thinking: "default", custom: {} },
+    chatModelSources = new Map(),
     chatControlKey = "";
+  function readDefaultChatModel() {
+    try { return localStorage.getItem("sm75-chat-default-model") || ""; } catch { return ""; }
+  }
   function persistChatControls() {
     if (chatControlKey)
       localStorage.setItem(chatControlKey, JSON.stringify(chatPreference));
   }
   function paintChatControls() {
     $("chatParameterMode").value = chatPreference.mode;
-    $("chatThinking").value = chatPreference.thinking;
+    // W3/Q205：按当前模型能力生成思考强度选项（模型默认＋可用档位中文标签）；偏好档位不在能力内 → 回退 default。
+    const thinkingSelect = $("chatThinking");
+    const thinkingOptions = thinkingOptionList(chatDefaults);
+    const thinkingSignature = thinkingOptions.map((o) => o.value + ":" + o.label).join("|");
+    if (thinkingSelect.dataset.options !== thinkingSignature) {
+      thinkingSelect.replaceChildren(...thinkingOptions.map((o) => new Option(o.label, o.value)));
+      thinkingSelect.dataset.options = thinkingSignature;
+    }
+    const thinkingLevels = thinkingOptions.map((o) => o.value).filter((v) => v !== "default");
+    if (chatPreference.thinking !== "default" && !thinkingLevels.includes(chatPreference.thinking)) {
+      chatPreference.thinking = "default";
+      persistChatControls();
+    }
+    thinkingSelect.value = chatPreference.thinking;
     for (const [key, id] of Object.entries(chatFields)) {
       $(id).value =
         (chatPreference.mode === "custom"
@@ -2034,13 +2922,29 @@ export function mountConsole(document = globalThis.document, options = {}) {
       $(id).disabled = chatPreference.mode !== "custom";
       $(id).placeholder = key === "top_k" ? "-1 不限制" : "服务默认";
     }
-    $("chatThinking").disabled = !chatDefaults.thinking;
-    $("chatParameterHint").textContent =
-      chatDefaults.source +
-      "。空值沿用服务默认。" +
-      (chatDefaults.thinking
-        ? "低 / 中 / 高分别限制思考预算为 1024 / 4096 / 16384 tokens，实际思考可提前结束。"
-        : "当前配置未启用推理解析器。");
+    const configuredSource = chatModelSources.get($("model").value) === "configured";
+    $("chatThinking").disabled = !chatDefaults.thinking || configuredSource;
+    const thinkingHint = !chatDefaults.thinking
+      ? "当前配置未启用推理解析器。"
+      : (() => {
+          const rows = thinkingOptions.filter((o) => o.value !== "default");
+          const labels = rows.map((o) => o.label).join("/");
+          const budgets = chatDefaults.thinkingMode === "token-budget"
+            ? rows
+                .filter((o) => o.value !== "off" && Number.isFinite(chatDefaults.budgets && chatDefaults.budgets[o.value]))
+                .map((o) => o.label + " " + chatDefaults.budgets[o.value])
+                .join(" / ")
+            : "";
+          return (
+            "可用思考档位：" + labels + "（按当前模型能力）" +
+            (budgets
+              ? "；预算上限 " + budgets + " tokens，实际思考可提前结束。"
+              : "；非关闭档按模型模板/解析器控制思考强度，实际思考可提前结束。")
+          );
+        })();
+    $("chatParameterHint").textContent = configuredSource
+      ? "已选模型连接：默认不附加 GPUStack 引擎的采样/思考参数，自定义模式可显式填写采样参数。"
+      : chatDefaults.source + "。空值沿用服务默认。" + thinkingHint;
   }
   async function loadChatControls() {
     if (!active || chatControlsLoading) return;
@@ -2048,16 +2952,51 @@ export function mountConsole(document = globalThis.document, options = {}) {
     const requestProfile = active;
     try {
       chatDefaults = await api(route("chat-config"));
-      const models = await api(route("models"));
+      // Q115-②：chat-config 现带 modalities/mediaLimits（server 端 modelMediaLimits）
+      if (chatDefaults && (chatDefaults.modalities || chatDefaults.mediaLimits)) applyChatMediaLimits(chatDefaults, null);
+      // MODEL-CONSUMERS：模型下拉＝默认配置（探针 model_access.models）＋用户模型连接，合并去重；
+      // 响应带 active/activeValue 供默认选中（default→model id；custom→"<provider>:<model>"）。
+      // 合并接口不可用时回退旧路径 route("models")，保持兼容。
+      let items, activeValue = "";
+      try {
+        const merged = await api("/console-api/chat-models?profile=" + encodeURIComponent(requestProfile));
+        activeValue = merged.activeValue || (merged.active && merged.active.mode === "custom" && merged.active.provider && merged.active.model
+          ? merged.active.provider + ":" + merged.active.model : merged.active?.model || "");
+        items = (merged.models || []).map((m) => ({
+          value: m.value || m.model,
+          label: m.label || m.model,
+          source: m.source || "local",
+        }));
+      } catch {
+        const models = await api(route("models"));
+        items = (models.data || []).map((m) => ({ value: m.id, label: m.id, source: "local" }));
+      }
       if (requestProfile !== active) return;
-      const previous = $("model").value;
+      const previous = $("model").value || readDefaultChatModel();
+      let lastActive = "";
+      try { lastActive = localStorage.getItem("sm75-chat-active-value") || ""; } catch {}
+      chatModelSources = new Map(items.map((m) => [m.value, m.source]));
       $("model").replaceChildren(
-        ...(models.data || []).map((m) => new Option(m.id, m.id)),
+        ...items.map((m) => new Option(m.label, m.value)),
       );
-      if ((models.data || []).some((m) => m.id === previous))
-        $("model").value = previous;
+      const hasModel = (value) => !!value && items.some((m) => m.value === value);
+      const activeFallbackNotice = "当前使用的模型不在可用列表中，已回退显示可选模型。";
+      if (hasModel(activeValue) && activeValue !== lastActive) {
+        $("model").value = activeValue;
+        try { localStorage.setItem("sm75-chat-active-value", activeValue); } catch {}
+      } else if (hasModel(previous)) $("model").value = previous;
+      else if (hasModel(activeValue)) {
+        $("model").value = activeValue;
+        try { localStorage.setItem("sm75-chat-active-value", activeValue); } catch {}
+      } else if (items.length) $("model").value = items[0].value;
+      if (activeValue && !hasModel(activeValue)) {
+        if (!$("notice").textContent || $("notice").textContent === activeFallbackNotice)
+          $("notice").textContent = activeFallbackNotice;
+      } else if ($("notice").textContent === activeFallbackNotice) {
+        $("notice").textContent = "";
+      }
       chatModelReady = !!$("model").value;
-      $("sendChat").disabled = !chatModelReady;
+      syncSendState();
       readChatPreference();
       if (
         $("notice").textContent ===
@@ -2077,6 +3016,9 @@ export function mountConsole(document = globalThis.document, options = {}) {
 
   function readChatPreference() {
     chatControlKey = "sm75-chat-controls:" + active + ":" + $("model").value;
+    if ($("model").value) {
+      try { localStorage.setItem("sm75-chat-default-model", $("model").value); } catch {}
+    }
     try {
       chatPreference = JSON.parse(localStorage.getItem(chatControlKey)) || {
         mode: "recommended",
@@ -2110,8 +3052,11 @@ export function mountConsole(document = globalThis.document, options = {}) {
       persistChatControls();
     };
   function chatRequestOptions() {
+    const configuredSource = chatModelSources.get($("model").value) === "configured";
     const result =
-      chatPreference.mode === "recommended" ? { ...chatDefaults.sampling } : {};
+      chatPreference.mode === "recommended"
+        ? (configuredSource ? {} : { ...chatDefaults.sampling })
+        : {};
     if (chatPreference.mode === "custom") {
       for (const [key, id] of Object.entries(chatFields)) {
         if (!$(id).checkValidity()) throw Error("请检查生成参数");
@@ -2123,17 +3068,27 @@ export function mountConsole(document = globalThis.document, options = {}) {
       persistChatControls();
     }
     if (result.top_k === 0) throw Error("Top K 使用 -1 或正整数");
+    // W3/Q205：按所选档位映射到引擎参数——reasoning-effort 模式（qwen4：chat_template_kwargs.enable_thinking+reasoning_effort）
+    // 或 token-budget 模式（其他带推理解析器模型：enable_thinking+thinking_token_budget）；不支持的档位抛错（下拉已按能力收敛）。
     const effort = chatPreference.thinking;
-    if (chatDefaults.thinking && effort !== "default") {
-      result.chat_template_kwargs = { enable_thinking: effort !== "off" };
+    if (!configuredSource && chatDefaults.thinking && effort !== "default") {
+      const supported = thinkingOptionList(chatDefaults).map((o) => o.value).filter((v) => v !== "default");
+      if (!supported.includes(effort)) throw Error("当前模型不支持所选思考档位，请重新选择");
+      const mode = chatDefaults.thinkingMode || "token-budget";
+      const kwargs = { enable_thinking: effort !== "off" };
       if (effort !== "off") {
-        result.thinking_token_budget = chatDefaults.budgets[effort];
-        if (
-          result.max_tokens &&
-          result.max_tokens <= result.thinking_token_budget
-        )
-          throw Error("最大输出 tokens 需大于所选思考预算，为正文预留空间");
+        if (mode === "reasoning-effort") {
+          kwargs.reasoning_effort = (chatDefaults.effortMap && chatDefaults.effortMap[effort]) || effort;
+        } else {
+          const budget = chatDefaults.budgets ? chatDefaults.budgets[effort] : undefined;
+          if (Number.isFinite(budget)) {
+            result.thinking_token_budget = budget;
+            if (result.max_tokens && result.max_tokens <= budget)
+              throw Error("最大输出 tokens 需大于所选思考预算，为正文预留空间");
+          }
+        }
       }
+      result.chat_template_kwargs = kwargs;
     }
     return result;
   }
@@ -2145,7 +3100,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     if (id !== active) return;
     chat = saved.messages || [];
     $("messages").replaceChildren();
-    for (const m of chat) message(m.role, m.content);
+    for (const m of chat) message(m.role, m.content, m.meta);
   }
   async function saveChat(profileId = active, messages = chat) {
     if (profileId)
@@ -2153,11 +3108,43 @@ export function mountConsole(document = globalThis.document, options = {}) {
   }
   $("clearChat").onclick = run(async () => {
     if (abort) throw Error("先停止当前回复");
+    probeController?.abort();
+    lastProbeRequest = null;
+    $("chatProbe").hidden = true;
+    hideChatDiag();
     chat = [];
     $("messages").replaceChildren();
-    $("chatStats").textContent = "就绪";
+    // W3/Q203：清空会话后不再写孤立「就绪」行（chatStats 空 → dock 整行收起）。
+    $("chatStats").replaceChildren();
+    clearSelectedMedia();
     await saveChat();
   });
+  // PANEL-v33：冷预填基线（每模型最近一次未命中缓存的端到端预填 tok/s），供热探测「基线反推」估算。
+  function readPrefillBaselines() {
+    try { return JSON.parse(localStorage.getItem(chatPrefillBaselineKey)) || {}; } catch { return {}; }
+  }
+  function prefillBaselineFor(model) {
+    const v = Number(readPrefillBaselines()[model]);
+    return Number.isFinite(v) && v > 0 ? v : null;
+  }
+  function rememberPrefillBaseline(model, value) {
+    if (!model || !Number.isFinite(value) || value <= 0) return;
+    try {
+      const all = readPrefillBaselines();
+      all[model] = value;
+      localStorage.setItem(chatPrefillBaselineKey, JSON.stringify(all));
+    } catch {}
+  }
+  function hideChatDiag() {
+    const diag = $("chatDiag");
+    if (!diag) return;
+    diag.hidden = true;
+    diag.replaceChildren();
+  }
+  function paintPromptCount() {
+    const el = $("chatCharCount");
+    if (el) el.textContent = `${$("prompt").value.length} 字`;
+  }
   $("cancel").onclick = () => abort?.abort();
   $("prompt").onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -2165,31 +3152,632 @@ export function mountConsole(document = globalThis.document, options = {}) {
       $("chatForm").requestSubmit();
     }
   };
-  function messageText(content) {
-    return Array.isArray(content) ? content.filter(x => x.type === "text").map(x => x.text).join("\n") + content.filter(x => x.type === "image").map(() => "[图片]").join(" ") : String(content || "");
+  $("prompt").addEventListener("input", paintPromptCount);
+  paintPromptCount();
+  // W3/Q204：输入框自动增高（min 2 行 52px*fs / max 40vh 超出滚动）＋手动竖向拖高（resize:vertical）。
+  // ResizeObserver 记录用户拖拽后的高度 promptManualH，与自动增高取 max；发送/清空调用 resetPromptHeight() 复位。
+  let promptManualH = 0,
+    promptAutoH = 0,
+    promptAutoGrowing = false;
+  function autoGrowPrompt() {
+    const el = $("prompt");
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const minH = parseFloat(cs.minHeight) || 52;
+    const maxH = Math.max(minH, Math.round(window.innerHeight * 0.4));
+    promptAutoGrowing = true;
+    el.style.height = "auto";
+    const need = Math.min(Math.max(el.scrollHeight, minH, promptManualH), maxH);
+    el.style.height = need + "px";
+    promptAutoH = need;
+    promptAutoGrowing = false;
   }
-  function message(role, text) {
+  function resetPromptHeight() {
+    promptManualH = 0;
+    autoGrowPrompt();
+  }
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      const el = $("prompt");
+      if (!el || promptAutoGrowing) return;
+      const h = el.getBoundingClientRect().height;
+      if (h > 0 && Math.abs(h - promptAutoH) > 3) promptManualH = h;
+    }).observe($("prompt"));
+  }
+  $("prompt").addEventListener("input", autoGrowPrompt);
+  $("prompt").addEventListener("change", autoGrowPrompt);
+  autoGrowPrompt();
+  // PANEL-v33「两次探测」诊断：同请求再发一次测热首响应 → 缓存段速度≈/基线反推≈（不写入对话历史）。
+  $("chatProbe").onclick = async () => {
+    const req = lastProbeRequest;
+    const btn = $("chatProbe");
+    const diag = $("chatDiag");
+    if (!req || probeController || !btn || !diag) return;
+    const pill = (text, title = "") => {
+      const el = document.createElement("span");
+      el.className = "chat-status-pill";
+      el.textContent = text;
+      if (title) el.title = title;
+      return el;
+    };
+    const controller = new AbortController();
+    probeController = controller;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = "探测中…";
+    diag.hidden = false;
+    diag.replaceChildren(pill("热探测中…（同请求再发一次，不写入对话）"));
+    const started = performance.now();
+    let hotTtft = null, hotUsage = null, buf = "";
+    try {
+      const r = await fetch(req.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: req.body,
+        signal: controller.signal,
+      });
+      if (!r.ok) throw Error(await r.text());
+      const decoder = new TextDecoder();
+      for await (const chunk of r.body) {
+        buf += decoder.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line.startsWith("data:") || line === "data: [DONE]") continue;
+          const d = JSON.parse(line.slice(5));
+          if (d.error) throw Error(d.error.message || JSON.stringify(d.error));
+          const delta = d.choices?.[0]?.delta || {};
+          if (delta.content || delta.reasoning_content || delta.reasoning) hotTtft ??= performance.now();
+          if (d.usage) hotUsage = d.usage;
+        }
+      }
+      const ttftMs = hotTtft === null ? null : hotTtft - started;
+      const items = buildHotProbeItems({
+        hotUsage,
+        originalUsage: req.usage,
+        ttftHotMs: ttftMs,
+        baselinePrefillTokS: prefillBaselineFor(req.model),
+      });
+      diag.replaceChildren(...(items.length ? items.map((item) => pill(item.text, item.title)) : [pill("热探测未收到任何 token")]));
+    } catch (err) {
+      diag.replaceChildren(pill(err?.name === "AbortError" ? "热探测已取消" : `热探测失败：${err?.message || err}`));
+    } finally {
+      if (probeController === controller) probeController = null;
+      btn.disabled = false;
+      btn.textContent = label || "热探测";
+    }
+  };
+  function messageText(content) {
+    return Array.isArray(content) ? content.filter(x => x.type === "text").map(x => x.text).join("\n")
+      + content.filter(x => x.type === "image").map(() => " [图片]").join("")
+      + content.filter(x => x.type === "video_frames" || x.type === "video").map(() => " [视频]").join("") : String(content || "");
+  }
+  function message(role, content, meta) {
     const el = document.createElement("div");
     el.className = "message " + role;
-    el.textContent = messageText(text).trimStart();
+    if (Array.isArray(content)) {
+      const imgs = content.filter(x => x.type === "image" && (x.attachmentId || x.previewUrl));
+      const vids = content.filter(x => (x.type === "video_frames" && Array.isArray(x.frames) && x.frames.length) || (x.type === "video" && (x.id || x.attachmentId)));
+      if (imgs.length || vids.length) {
+        const rail = document.createElement("div");
+        rail.className = "chat-msg-images";
+        for (const item of imgs) {
+          const src = item.previewUrl || ("/console-api/attachments/" + encodeURIComponent(item.attachmentId));
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chat-msg-thumb";
+          btn.title = "点击查看大图";
+          const im = document.createElement("img");
+          im.src = src;
+          im.alt = "消息图片";
+          im.loading = "lazy";
+          btn.onclick = () => openImagePreview(src, "消息图片");
+          btn.append(im);
+          rail.append(btn);
+        }
+        for (const item of vids) {
+          const card = document.createElement("div");
+          card.className = "chat-msg-video-card";
+          if (item.type === "video_frames") {
+            const src = "/console-api/attachments/" + encodeURIComponent(item.frames[0]);
+            const count = item.frameCount || item.frames.length;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "chat-msg-thumb";
+            btn.title = `${item.name || "视频"} · ${count} 帧（点击查看首帧）`;
+            const im = document.createElement("img");
+            im.src = src;
+            im.alt = item.name || "视频首帧";
+            im.loading = "lazy";
+            const badge = document.createElement("span");
+            badge.className = "chat-video-badge";
+            badge.textContent = `▶ ${count} 帧`;
+            btn.onclick = () => openImagePreview(src, `${item.name || "视频"} 首帧`);
+            btn.append(im, badge);
+            card.append(btn);
+            const meta = document.createElement("span");
+            meta.className = "chat-msg-video-meta";
+            meta.textContent = `${item.name || "视频"} · ${count} 帧${Number.isFinite(item.fps) ? ` · ${item.fps} fps` : ""}`;
+            card.append(meta);
+          } else {
+            const vidId = item.id || item.attachmentId;
+            const vid = document.createElement("video");
+            vid.src = "/console-api/attachments/" + encodeURIComponent(vidId);
+            vid.controls = true;
+            vid.preload = "metadata";
+            card.append(vid);
+            const meta = document.createElement("span");
+            meta.className = "chat-msg-video-meta";
+            meta.textContent = item.name || "原始视频";
+            card.append(meta);
+          }
+          rail.append(card);
+        }
+        el.append(rail);
+      }
+      const txt = messageText(content).trimStart();
+      if (txt) {
+        const body = document.createElement("div");
+        body.className = "chat-msg-text";
+        body.textContent = txt;
+        el.append(body);
+      }
+    } else {
+      el.textContent = String(content || "").trimStart();
+    }
+    // W3/Q207：逐消息调试信息（保存的 meta；旧消息无 meta 不显示 footer，兼容旧存档）。
+    if (role === "assistant" && meta && typeof meta === "object") {
+      const info = document.createElement("div");
+      info.className = "message-meta";
+      info.textContent = buildMessageMetaFooter(meta);
+      info.title = "输入/输出 Token 为服务端 usage（输出 completion_tokens 含思考 Token）；思考为思考链字符数（引擎 UsageInfo 暂无 reasoning_tokens 字段）；耗时＝发送到结束。";
+      el.append(info);
+    }
     $("messages").append(el);
     el.scrollIntoView({ block: "end" });
     return el;
   }
   const selectedImages = [];
+  const selectedVideos = [];
+  let chatMediaLimits = { ...DEFAULT_CHAT_MEDIA_LIMITS };
+  // Q115-②：以下模态解析/上限应用/抽帧/选择渲染移植自上游 v0.2.1 app.js（适配我方 id/无 lastModelsPayload）。
+  function parseModalitiesInfo(raw) {
+    if (!raw) return null;
+    if (Array.isArray(raw)) {
+      const list = raw.map(x => String(x || "").toLowerCase());
+      return {
+        image: list.includes("image"),
+        video: list.includes("video"),
+        audio: list.includes("audio"),
+      };
+    }
+    if (typeof raw === "object") {
+      return {
+        ...(typeof raw.image === "boolean" ? { image: raw.image } : {}),
+        ...(typeof raw.video === "boolean" ? { video: raw.video } : {}),
+        ...(typeof raw.audio === "boolean" ? { audio: raw.audio } : {}),
+      };
+    }
+    return null;
+  }
+  function syncSendState() {
+    const busy = selectedVideos.some(v => v && v.status === "processing");
+    $("sendChat").disabled = busy || !chatModelReady;
+  }
+  function syncChatMediaControls() {
+    const { allowImage, allowVideo, allowAudio, maxImages, maxVideos, videoFps, videoMaxFrames } = chatMediaLimits;
+    const imgBtn = $("pickChatImages");
+    if (imgBtn) {
+      imgBtn.hidden = !allowImage;
+      imgBtn.disabled = !allowImage;
+      imgBtn.title = allowImage
+        ? `添加图片（最多 ${maxImages} 张）`
+        : "当前模型已禁用图像输入";
+    }
+    const vidBtn = $("pickChatVideos");
+    if (vidBtn) {
+      vidBtn.hidden = !allowVideo || maxVideos <= 0;
+      vidBtn.disabled = !allowVideo || maxVideos <= 0;
+      vidBtn.title = allowVideo && maxVideos > 0
+        ? `添加视频（最多 ${maxVideos} 段 · ${videoFps} fps · ≤${videoMaxFrames} 帧）`
+        : "当前模型不支持或已禁用视频输入";
+    }
+    const pill = $("chatModalityInfo");
+    if (pill) {
+      pill.textContent = !allowImage
+        ? "纯文本模式（视觉塔已禁用）"
+        : `图像 ≤${maxImages} · ${allowVideo && maxVideos > 0 ? `视频 ≤${maxVideos} (≤${videoMaxFrames}帧/${videoFps}fps)` : "视频 关"} · ${allowAudio ? "音频 开" : "音频(当前模型无音频塔)"}`;
+    }
+  }
+  function applyChatMediaLimits(configData, modelsData) {
+    const cfgLim = configData?.mediaLimits && typeof configData.mediaLimits === "object" ? configData.mediaLimits : {};
+    const cfgMod = parseModalitiesInfo(configData?.modalities) || {};
+    const modelRows = Array.isArray(modelsData?.data) ? modelsData.data : [];
+    const curId = $("model")?.value || "";
+    const mInfo = modelRows.find(m => m.id === curId) || modelRows[0] || {};
+    const modelMod = parseModalitiesInfo(mInfo.modalities) || {};
+
+    const rawAllowImage = typeof modelMod.image === "boolean" ? modelMod.image
+      : typeof cfgLim.allowImage === "boolean" ? cfgLim.allowImage
+      : typeof cfgMod.image === "boolean" ? cfgMod.image
+      : DEFAULT_CHAT_MEDIA_LIMITS.allowImage;
+    const rawMaxImages = mInfo.max_images_per_prompt ?? cfgLim.maxImages;
+    const explicitZeroImages = rawMaxImages !== undefined && rawMaxImages !== null && rawMaxImages !== "" && Number(rawMaxImages) === 0;
+    const maxImagesNum = Number(rawMaxImages);
+    const maxImages = rawAllowImage && !explicitZeroImages
+      ? (Number.isFinite(maxImagesNum) && maxImagesNum >= 1 ? Math.min(128, Math.trunc(maxImagesNum)) : DEFAULT_CHAT_MEDIA_LIMITS.maxImages)
+      : 0;
+    const allowImage = rawAllowImage && !explicitZeroImages && maxImages > 0;
+
+    const rawMaxVideos = mInfo.max_videos_per_prompt ?? cfgLim.maxVideos;
+    const maxVideosNum = Number(rawMaxVideos);
+    const hasExplicitMaxVideos = rawMaxVideos !== undefined && rawMaxVideos !== null && rawMaxVideos !== "" && Number.isFinite(maxVideosNum);
+    const rawAllowVideo = typeof modelMod.video === "boolean" ? modelMod.video
+      : typeof cfgLim.allowVideo === "boolean" ? cfgLim.allowVideo
+      : typeof cfgMod.video === "boolean" ? cfgMod.video
+      : DEFAULT_CHAT_MEDIA_LIMITS.allowVideo;
+    const maxVideos = allowImage && rawAllowVideo
+      ? (hasExplicitMaxVideos ? Math.min(8, Math.max(0, Math.trunc(maxVideosNum))) : DEFAULT_CHAT_MEDIA_LIMITS.maxVideos)
+      : 0;
+    const allowVideo = allowImage && rawAllowVideo && maxVideos > 0;
+
+    const rawFps = mInfo.video_fps ?? cfgLim.videoFps;
+    const fpsNum = Number(rawFps);
+    const videoFps = Number.isFinite(fpsNum) && fpsNum > 0
+      ? Math.min(8, Math.max(0.25, Number(fpsNum.toFixed(2))))
+      : DEFAULT_CHAT_MEDIA_LIMITS.videoFps;
+
+    const rawFrames = mInfo.video_max_frames ?? cfgLim.videoMaxFrames;
+    const framesNum = Number(rawFrames);
+    const videoMaxFrames = Number.isFinite(framesNum) && framesNum >= 4
+      ? Math.min(128, Math.trunc(framesNum))
+      : DEFAULT_CHAT_MEDIA_LIMITS.videoMaxFrames;
+
+    const allowAudio = typeof modelMod.audio === "boolean" ? modelMod.audio
+      : typeof cfgLim.allowAudio === "boolean" ? cfgLim.allowAudio
+      : typeof cfgMod.audio === "boolean" ? cfgMod.audio
+      : false;
+
+    chatMediaLimits = { allowImage, allowVideo, allowAudio, maxImages, maxVideos, videoFps, videoMaxFrames };
+    syncChatMediaControls();
+  }
+  syncChatMediaControls();
+  function isVideoFile(file) {
+    if (!file) return false;
+    if (/^video\/(mp4|webm|quicktime|x-matroska)$/i.test(file.type || "")) return true;
+    return /\.(mp4|webm|mov|mkv)$/i.test(file.name || "");
+  }
+  function revokeVideoUrls(item) {
+    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    if (item?.rawUrl) URL.revokeObjectURL(item.rawUrl);
+  }
+  function openImagePreview(src, title) {
+    const dialog = $("chatImagePreviewDialog");
+    const img = $("chatImagePreviewImg");
+    if (!dialog || !img) return;
+    img.src = src;
+    img.alt = title || "图片预览";
+    dialog.title = title || "图片预览";
+    try { dialog.showModal(); } catch {}
+  }
+  $("chatImagePreviewDialog")?.addEventListener("click", (e) => {
+    if (e.target === $("chatImagePreviewDialog")) $("chatImagePreviewDialog").close();
+  });
+  $("closeChatImagePreview")?.addEventListener("click", () => $("chatImagePreviewDialog")?.close());
+  async function extractVideoFrames(file, { videoFps = 2.0, maxFrames = 32, signal } = {}) {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+    const cleanup = () => {
+      try { video.pause(); } catch {}
+      video.removeAttribute("src");
+      try { video.load(); } catch {}
+      URL.revokeObjectURL(url);
+    };
+    try {
+      await new Promise((resolve, reject) => {
+        const onAbort = () => reject(Object.assign(Error("已取消"), { name: "AbortError" }));
+        const timer = setTimeout(() => reject(Error("视频元数据读取超时")), 15000);
+        const done = (fn, val) => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          fn(val);
+        };
+        if (signal?.aborted) return done(reject, Object.assign(Error("已取消"), { name: "AbortError" }));
+        signal?.addEventListener("abort", onAbort, { once: true });
+        video.onloadedmetadata = () => {
+          if (video.videoWidth > 0 && video.videoHeight > 0 && Number.isFinite(video.duration) && video.duration > 0) {
+            done(resolve);
+          } else {
+            done(reject, Error("无法解码视频画面或时长"));
+          }
+        };
+        video.onerror = () => done(reject, Error("浏览器无法解码该视频编码"));
+      });
+      const duration = video.duration;
+      const cap = Math.max(1, Math.min(128, Math.trunc(maxFrames || 32)));
+      const targetFps = Math.max(0.25, Math.min(8, Number(videoFps) || 2));
+      const numFrames = Math.min(cap, Math.max(2, Math.round(duration * targetFps)));
+      const effFps = duration > 0 ? Number((numFrames / duration).toFixed(3)) : targetFps;
+      const maxEdge = 768;
+      const srcW = video.videoWidth;
+      const srcH = video.videoHeight;
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+      const dstW = Math.max(2, Math.round(srcW * scale));
+      const dstH = Math.max(2, Math.round(srcH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = dstW;
+      canvas.height = dstH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("无法初始化画布以抽取视频帧");
+
+      const blobs = [];
+      const maxSeek = Math.max(0, duration - 0.05);
+      for (let i = 0; i < numFrames; i++) {
+        signal?.throwIfAborted();
+        const t = numFrames === 1 ? duration * 0.5 : Math.min(maxSeek, (i / (numFrames - 1)) * maxSeek);
+        await new Promise((resolve, reject) => {
+          const onAbort = () => reject(Object.assign(Error("已取消"), { name: "AbortError" }));
+          const timer = setTimeout(() => reject(Error("视频跳帧超时")), 10000);
+          const done = (fn, val) => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+            video.removeEventListener("seeked", onSeeked);
+            video.removeEventListener("error", onErr);
+            fn(val);
+          };
+          const onSeeked = () => done(resolve);
+          const onErr = () => done(reject, Error("视频帧解码失败"));
+          signal?.addEventListener("abort", onAbort, { once: true });
+          video.addEventListener("seeked", onSeeked, { once: true });
+          video.addEventListener("error", onErr, { once: true });
+          try {
+            if (Math.abs(video.currentTime - t) < 0.01 && video.readyState >= 2) {
+              done(resolve);
+            } else {
+              video.currentTime = t;
+            }
+          } catch (err) {
+            done(reject, err);
+          }
+        });
+        ctx.drawImage(video, 0, 0, dstW, dstH);
+        const blob = await new Promise((resolve, reject) => {
+          canvas.toBlob(b => (b ? resolve(b) : reject(Error("视频帧编码失败"))), "image/jpeg", 0.85);
+        });
+        blobs.push(blob);
+      }
+      const previewUrl = blobs[0] ? URL.createObjectURL(blobs[0]) : "";
+      return { blobs, fps: effFps, frameCount: blobs.length, duration, previewUrl };
+    } finally {
+      cleanup();
+    }
+  }
+  function renderSelectedImages() {
+    const rail = $("chatImageList");
+    if (!rail) return;
+    rail.replaceChildren();
+    rail.hidden = !selectedImages.length && !selectedVideos.length;
+    selectedImages.forEach((item, idx) => {
+      const url = typeof item === "string" ? item : item.url;
+      const file = typeof item === "string" ? { name: item } : item.file;
+      const wrap = document.createElement("div");
+      wrap.className = "chat-thumb-item";
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.className = "chat-thumb-btn";
+      preview.title = file.name || "点击查看大图";
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = file.name || "待发送图片";
+      preview.onclick = () => openImagePreview(url, file.name || "待发送图片");
+      preview.append(img);
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "chat-thumb-remove";
+      rm.setAttribute("aria-label", "移除图片 " + (file.name || idx + 1));
+      rm.textContent = "×";
+      rm.onclick = () => {
+        const [removed] = selectedImages.splice(idx, 1);
+        if (removed?.url) URL.revokeObjectURL(removed.url);
+        renderSelectedImages();
+      };
+      wrap.append(preview, rm);
+      rail.append(wrap);
+    });
+    selectedVideos.forEach((item, idx) => {
+      const wrap = document.createElement("div");
+      wrap.className = "chat-thumb-item is-video" + (item.status === "processing" ? " is-processing" : "");
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.className = "chat-thumb-btn";
+      preview.title = item.name || "待发送视频";
+      if (item.status === "processing") {
+        preview.disabled = true;
+        preview.textContent = "处理中…";
+        wrap.append(preview);
+      } else if (item.type === "video_frames" && item.previewUrl) {
+        const img = document.createElement("img");
+        img.src = item.previewUrl;
+        img.alt = item.name || "视频首帧";
+        preview.onclick = () => openImagePreview(item.previewUrl, `${item.name || "视频"} 首帧`);
+        preview.append(img);
+        const badge = document.createElement("span");
+        badge.className = "chat-video-badge";
+        badge.textContent = `▶ ${item.frameCount || item.frames.length} 帧`;
+        wrap.append(preview, badge);
+      } else if (item.type === "video" && item.rawUrl) {
+        const vid = document.createElement("video");
+        vid.src = item.rawUrl;
+        vid.muted = true;
+        preview.onclick = () => openImagePreview(item.rawUrl, item.name || "视频");
+        preview.append(vid);
+        wrap.append(preview);
+      } else {
+        wrap.append(preview);
+      }
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "chat-thumb-remove";
+      rm.setAttribute("aria-label", "移除视频 " + (item.name || idx + 1));
+      rm.textContent = "×";
+      rm.onclick = () => {
+        const [removed] = selectedVideos.splice(idx, 1);
+        removed?.controller?.abort();
+        if (removed) revokeVideoUrls(removed);
+        renderSelectedImages();
+        syncSendState();
+      };
+      wrap.append(rm);
+      rail.append(wrap);
+    });
+  }
+  function clearSelectedMedia() {
+    for (const item of selectedImages) { if (item?.url) URL.revokeObjectURL(item.url); }
+    selectedImages.splice(0);
+    for (const item of selectedVideos) { item.controller?.abort(); revokeVideoUrls(item); }
+    selectedVideos.splice(0);
+    $("chatImages").value = "";
+    if ($("chatVideos")) $("chatVideos").value = "";
+    renderSelectedImages();
+    syncSendState();
+  }
+  function addChatImages(files) {
+    let skipped = 0;
+    for (const file of files) {
+      if (selectedImages.length >= chatMediaLimits.maxImages) { skipped++; continue; }
+      selectedImages.push({ file, url: URL.createObjectURL(file) });
+    }
+    if (skipped > 0) $("notice").textContent = `单条消息最多 ${chatMediaLimits.maxImages} 张图片，已忽略多余图片。`;
+    else if (files.length) $("notice").textContent = "";
+    renderSelectedImages();
+  }
+  async function addChatVideos(files) {
+    const reqProfile = active;
+    if (!reqProfile) {
+      $("notice").textContent = "请先选择运行配置后再上传视频。";
+      return;
+    }
+    let skipped = 0;
+    const accepted = [];
+    for (const file of files) {
+      if (!isVideoFile(file)) continue;
+      if (file.size > MAX_CHAT_VIDEO_BYTES) {
+        $("notice").textContent = `「${file.name || "视频"}」超过 100 MiB，已忽略。`;
+        skipped++;
+        continue;
+      }
+      if (selectedVideos.length + accepted.length >= chatMediaLimits.maxVideos) { skipped++; continue; }
+      accepted.push(file);
+    }
+    if (skipped > 0 && !/超过 100 MiB/.test($("notice").textContent || "")) {
+      $("notice").textContent = `单次最多支持 ${chatMediaLimits.maxVideos} 段视频（与引擎限制一致），已忽略多余视频。`;
+    }
+    for (const file of accepted) {
+      const controller = new AbortController();
+      const entry = {
+        status: "processing",
+        type: "video_frames",
+        frames: [],
+        fps: chatMediaLimits.videoFps,
+        frameCount: 0,
+        name: file.name || "视频",
+        previewUrl: "",
+        rawUrl: URL.createObjectURL(file),
+        controller,
+      };
+      selectedVideos.push(entry);
+      renderSelectedImages();
+      syncSendState();
+      try {
+        const extracted = await extractVideoFrames(file, {
+          videoFps: chatMediaLimits.videoFps,
+          maxFrames: chatMediaLimits.videoMaxFrames,
+          signal: controller.signal,
+        });
+        controller.signal.throwIfAborted();
+        const uploadedIds = await uploadChatImages(
+          extracted.blobs.map((blob, i) => Object.assign(blob, { name: `${entry.name}-f${i + 1}.jpg`, type: "image/jpeg" })),
+          reqProfile,
+          controller.signal,
+          globalThis.fetch,
+          Math.max(chatMediaLimits.videoMaxFrames, extracted.blobs.length),
+        );
+        if (!selectedVideos.includes(entry) || active !== reqProfile) {
+          if (extracted.previewUrl) URL.revokeObjectURL(extracted.previewUrl);
+          continue;
+        }
+        if (entry.rawUrl) {
+          URL.revokeObjectURL(entry.rawUrl);
+          entry.rawUrl = "";
+        }
+        entry.type = "video_frames";
+        entry.frames = uploadedIds;
+        entry.fps = extracted.fps;
+        entry.frameCount = uploadedIds.length;
+        entry.previewUrl = extracted.previewUrl;
+        entry.status = "ready";
+      } catch (err) {
+        if (err?.name === "AbortError" || !selectedVideos.includes(entry) || active !== reqProfile) continue;
+        try {
+          $("notice").textContent = `浏览器无法解码「${entry.name}」，正在改为原始视频上传…`;
+          const payload = await uploadChatVideo(file, reqProfile, controller.signal);
+          if (!selectedVideos.includes(entry) || active !== reqProfile) continue;
+          entry.type = "video";
+          entry.id = payload.id;
+          entry.frames = [];
+          entry.frameCount = 0;
+          entry.status = "ready";
+          $("notice").textContent = "";
+        } catch (fallbackErr) {
+          if (fallbackErr?.name === "AbortError") continue;
+          const idx = selectedVideos.indexOf(entry);
+          if (idx >= 0) selectedVideos.splice(idx, 1);
+          revokeVideoUrls(entry);
+          $("notice").textContent = `视频处理失败：${fallbackErr?.message || fallbackErr}`;
+        }
+      } finally {
+        renderSelectedImages();
+        syncSendState();
+      }
+    }
+  }
   $("pickChatImages").onclick = () => $("chatImages").click();
-  $("chatImages").onchange = () => { selectedImages.splice(0,selectedImages.length,...$("chatImages").files); $("chatImageList").textContent = selectedImages.map(x=>x.name).join("、"); };
+  $("chatImages").onchange = () => {
+    addChatImages([...$("chatImages").files]);
+    $("chatImages").value = "";
+  };
+  if ($("pickChatVideos") && $("chatVideos")) {
+    $("pickChatVideos").onclick = () => $("chatVideos").click();
+    $("chatVideos").onchange = () => {
+      void addChatVideos([...$("chatVideos").files]);
+      $("chatVideos").value = "";
+    };
+  }
   $("chatForm").onsubmit = run(async (e) => {
     e.preventDefault();
     if (abort) throw Error("当前回复尚未完成");
+    if (selectedVideos.some(v => v.status === "processing")) throw Error("视频正在抽帧或上传，请稍候");
     const text = $("prompt").value.trim();
-    if (!text && !selectedImages.length) return;
+    const readyVideos = selectedVideos.filter(v => v.status === "ready");
+    if (!text && !selectedImages.length && !readyVideos.length) return;
     const requestProfile = active, requestUrl = route("chat"), requestChat = chat;
-    const images = [...selectedImages];
+    const images = selectedImages.map(x => x.file);
+    const videoParts = readyVideos.map(v => v.type === "video_frames"
+      ? { type: "video_frames", frames: [...v.frames], fps: v.fps, name: v.name, frameCount: v.frameCount }
+      : { type: "video", id: v.id, name: v.name });
     const controller = new AbortController();
     abort = controller;
+    let requestBody = "";
     $("sendChat").hidden = true;
     $("cancel").hidden = false;
+    probeController?.abort();
+    $("chatProbe").hidden = true;
+    hideChatDiag();
     try {
     let model = $("model").value;
     if (!model) {
@@ -2198,27 +3786,39 @@ export function mountConsole(document = globalThis.document, options = {}) {
     }
     if (!model) throw Error("模型尚未就绪");
     const requestOptions = chatRequestOptions();
-    const imageIds = await uploadChatImages(images, requestProfile, controller.signal);
+    const imageIds = await uploadChatImages(images, requestProfile, controller.signal, globalThis.fetch, chatMediaLimits.maxImages || MAX_CHAT_IMAGES);
     controller.signal.throwIfAborted();
     if (active !== requestProfile) throw Error("运行配置已变化，请重新发送");
-    const content = imageIds.length ? [{type:"text",text}, ...imageIds.map(attachmentId=>({type:"image",attachmentId}))] : text;
+    const content = (imageIds.length || videoParts.length)
+      ? [
+          ...(text ? [{ type: "text", text }] : []),
+          ...imageIds.map(attachmentId => ({ type: "image", attachmentId })),
+          ...videoParts,
+        ]
+      : text;
     requestChat.push({ role: "user", content });
     message("user", content);
-    $("prompt").value = ""; selectedImages.splice(0); $("chatImages").value = ""; $("chatImageList").textContent = "";
+    $("prompt").value = ""; clearSelectedMedia(); paintPromptCount(); resetPromptHeight();
     const out = message("assistant", "等待响应 / 休眠时正在唤醒…");
     const think = document.createElement("details");
     think.className = "thinking";
     think.hidden = true;
     const thinkSum = document.createElement("summary");
     thinkSum.innerHTML =
-      '<svg class="thinking-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2.6l1.8 5.6 5.6 1.8-5.6 1.8L12 17.4l-1.8-5.6L4.6 10l5.6-1.8z"/></svg><span class="thinking-label">思考中…</span><svg class="thinking-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+      '<svg class="thinking-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2.6l1.8 5.6 5.6 1.8-5.6 1.8L12 17.4l-1.8-5.6L4.6 10l5.6-1.8z"/></svg><span class="thinking-label">思考中…</span><span class="thinking-meta" hidden></span><svg class="thinking-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const thinkLabel = thinkSum.querySelector(".thinking-label");
+    const thinkMeta = thinkSum.querySelector(".thinking-meta");
     const thinkBody = document.createElement("div");
     thinkBody.className = "thinking-body";
     think.append(thinkSum, thinkBody);
     const contentEl = document.createElement("div");
     contentEl.className = "content";
     out.replaceChildren(think, contentEl);
+    // W3/Q207：消息底部逐消息调试信息（完成后显示，缺失字段「—」）。
+    const metaEl = document.createElement("div");
+    metaEl.className = "message-meta";
+    metaEl.hidden = true;
+    out.append(metaEl);
     thinkSum.addEventListener("click", () => {
       think.dataset.touched = "1";
     });
@@ -2232,66 +3832,74 @@ export function mountConsole(document = globalThis.document, options = {}) {
       );
       return "已思考（用时 " + sec + " 秒）";
     }
+    // W3/Q207：逐消息调试信息——思考摘要行后追加「· 输入 X / 输出 Y Token · 思考 Z 字符」，消息底部 footer 加耗时。
+    const messageMetaTitle = "输入/输出 Token 为服务端 usage（输出 completion_tokens 含思考 Token）；思考为思考链字符数（引擎 UsageInfo 暂无 reasoning_tokens 字段）；耗时＝发送到结束。";
+    function currentMessageMeta() {
+      return {
+        promptTokens: Number.isFinite(usage && usage.prompt_tokens) ? usage.prompt_tokens : null,
+        completionTokens: Number.isFinite(usage && usage.completion_tokens) ? usage.completion_tokens : null,
+        reasoningChars: reason.length,
+        elapsedMs: Math.max(0, Math.round((ended ?? performance.now()) - start)),
+      };
+    }
+    function paintMessageMeta(final) {
+      const m = currentMessageMeta();
+      if (thinkMeta && reason) {
+        thinkMeta.hidden = false;
+        thinkMeta.textContent = " · " + buildMessageMetaSummary(m);
+        thinkMeta.title = messageMetaTitle;
+      }
+      if (final) {
+        metaEl.hidden = false;
+        metaEl.textContent = buildMessageMetaFooter(m);
+        metaEl.title = messageMetaTitle;
+      }
+    }
     const start = performance.now();
-    let first = null,
+    let assistantEntry = null,
+      first = null,
       result = "",
       reason = "",
       usage = null,
+      timings = null,
       buffer = "",
       phase = "等待首响应",
       ended = null;
     function paintStatus() {
-      const now = ended ?? performance.now(),
-        elapsed = (now - start) / 1000;
-      const items = [
-        phase,
-        model,
-        `耗时 ${elapsed.toFixed(1)} 秒`,
-        first === null
-          ? "首响应等待中"
-          : `首响应 ${((first - start) / 1000).toFixed(2)} 秒`,
-      ];
-      if (usage) {
-        const n = usage.completion_tokens,
-          cached = usage.prompt_tokens_details?.cached_tokens;
-        items.push(
-          `输入 ${usage.prompt_tokens ?? "—"} / 输出 ${n ?? "—"} Token`,
-        );
-        if (Number.isFinite(cached) && usage.prompt_tokens > 0)
-          items.push(
-            `缓存命中 ${((100 * cached) / usage.prompt_tokens).toFixed(0)}%`,
-          );
-        if (first !== null && now > first && Number.isFinite(n))
-          items.push(
-            `平均生成 ${(n / ((now - first) / 1000)).toFixed(1)} tok/s`,
-          );
-      } else {
-        items.push(
-          `已接收 ${(reason + result).length} 字符`,
-          ended === null ? "Token 统计中" : "Token 用量未返回",
-        );
-      }
+      const now = ended ?? performance.now();
+      const items = buildChatStatusItems({
+        phase, model, nowMs: now, startMs: start, firstMs: first,
+        // OBS-1 统一口径：已接收字符＝正文（不含思考链）字符数，与保存/回显的消息正文一致；输出 Token 仍为服务端 usage 口径（含思考，title 标注）。
+        chars: result.length, usage, timings, ended: ended !== null,
+      });
       const bar = $("chatStats");
       bar.dataset.phase = phase;
       bar.replaceChildren(
-        ...items.map((text, i) => {
+        ...items.map((item, i) => {
           const pill = document.createElement("span");
           pill.className = "chat-status-pill" + (i === 0 ? " phase" : "");
-          pill.textContent = text;
-          if (text.startsWith("平均生成"))
-            pill.title =
-              "生成 Token / 首个内容到结束的时间，包含思考 Token；不是引擎瞬时吞吐";
+          pill.textContent = item.text;
+          if (item.title) pill.title = item.title;
           return pill;
         }),
       );
+      paintMessageMeta(false);
     }
     paintStatus();
     const statusTimer = setInterval(paintStatus, 250);
     try {
+      // PANEL-v33：请求带 stream_options.include_usage，确保末尾拿到 usage（服务端亦强制注入）。
+      requestBody = JSON.stringify({
+        model,
+        // W3/Q207：meta 仅本地持久化/展示用，不发送给引擎（OpenAI 兼容接口不收未知消息字段）。
+        messages: requestChat.map((m) => (m && typeof m === "object" && "meta" in m ? (({ meta: _meta, ...rest }) => rest)(m) : m)),
+        ...requestOptions,
+        stream_options: { include_usage: true },
+      });
       const r = await fetch(requestUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages: requestChat, ...requestOptions }),
+        body: requestBody,
         signal: controller.signal,
       });
       if (!r.ok) throw Error(await r.text());
@@ -2325,11 +3933,13 @@ export function mountConsole(document = globalThis.document, options = {}) {
             contentEl.textContent = result.replace(/^\n+/, "");
             $("messages").scrollTop = $("messages").scrollHeight;
           }
+          if (d.timings) timings = d.timings;
           if (d.usage) usage = d.usage;
         }
       }
       result = result.replace(/^\s+/, "");
-      requestChat.push({ role: "assistant", content: result });
+      assistantEntry = { role: "assistant", content: result };
+      requestChat.push(assistantEntry);
       phase = "已完成";
       if (reason) {
         if (thinkEnd === null) thinkEnd = performance.now();
@@ -2345,11 +3955,26 @@ export function mountConsole(document = globalThis.document, options = {}) {
         if (!think.dataset.touched) think.open = false;
         thinkLabel.textContent = thinkLabelText();
       }
-      if (result) requestChat.push({ role: "assistant", content: result });
+      if (result) {
+        assistantEntry = { role: "assistant", content: result };
+        requestChat.push(assistantEntry);
+      }
     } finally {
       ended = performance.now();
       clearInterval(statusTimer);
       paintStatus();
+      // W3/Q207：落定逐消息 meta（写入持久化消息对象）并刷新展示。
+      const finalMeta = currentMessageMeta();
+      if (assistantEntry) assistantEntry.meta = finalMeta;
+      paintMessageMeta(true);
+      if (usage && !controller.signal.aborted) {
+        const prefill = computePrefillStats({ usage, timings, startMs: start, firstTokenMs: first });
+        if (prefill && isColdPrefillBaseline(usage)) rememberPrefillBaseline(model, prefill.prefillSpeed);
+        if ((usageBreakdown(usage)?.promptTokens || 0) > 0 && requestBody) {
+          lastProbeRequest = { url: requestUrl, body: requestBody, model, usage };
+          $("chatProbe").hidden = false;
+        }
+      }
       await saveChat(requestProfile, requestChat);
     }
     } finally {
@@ -2496,6 +4121,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       await checkSession();
       if (authState !== "authenticated" || options.isActive?.() === false)
         return;
+      await refreshEngines().catch(() => {});
       await refresh();
       if (current === "chat" && !chatModelReady) await loadChatControls();
     } catch (e) {
@@ -2689,7 +4315,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       editProfile(p, false, true);
       $("profileDefault").checked = false;
       $("importProfileDialog").close();
-      $("notice").textContent = "配置已载入，请确认本机模型与草稿模型后保存。";
+      $("notice").textContent = "配置已载入，请确认当前模型与草稿模型后保存。";
     } catch (e) {
       $("importProfileError").textContent = e.message;
     }
@@ -2865,7 +4491,9 @@ export function mountConsole(document = globalThis.document, options = {}) {
           " · 电源 " +
           (p.power?.mode === "pstate"
             ? "P-State 常驻"
-            : "休眠 " + (arg("--auto-sleep-idle-timeout") || "0") + " 分");
+            : p.power?.mode === "off"
+              ? "P-State 关闭"
+              : "休眠 " + (arg("--auto-sleep-idle-timeout") || "0") + " 分");
         const st = document.createElement("p");
         st.className = 'profile-card-status'+(profileState[p.id]?.running?' ok':'');
         st.textContent = profileState[p.id]?.running ? "运行中" : "未运行";
@@ -3262,15 +4890,11 @@ export function mountConsole(document = globalThis.document, options = {}) {
   function syncPower() {
     const p = $("powerMode").value === "pstate";
     $("pstateFields").hidden = !p;
-    $("sleepFields").hidden = p;
+    // sleep 模式已退役（index.html 下拉仅 pstate/off）；旧休眠输入区始终隐藏。
+    if ($("sleepFields")) $("sleepFields").hidden = true;
   }
   $("powerMode").onchange = () => {
-    if ($("powerMode").value === "sleep") {
-      putArg("--auto-sleep-idle-timeout", Number($("sleepIdle").value) || 30);
-      putArg("--auto-sleep-offload-target", $("sleepTarget").value || "exit");
-    } else {
-      putArg("--auto-sleep-idle-timeout", "0");
-    }
+    putArg("--auto-sleep-idle-timeout", "0");
     syncPower();
     renderParameters();
   };
@@ -3321,21 +4945,25 @@ export function mountConsole(document = globalThis.document, options = {}) {
   });
   async function loadSettings(s) {
     const imported = s.runtimeEnvironment;
-    $("runtimeEnvironmentHint").hidden = !imported;
+    // Q114/A59：external 下 Docker 导入运行配置提示无意义，隐藏（不改数据/接口）。
+    $("runtimeEnvironmentHint").hidden = !imported || externalEngineMode;
     $("runtimeEnvironmentHint").textContent = imported?.state === "failed"
       ? "Docker 启动参数未生效：" + imported.error
       : imported ? "已从 Docker 载入默认运行配置；面板修改会在下次模型启动时使用。容器重启会重新读取 Docker 参数。" : "";
     showSecurity(await api("/console-api/security"));
     await refreshSampling();
     $("provider").value = s.source;
-    $("settingModels").value = s.modelRoot;
-    $("settingCache").value = s.cacheRoot;
-    $("defaultProfile").replaceChildren(
-      new Option("不指定", ""),
-      ...profiles.map((p) => new Option(profileLabel(p), p.id)),
-    );
-    $("defaultProfile").value = s.defaultProfile;
-    $("autoStart").checked = s.autoStart;
+    // Q189 D1：遗留「目录与默认启动」DOM 已移出正本；直连兼容读取以存在性守卫。
+    if ($("settingModels")) $("settingModels").value = s.modelRoot;
+    if ($("settingCache")) $("settingCache").value = s.cacheRoot;
+    if ($("defaultProfile")) {
+      $("defaultProfile").replaceChildren(
+        new Option("不指定", ""),
+        ...profiles.map((p) => new Option(profileLabel(p), p.id)),
+      );
+      $("defaultProfile").value = s.defaultProfile;
+    }
+    if ($("autoStart")) $("autoStart").checked = s.autoStart;
     templateData = await api("/console-api/templates");
     $("templateSelect").replaceChildren(
       ...templateData.recommended.filter(t=>!t.modelProfile).map(
@@ -3346,7 +4974,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
       ),
     );
   }
-  $("saveSettings").onclick = run(async () => {
+  if ($("saveSettings")) $("saveSettings").onclick = run(async () => {
     globalSettings = await api("/console-api/settings", {
       modelRoot: $("settingModels").value,
       cacheRoot: $("settingCache").value,
@@ -3436,6 +5064,14 @@ export function mountConsole(document = globalThis.document, options = {}) {
     if (!source) return;
     const controls = source.cloneNode(true);
     bar.append(controls);
+    // Q112/A57：监控工具栏独立一行，右侧显示看板「更新于 HH:MM:SS」。
+    const updatedSource = doc.getElementById("updated");
+    const updatedProxy = document.createElement("span");
+    updatedProxy.id = "monitor-updated";
+    updatedProxy.className = "monitor-updated";
+    updatedProxy.setAttribute("role", "status");
+    updatedProxy.title = "看板数据最近更新时间（每 3 秒采样）";
+    bar.append(updatedProxy);
     for (const id of ["window", "pause", "specToggle"]) {
       const original = doc.getElementById(id),
         proxy = controls.querySelector("#" + id);
@@ -3480,6 +5116,15 @@ export function mountConsole(document = globalThis.document, options = {}) {
         proxy.title = original.title;
         if ("disabled" in original) proxy.disabled = original.disabled;
       }
+      // Q114/A59：未配置投机时（disabled 且「未配置」/「—」）隐藏按钮与其前「投机」label（不改 dashboard 正本）。
+      const specProxy = controls.querySelector("#monitor-specToggle");
+      if (specProxy && !monitorSpecPending) {
+        const specIdle = isIdleSpecToggle(specProxy.textContent, specProxy.disabled);
+        specProxy.hidden = specIdle;
+        const label = specProxy.previousElementSibling;
+        if (label && label.textContent.trim() === "投机") label.hidden = specIdle;
+      }
+      if (updatedSource) updatedProxy.textContent = updatedSource.textContent || "";
     };
     monitorControlObserver = new MutationObserver(sync);
     monitorControlObserver.observe(source, {
@@ -3488,6 +5133,13 @@ export function mountConsole(document = globalThis.document, options = {}) {
       attributes: true,
       characterData: true,
     });
+    if (updatedSource)
+      monitorControlObserver.observe(updatedSource, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
     sync();
     const style = doc.createElement("style");
     style.textContent =
@@ -3524,14 +5176,19 @@ export function mountConsole(document = globalThis.document, options = {}) {
           ? (v / 1024).toFixed(2) + " MiB/s"
           : v.toFixed(0) + " KiB/s"
         : "—";
+    // Q134-②（主控 2026-12-28 新口径）：全量出卡；帧带 gpu_ids 时本行卡高亮＋徽标，其余标「其他」。
+    const rowIds = Array.isArray(data.gpu_row_ids) && data.gpu_row_ids.length ? data.gpu_row_ids : null;
     const cards = data.gpus.map((g) => {
       const card = el("article", "gpu-card");
       card.setAttribute("aria-label", `GPU ${g.index} ${g.name}`);
+      const inRow = !!rowIds && rowIds.includes(g.index);
+      if (rowIds) card.dataset.row = inRow ? "1" : "0";
       const head = el("div", "gpu-head"),
         title = el("div", "gpu-identity");
       title.title = g.bdf || "总线地址未知";
       title.tabIndex = 0;
       title.append(el("strong", "", `GPU ${g.index}`), el("span", "", g.name));
+      if (rowIds) title.append(el("span", "gpu-row-badge" + (inRow ? " mine" : ""), inRow ? "本行使用" : "其他"));
       const state = el(
         "span",
         "gpu-state" + (g.pstate === "P8" ? " sleeping" : ""),
@@ -3651,8 +5308,13 @@ export function mountConsole(document = globalThis.document, options = {}) {
       return card;
     });
     box.replaceChildren(...cards);
+    // Q112/A57：状态戳只保留「每 5 秒更新 · 时间」；引擎完整信息在顶栏徽标/溢出菜单，不再重复拼长 id。
     $("hardwareStamp").textContent =
       data.unavailableReason || "每 5 秒更新 · " + new Date(data.time * 1000).toLocaleTimeString();
+    // Q134-②（新口径）：title 注本行使用卡（探针未标记则不加注）；GPU 区始终全量显示。
+    $("hardwareStamp").title = (data.engine_id ? "引擎 " + data.engine_id : "本机直读") +
+      (Array.isArray(data.gpu_row_ids) && data.gpu_row_ids.length
+        ? " · 本行使用 GPU " + data.gpu_row_ids.join("、") : "");
   }
   $("p2pCapability").onclick = run(async () => {
     const button = $("p2pCapability");
@@ -3660,14 +5322,7 @@ export function mountConsole(document = globalThis.document, options = {}) {
     button.textContent = "检测中…";
     try {
       const d = await api("/console-api/hardware?p2p=1");
-      $("p2pResult").textContent =
-        d.unavailableReason ? d.unavailableReason : d.p2p.length === 0
-          ? "P2P 无法判定：至少需要两张 GPU"
-          : d.p2p.some((p) => p.read === null || p.write === null)
-            ? "P2P 无法判定"
-            : d.p2p.every((p) => p.read === 0 && p.write === 0)
-              ? "P2P 有效 · 所有卡对驱动读写支持"
-              : "P2P 部分或全部卡对不可用";
+      $("p2pResult").textContent = p2pResultText(d);
       function table(parent, heads, rows) {
         const t = document.createElement("table"),
           head = t.createTHead().insertRow();
@@ -3688,23 +5343,14 @@ export function mountConsole(document = globalThis.document, options = {}) {
         }
         $(parent).replaceChildren(t);
       }
-      $("topologyRead").textContent = (
-        d.topology?.read?.output ||
-        d.topology?.read?.error ||
-        "P2P 读取查询不可用"
-      ).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-      $("topologyMatrix").textContent = (
-        d.topology?.matrix?.output ||
-        d.topology?.matrix?.error ||
-        "拓扑查询不可用"
-      ).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-      $("topologyRaw").textContent = Object.values(d.topology || {})
-        .map((v) => v.command + "\n" + (v.output || v.error))
-        .join("\n\n")
-        .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+      const topo = topologyTexts(d);
+      $("topologyRead").textContent = topo.read.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+      $("topologyMatrix").textContent = topo.matrix.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+      $("topologyRaw").textContent = topo.raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
       $("p2pEvidence").textContent =
         "采样时间：" +
         new Date(d.time * 1000).toLocaleString() +
+        (d.engine_id ? " · 引擎 " + d.engine_id : "") +
         "。P2P 表示驱动能力，尚未执行 CUDA 卡间带宽测试，不能视为 vLLM 正在使用 P2P 的证据。";
     } finally {
       button.disabled = false;
@@ -4282,22 +5928,53 @@ export function mountConsole(document = globalThis.document, options = {}) {
 }
 if (globalThis.document.getElementById("login")) mountConsole();
 
-// Capture the profile and cancellation signal before starting any upload.
-export async function uploadChatImages(files, profile, signal, request = globalThis.fetch) {
+// Q115-②：并发上传（上游 v0.2.1：并发 4、上限 maxCount），并新增原始视频上传回退通道。
+export async function uploadChatImages(files, profile, signal, request = globalThis.fetch, maxCount = MAX_CHAT_IMAGES) {
   signal.throwIfAborted();
-  if (files.length > 4) throw Error("每条消息最多发送 4 张图片");
+  const cap = Number.isFinite(Number(maxCount)) && Number(maxCount) >= 1 ? Math.trunc(Number(maxCount)) : MAX_CHAT_IMAGES;
+  if (files.length > cap) throw Error("每条消息最多发送 " + cap + " 张图片");
   if (files.some(file => file.size > 20 * 1024 * 1024)) throw Error("单张图片不能超过 20 MiB");
-  return Promise.all(files.map(async file => {
-    const response = await request("/console-api/attachments?profile=" + encodeURIComponent(profile), {
-      method: "POST", body: file, signal,
-    });
-    const payload = await response.json();
-    if (!response.ok) throw Error(payload.error || "图片上传失败");
-    signal.throwIfAborted();
-    return payload.id;
-  }));
+  const ids = new Array(files.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(CHAT_IMAGE_UPLOAD_CONCURRENCY, files.length);
+  async function uploadWorker() {
+    while (true) {
+      const idx = nextIndex++;
+      if (idx >= files.length) return;
+      signal.throwIfAborted();
+      const file = files[idx];
+      const response = await request("/console-api/attachments?profile=" + encodeURIComponent(profile), {
+        method: "POST", body: file, signal,
+      });
+      const payload = await response.json();
+      if (!response.ok) throw Error(payload.error || "图片上传失败");
+      signal.throwIfAborted();
+      ids[idx] = payload.id;
+    }
+  }
+  await Promise.all(Array.from({ length: workerCount }, uploadWorker));
+  return ids;
 }
 
+export async function uploadChatVideo(file, profile, signal, request = globalThis.fetch) {
+  signal.throwIfAborted();
+  if (!file) throw Error("视频文件为空");
+  if (file.size > MAX_CHAT_VIDEO_BYTES) throw Error("单个视频不能超过 100 MiB");
+  const response = await request("/console-api/attachments?profile=" + encodeURIComponent(profile) + "&kind=video", {
+    method: "POST",
+    body: file,
+    signal,
+  });
+  const payload = await response.json();
+  if (!response.ok) throw Error(payload.error || "视频上传失败");
+  signal.throwIfAborted();
+  return payload;
+}
+
+// Q114/A59：未配置投机（disabled 且文本为「未配置」或「—」）时监控工具栏隐藏投机控件。
+export function isIdleSpecToggle(text, disabled) {
+  return !!disabled && /^(未配置|—)$/.test(String(text || "").trim());
+}
 // Read the engine state before toggling; never infer success from a button label.
 export async function toggleMonitorSpec(request) {
   const before = await request();

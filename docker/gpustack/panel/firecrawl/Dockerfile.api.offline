@@ -1,0 +1,89 @@
+# sm75-firecrawl:v2.11.987-f9f78be — offline build (Q90-IMPL-S2, 2026-12-27)
+# Derived from firecrawl-latest/apps/api/Dockerfile
+#   (upstream HEAD f9f78beab42ab2d645514b072b978137822a5146, tag v2.11.987)
+# Offline changes vs upstream:
+#   - drop `# syntax=docker/dockerfile:1` (no Dockerfile frontend image pull)
+#   - base images pre-baked at prefetch time (online once) and `docker load`ed locally:
+#       sm75-firecrawl-build-base:q90   = node:22.23.5-slim@sha256:e9f565d3... + corepack pnpm@11.4.0
+#                                         + apt(curl build-essential pkg-config python3 ca-certificates)
+#                                         + FDB clients 7.3.63 deb (upstream sha256 4241d433...)
+#                                         + rustup 1.29.3 + toolchain 1.99.0 (minimal/clippy/rustfmt)
+#                                         + cargo registry warmed by `cargo fetch --locked`
+#       sm75-firecrawl-runtime-base:q90 = node:22.23.5-slim@sha256:e9f565d3... + corepack pnpm@11.4.0
+#                                         + apt(git procps curl ca-certificates) + FDB clients 7.3.63 deb
+#   - go-build: go module cache comes from the offline package (--build-context offline=...);
+#               GOPROXY=off/GOSUMDB=off/GOTOOLCHAIN=local
+#   - build: pnpm store comes from the offline package; `pnpm install --frozen-lockfile --offline`;
+#            CARGO_NET_OFFLINE=true; cache mounts dropped
+#   - runtime stage == upstream (assertions + CMD unchanged)
+# Offline build command (see scripts/build-offline-v1.sh):
+#   DOCKER_BUILDKIT=1 docker build --network=none \
+#     --build-context offline=<Q90_WORK>/offline/firecrawl \
+#     --build-arg GIT_SHA=f9f78beab42ab2d645514b072b978137822a5146 \
+#     -f <panel>/firecrawl/Dockerfile.api.offline \
+#     -t sm75-firecrawl:v2.11.987-f9f78be \
+#     <Q90_WORK>/src/firecrawl/apps/api
+
+# Build Go shared library
+FROM golang:1.27 AS go-build
+WORKDIR /app
+COPY sharedLibs/go-html-to-md ./sharedLibs/go-html-to-md
+COPY --from=offline go-mod-cache/ /go/pkg/mod/
+ENV GOFLAGS=-mod=mod \
+    GOPROXY=off \
+    GOSUMDB=off \
+    GOTOOLCHAIN=local \
+    GOMODCACHE=/go/pkg/mod
+
+RUN cd sharedLibs/go-html-to-md && \
+    go mod download && \
+    go build -o libhtml-to-markdown.so -buildmode=c-shared html-to-markdown.go
+
+FROM sm75-firecrawl-build-base:q90 AS build
+WORKDIR /app
+
+# Copy dependency inputs (same as upstream).
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY native ./native
+
+# Install dependencies (offline: prefetched pnpm store; cargo registry baked in base image).
+# pnpm_config_minimum_release_age=0: pnpm 11 still verifies pnpm-workspace.yaml's
+# `minimumReleaseAge: 720` via registry metadata/attestations even with --offline;
+# disable the age gate for the offline build (lockfile is frozen, versions unchanged).
+COPY --from=offline pnpm-store-api/ /pnpm/store/
+ENV CARGO_NET_OFFLINE=true \
+    pnpm_config_minimum_release_age=0
+RUN pnpm install --frozen-lockfile --offline --store-dir /pnpm/store
+
+COPY . .
+
+# Build the application from a clean output directory (same as upstream).
+RUN rm -rf dist && pnpm_config_verify_deps_before_run=false pnpm run build
+ARG GIT_SHA=unknown
+RUN test -s dist/src/harness.js && \
+    test -s dist/src/controllers/v2/crawl-status.js && \
+    printf '%s\n' "$GIT_SHA" > BUILD_SHA
+
+# Remove dev dependencies
+RUN pnpm prune --prod --ignore-scripts
+
+# Runtime stage
+FROM sm75-firecrawl-runtime-base:q90 AS runtime
+
+EXPOSE 8080
+WORKDIR /app
+ARG GIT_SHA=unknown
+ENV FIRECRAWL_BUILD_SHA=$GIT_SHA
+
+# Copy built application
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/native/package.json /app/native/index.js /app/native/index.d.ts /app/native/*.node ./native/
+COPY --from=build /app/BUILD_SHA ./BUILD_SHA
+
+# Copy Go shared library
+COPY --from=go-build /app/sharedLibs/go-html-to-md/libhtml-to-markdown.so ./sharedLibs/go-html-to-md/
+
+RUN node -e 'const fs = require("fs"); for (const p of ["dist/src/harness.js", "dist/src/controllers/v2/crawl-status.js", "sharedLibs/go-html-to-md/libhtml-to-markdown.so", "BUILD_SHA"]) { if (!fs.statSync(p).size) throw new Error(`${p} missing or empty`); } if (fs.existsSync("native/target")) throw new Error("native/target must not exist in runtime image"); const native = require("@mendable/firecrawl-rs"); if (typeof native.transformHtml !== "function") throw new Error("native binding missing transformHtml");'
+
+CMD ["node", "dist/src/harness.js", "--start-docker"]

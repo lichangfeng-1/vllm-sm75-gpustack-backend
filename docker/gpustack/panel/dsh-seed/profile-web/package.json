@@ -7,7 +7,15 @@
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
         "@deepseek-ai/dsh-experimental-auto-review",
-        "@local/dsh-web-search-searxng"
+        "@local/dsh-web-search-searxng",
+        "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+        "@deepseek-ai/dsh-experimental-inspector-profile",
+        "@deepseek-ai/dsh-client-ui-connectors",
+        "@deepseek-ai/dsh-timeline",
+        "@deepseek-ai/dsh-experimental-terminal-bundle",
+        "@deepseek-ai/dsh-experimental-voice-input-bundle",
+        "@deepseek-ai/dsh-read-aloud-bundle",
+        "@deepseek-ai/dsh-experimental-forge-bundle"
       ]
     }
   }

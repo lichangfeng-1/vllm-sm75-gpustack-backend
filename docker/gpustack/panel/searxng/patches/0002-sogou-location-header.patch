@@ -1,0 +1,19 @@
+--- a/searx/engines/sogou.py
++++ b/searx/engines/sogou.py
+@@ -51,10 +51,12 @@
+ 
+ 
+ def response(resp):
+-    if (
+-        resp.status_code == 302
+-        and resp.next_request is not None
+-        and str(resp.next_request.url).startswith("http://www.sogou.com/antispider")
++    # curl_cffi 的响应对象没有 httpx 的 next_request；重定向目标读 Location 头。
++    # allow_redirects=False（本引擎 request() 设置）⇒ 302 时 Location 即反爬入口。
++    # 两种路径都认：旧 /antispider、现 /captcha/（本轮实测跳的是后者）。
++    location = str(resp.headers.get("Location", "") or "")
++    if resp.status_code in (301, 302, 303, 307, 308) and (
++        "/antispider" in location or "/captcha" in location
+     ):
+         raise SearxEngineCaptchaException()
+ 

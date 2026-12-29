@@ -34,10 +34,10 @@ export function validateLMCacheProfile(profile) {
   }
   if (config.port === config.httpPort || [config.port, config.httpPort].includes(profile.port))
     throw Error('LMCache 的 RPC、HTTP 与模型 API 端口不能相同');
+  // sleep 模式已退役（validateProfile 拒绝 sleep）；保留 power.mode==='sleep' 作旧档防御判断。
   const sleepOrAllocator = profile.power?.mode === 'sleep' ||
     ['--enable-sleep-mode', '--enable-cumem-allocator'].some(flag => hasFlag(profile.args, flag)) ||
     Number(argValue(profile.args, '--auto-sleep-idle-timeout')) > 0 ||
-    Number(profile.env?.VLLM_AUTO_SLEEP_IDLE_TIMEOUT) > 0 ||
     ['PYTORCH_ALLOC_CONF', 'PYTORCH_CUDA_ALLOC_CONF'].some(name => /expandable_segments\s*:\s*true/i.test(profile.env?.[name] || ''));
   if (sleepOrAllocator)
     throw Error('LMCache MP 暂不支持释放显存的休眠或 expandable_segments；请选 P-State，关闭休眠并移除相关 allocator 参数');

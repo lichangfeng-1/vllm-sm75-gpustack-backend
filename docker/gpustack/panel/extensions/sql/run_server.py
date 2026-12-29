@@ -12,6 +12,12 @@ from datetime import datetime
 
 PORT = 8000
 
+
+def trace_log_dir():
+    # Trace/summary/zip 输出目录：面板数据根卷（SM75_SQL_TRACE_DIR）优先；缺省保持旧路径 extensions/sql/trace_log。
+    return os.environ.get("SM75_SQL_TRACE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_log")
+
+
 class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Access-Control-Allow-Origin', '*')
@@ -49,15 +55,15 @@ class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     batch_id = None
                 
                 # Generate filename and target directory
-                trace_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_log")
+                trace_dir = trace_log_dir()
                 if batch_id:
-                    batch_dir = os.path.join(trace_log_dir, batch_id)
+                    batch_dir = os.path.join(trace_dir, batch_id)
                     if round_num is not None:
                         filename = f"round_{round_num}.csv"
                     else:
                         filename = "trace.csv"
                 else:
-                    batch_dir = trace_log_dir
+                    batch_dir = trace_dir
                     now = datetime.now().strftime("%Y%m%d_%H%M%S")
                     if round_num is not None:
                         filename = f"test_trace_{now}_round_{round_num}.csv"
@@ -152,8 +158,8 @@ class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     self.wfile.write(b"Missing batchId or summary")
                     return
                 
-                trace_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_log")
-                batch_dir = os.path.join(trace_log_dir, batch_id)
+                trace_dir = trace_log_dir()
+                batch_dir = os.path.join(trace_dir, batch_id)
                 if not os.path.exists(batch_dir):
                     os.makedirs(batch_dir)
                     
@@ -190,8 +196,8 @@ class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 import io
                 import zipfile
                 
-                trace_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_log")
-                batch_dir = os.path.join(trace_log_dir, batch_id)
+                trace_dir = trace_log_dir()
+                batch_dir = os.path.join(trace_dir, batch_id)
                 
                 # Create an in-memory zip file
                 zip_buffer = io.BytesIO()
@@ -206,10 +212,10 @@ class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         # Fallback for old style structure or pure client-side payloads
                         if summary_content:
                             zip_file.writestr("summary.md", summary_content)
-                        if os.path.exists(trace_log_dir):
-                            for file_name in os.listdir(trace_log_dir):
+                        if os.path.exists(trace_dir):
+                            for file_name in os.listdir(trace_dir):
                                 if file_name.startswith(batch_id) and file_name.endswith('.csv'):
-                                    file_path = os.path.join(trace_log_dir, file_name)
+                                    file_path = os.path.join(trace_dir, file_name)
                                     zip_file.write(file_path, file_name)
                 
                 zip_data = zip_buffer.getvalue()

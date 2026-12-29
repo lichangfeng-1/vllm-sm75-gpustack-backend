@@ -1,0 +1,233 @@
+# sm75-panel:v25-offline — Q97＋Q94 (2026-12-27)
+# Q164 同步（2026-12-28）：ipsenav-browser 资产层（debs dpkg -i＋Chromium 解包＋ENV IPSENAV_CHROME＋
+#   materials/LICENSE/NOTICE 进 /opt/ipsenav；无网络断言——npm install/doctor/dsh plugin add/dump-config
+#   行为断言仅主 Dockerfile，与 GSD_DSH_SEED_OK 同政策）；SHAS 同步 dsh-seed.mjs 07315541／
+#   SHA256SUMS 51836521（10 行）／5 枚测试新 sha；PLUGIN_VERSION_OK 增第五枚 ipsenav-browser 0.13.0。
+#   既有 drift 不变：PANEL_VERSION 仍 panel-20261227-v3（不追平 v27/v28/v29 递增），本 offline 线未构建。
+# Q116 同步（2026-12-27）：dsh-gsd 1.0.0 插件 sha＋SHA256SUMS 8 行＋dsh-seed.mjs/四个测试 sha＋IMAGE_NODE_TEST 阈值 236→256；
+# 行为断言块（GSD_DSH_SEED_OK 等）仅主 Dockerfile；既有 drift（Q115 部分断言缺项）不追平，见 Q116-IMPL 回投。
+# Offline counterpart of Dockerfile.sm75-panel (v20 recipe: Q95 v19 baseline + Q97 websockets/open-in-app/pi-ai).
+# Build context = docker/gpustack layout ($Q90_WORK/src):
+#   panel/       current v20 panel source tree (this file lives at panel/Dockerfile.sm75-panel.offline)
+#   vendor/lo26/ Q91 D1 LibreOffice 26.8.4.1 offline vendor (SHA256SUMS + syslibs/debs/fonts/licenses)
+#   harness/     /opt/harness staged on the build host from sm75-panel:v16 via docker create + cp + rm
+#                (~861MB DSH 0.3.0-rc.4 + office kit 0.2.5/0.2.4 node_modules; not tracked in source tree)
+# Offline changes vs Dockerfile.sm75-panel:
+#   - base image: locally loaded node:24-bookworm-slim (prefetched official image) instead of
+#     docker.m.daocloud.io/library/node:24-bookworm-slim
+#   - apt python3/python3-pip/ca-certificates/curl from prefetched debs (offline/panel/debs)
+#   - pip install from local wheelhouse (--no-index --find-links /opt/wheels) instead of
+#     pypi.tuna.tsinghua.edu.cn (wheelhouse now includes websockets-15.0.1-py3-none-any.whl)
+#   - COPY paths follow the docker/gpustack context root (harness/ vendor/lo26/ panel/)
+#   - LO26 install RUN --network=none; Q94 adds pyuno + python-script-provider debs (11-deb vendor,
+#     PYUNO_OK/LO26_PYUNO_ASSERT_OK block) and @local/dsh-lo26 1.1.0 (tgz dsh-lo26-1.1.0.tgz
+#     sha 752da5a6..., old 1.0.1/1.0.0 tgz lines kept) + Q91 D2/D2FIX history + Q92
+#     plugin-market seed + current panel/ source tree (incl. panel/searxng/patches/, Q93);
+#     PANEL_VERSION panel-20261227-v3; Q97 adds websockets==15.0.1 + WEBSOCKETS_OK,
+#     repairOpenInAppRoutes replay + OPEN_IN_APP_ASSERT_OK, PI_AI_ANTHROPIC_STREAM_OK;
+#     same v20 baseline sha / plugin / harness yaml / node --test (>=193) assertion blocks
+#     as Dockerfile.sm75-panel.
+# Build command (see scripts/build-offline-v1.sh, mode "panel"):
+#   DOCKER_BUILDKIT=1 docker build --network=none \
+#     --build-context offline=<Q90_WORK>/offline/panel \
+#     -f <Q90_WORK>/src/panel/Dockerfile.sm75-panel.offline \
+#     -t sm75-panel:v20-offline \
+#     <Q90_WORK>/src
+
+FROM node:24-bookworm-slim
+COPY --from=offline debs/ /tmp/offline-debs/
+RUN set -eux \
+ && ok=0 \
+ && for i in 1 2 3 4; do \
+      if dpkg -i /tmp/offline-debs/*.deb > /tmp/offline-dpkg.log 2>&1; then ok=1; break; fi; \
+      dpkg --configure -a > /dev/null 2>&1 || true; \
+    done \
+ && [ "$ok" = 1 ] \
+ && dpkg -i /tmp/offline-debs/*.deb \
+ && rm -rf /tmp/offline-debs /tmp/offline-dpkg.log
+COPY --from=offline wheels/ /opt/wheels/
+RUN pip3 install --no-cache-dir --break-system-packages --no-index --find-links /opt/wheels --retries 5 --timeout 60 fastapi uvicorn httpx pydantic 'slowapi==0.1.9' 'limits>=4.2,<5' 'deprecated<2' 'websockets==15.0.1'
+
+# ---- DSH 0.3.0-rc.4 + office kit 0.2.5/0.2.4（v16 同源；由构建机暂存到 ctx/harness）----
+COPY harness /opt/harness
+
+# ---- Q91 D1: LibreOffice 26 独立安装（离线 vendor，不触碰 /opt/harness kit）----
+COPY vendor/lo26 /tmp/lo26
+RUN --network=none set -eux; \
+    cd /tmp/lo26; \
+    sha256sum -c SHA256SUMS; \
+    cd /tmp/lo26/syslibs; \
+    sha256sum -c syslibs-SHA256SUMS; \
+    dpkg -i --no-debsig --force-confdef --force-confold *.deb; \
+    cd /tmp/lo26/lo26-debs; \
+    sha256sum -c lo26-debs-SHA256SUMS; \
+    dpkg -i --no-debsig $(ls *.deb | grep -v '^libreoffice26\.8_'); \
+    dpkg -i --no-debsig --force-depends libreoffice26.8_*.deb; \
+    test "$(dpkg -C 2>&1 | wc -l)" = "0"; \
+    dpkg -i --no-debsig /tmp/lo26/fonts/fonts-noto-cjk_*.deb; \
+    cp /tmp/lo26/licenses/LICENSE /tmp/lo26/licenses/LICENSE.html /tmp/lo26/licenses/NOTICE /tmp/lo26/licenses/CREDITS.fodt /opt/libreoffice26.8/; \
+    cp /tmp/lo26/lo26.provenance.json /tmp/lo26/MANIFEST-lo26-26.8.4-v1.md /tmp/lo26/SHA256SUMS /opt/libreoffice26.8/; \
+    fc-cache -f; \
+    mkdir -p /etc/fonts; \
+    printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' '<fontconfig>' '  <dir>/dsh/workspace/.local/share/fonts</dir>' '</fontconfig>' > /etc/fonts/local.conf; \
+    rm -rf /tmp/lo26; \
+    VER=$(/opt/libreoffice26.8/program/soffice -env:UserInstallation=file:///tmp/lo26-verify --headless --version 2>/dev/null | head -n1); \
+    echo "LO26_VERSION=$VER"; \
+    printf '%s\n' "$VER" | grep -qE '^LibreOffice 26\.8\.4\.1 '; \
+    NF=$(ldd /opt/libreoffice26.8/program/soffice.bin /opt/libreoffice26.8/program/libmergedlo.so /opt/libreoffice26.8/program/oosplash 2>&1 | grep -c 'not found' || true); \
+    echo "LO26_LDD_NOT_FOUND=$NF"; \
+    test "$NF" = "0"; \
+    test "$(stat -c '%a %U:%G' /opt/libreoffice26.8)" = "755 root:root"; \
+    test -x /opt/libreoffice26.8/program/soffice; \
+    test -z "$(command -v soffice || true)"; \
+    test ! -e /usr/bin/soffice; \
+    test -s /opt/libreoffice26.8/LICENSE; \
+    test -s /opt/libreoffice26.8/LICENSE.html; \
+    test -s /opt/libreoffice26.8/NOTICE; \
+    test -s /opt/libreoffice26.8/CREDITS.fodt; \
+    test -x /opt/libreoffice26.8/program/python; \
+    test -s /opt/libreoffice26.8/program/libpyuno.so; \
+    test -d /opt/libreoffice26.8/program/python-core-3.13.18; \
+    test -s /opt/libreoffice26.8/program/officehelper.py; \
+    test -s /opt/libreoffice26.8/program/services/scriptproviderforpython.rdb; \
+    PYV=$(env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/tmp /opt/libreoffice26.8/program/python --version 2>&1); \
+    echo "LO26_PYTHON_VERSION=$PYV"; \
+    printf '%s\n' "$PYV" | grep -qE '^Python 3\.13\.'; \
+    env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/tmp /opt/libreoffice26.8/program/python -c 'import uno, unohelper; print("PYUNO_OK")' | grep -q PYUNO_OK; \
+    NF2=$(ldd /opt/libreoffice26.8/program/python.bin /opt/libreoffice26.8/program/libpyuno.so 2>&1 | grep -c 'not found' || true); \
+    echo "LO26_PYUNO_LDD_NOT_FOUND=$NF2"; \
+    test "$NF2" = "0"; \
+    echo "LO26_PYUNO_ASSERT_OK"; \
+    test -s /opt/libreoffice26.8/lo26.provenance.json; \
+    test -s /opt/libreoffice26.8/MANIFEST-lo26-26.8.4-v1.md; \
+    test "$(sha256sum /opt/harness/node_modules/@deepseek-ai/libreoffice-kit-linux-x64-glibc/bin/dsoffice | cut -d' ' -f1)" = "9b4fcfbb3e10e7f64d339f988a7be0bd4531724405de8d0842716f452bdf2859"; \
+    test "$(node -e 'console.log(require("/opt/harness/node_modules/@deepseek-ai/libreoffice-kit/package.json").version)')" = "0.2.5"; \
+    test "$(node -e 'console.log(require("/opt/harness/node_modules/@deepseek-ai/libreoffice-kit-linux-x64-glibc/package.json").version)')" = "0.2.4"; \
+    test "$(node -e 'console.log(require("/opt/harness/node_modules/@deepseek-ai/dsh/package.json").version)')" = "0.3.0-rc.4"; \
+    grep -qF '<dir>/dsh/workspace/.local/share/fonts</dir>' /etc/fonts/local.conf; \
+    rm -rf /tmp/lo26-verify; \
+    echo "LO26_LAYER_OK"
+
+# ---- Q164/A45: ipsenav-browser 资产层（离线；--network=none 全 dpkg 断言，无 npm/插件安装行为断言）----
+COPY vendor/ipsenav /opt/ipsenav
+RUN --network=none set -eux; \
+    cd /opt/ipsenav; \
+    sha256sum -c SHA256SUMS; \
+    dpkg -i --no-debsig /opt/ipsenav/debs/*.deb; \
+    test "$(dpkg -l xvfb libgl1 libunwind8 libxfont2 libgbm1 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libasound2 libpango-1.0-0 libxkbcommon0 fonts-liberation 2>/dev/null | grep -c '^ii')" = "16"; \
+    chmod 755 /opt/ipsenav/chromium/chrome-linux64/chrome /opt/ipsenav/chromium/chrome-linux64/chrome_crashpad_handler /opt/ipsenav/chromium/chrome-linux64/chrome_sandbox /opt/ipsenav/chromium/chrome-linux64/chrome-wrapper; \
+    CV=$(/opt/ipsenav/chromium/chrome-linux64/chrome --version); \
+    echo "CHROME_VERSION=$CV"; \
+    case "$CV" in *157.0.8103.38*) ;; *) exit 1; esac; \
+    NF=$(ldd /opt/ipsenav/chromium/chrome-linux64/chrome 2>&1 | grep -c 'not found' || true); \
+    echo "CHROME_LDD_NOT_FOUND=$NF"; \
+    test "$NF" = "0"; \
+    XH=$(Xvfb -help 2>&1 | head -n1 || true); \
+    test -n "$XH"; \
+    echo "XVFB_OK"; \
+    test -s /opt/ipsenav/licenses/LICENSE-plugin-GPL-3.0.txt; \
+    test -s /opt/ipsenav/licenses/LICENSE-core-GPL-3.0.txt; \
+    test -s /opt/ipsenav/NOTICE-ipsenav.md; \
+    echo IPSENAV_ASSETS_OK
+ENV IPSENAV_CHROME=/opt/ipsenav/chromium/chrome-linux64/chrome
+
+COPY panel/ /opt/sm75-workbench/
+RUN rm -rf /opt/sm75-workbench/extensions/speedtest/deps/limits /opt/sm75-workbench/extensions/speedtest/deps/deprecated /opt/sm75-workbench/extensions/speedtest/deps/wrapt /opt/sm75-workbench/extensions/speedtest/deps/slowapi /opt/sm75-workbench/extensions/speedtest/deps/limits-*.dist-info /opt/sm75-workbench/extensions/speedtest/deps/deprecated-*.dist-info /opt/sm75-workbench/extensions/speedtest/deps/wrapt-*.dist-info /opt/sm75-workbench/extensions/speedtest/deps/wrapt-stubs /opt/sm75-workbench/extensions/speedtest/deps/slowapi-*.dist-info && printf '%s\n' "panel-20261227-v3" > /opt/sm75-workbench/PANEL_VERSION
+COPY panel/panel-entrypoint.sh /usr/local/bin/panel-entrypoint.sh
+RUN chmod +x /usr/local/bin/panel-entrypoint.sh \
+ && node --check /opt/sm75-workbench/console/server.mjs \
+ && sed -i 's/\r$//' /usr/local/bin/panel-entrypoint.sh \
+ && test -f /opt/sm75-workbench/extensions/speedtest/LLM_Speed_Test_v3_Python_Backend.html \
+ && echo PANEL_IMAGE_ASSETS_OK
+
+# ---- Q97 同族加固：重放 open-in-app 路由幂等补丁（须在 COPY harness 与 COPY panel/ 之后）----
+RUN node --input-type=module -e "import {repairOpenInAppRoutes} from 'file:///opt/sm75-workbench/console/native-shell.mjs'; import fs from 'node:fs'; const f='/opt/harness/node_modules/@deepseek-ai/dsh-client-ui-open-in-app/lib/client.js'; const s=fs.readFileSync(f,'utf8'); const r=repairOpenInAppRoutes(s); fs.writeFileSync(f,r); console.log('OPEN_IN_APP_REPAIR changed='+(r!==s));" \
+ && test "$(grep -c '/harness-ui/open-in-app/' /opt/harness/node_modules/@deepseek-ai/dsh-client-ui-open-in-app/lib/client.js)" = "0" \
+ && grep -q '/open-in-app/' /opt/harness/node_modules/@deepseek-ai/dsh-client-ui-open-in-app/lib/client.js \
+ && echo OPEN_IN_APP_ASSERT_OK \
+ && node -e "import('/opt/harness/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js').then(m=>{if(typeof m.stream!=='function')process.exit(1);console.log('PI_AI_ANTHROPIC_STREAM_OK')})"
+
+RUN set -e \
+ && test "$(cat /opt/sm75-workbench/PANEL_VERSION)" = "panel-20261227-v3" \
+ && echo "PANEL_VERSION_OK" \
+ && python3 -c "import websockets, uvicorn; assert websockets.__version__ == '15.0.1'; print('WEBSOCKETS_OK', websockets.__version__)" \
+ && test "$(sha256sum /opt/sm75-workbench/extensions/sql/run_server.py | cut -d' ' -f1)" = "b4ca8476d8c009a775c95ae2558a4a3b6627626092cf73a601f0a1a19addeafa" \
+ && test "$(sha256sum /opt/sm75-workbench/extensions/speedtest/llm_test_backend.py | cut -d' ' -f1)" = "bda5e543138fa8325b19402599b6c45558aad0e00031c2ffc8362debbe314334" \
+ && test "$(sha256sum /opt/sm75-workbench/extensions/speedtest/LLM_Speed_Test_v3_Leaderboard.html | cut -d' ' -f1)" = "5446b82ddcc35700865b9017d72778de7664a91fd6e97e439a4a097b4ddcdc7b" \
+ && test "$(sha256sum /opt/sm75-workbench/extensions/speedtest/LLM_Speed_Test_v3_Python_Backend.html | cut -d' ' -f1)" = "5f8ef037eb32274f7d28f74a01168033c1b1b4b422157969cd0f8b45b4d014fe" \
+ && test "$(sha256sum /opt/sm75-workbench/console/engine-onboarding.mjs | cut -d' ' -f1)" = "c5e63b20f82a5d39ed8da5ae1ab9bca3168e179c4001625d3e5cbfe70edb7968" \
+ && test "$(sha256sum /opt/sm75-workbench/console/panel-version.mjs | cut -d' ' -f1)" = "6008d6d53afc53d1583694a6d9827f3870b9a5506b2de0d6ac7962949e0b4da3" \
+ && test "$(sha256sum /opt/sm75-workbench/console/dsh-seed.mjs | cut -d' ' -f1)" = "0731554120497b0b5f60ee17b8995d61ae0e5aa930a429fec9d3aef083430c83" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/profile-web/package.json | cut -d' ' -f1)" = "bcbb023ca0372ebb58d12c931e69665f363dc0a0d4419b4570a4b040dec1596f" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/SHA256SUMS | cut -d' ' -f1)" = "51836521268284b646d261bdc2dd49aedbd7a38f6fc78db20bcaf4bfa702e573" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/ipsenav-browser-0.13.0.tgz | cut -d' ' -f1)" = "1de7f0eb058ce97bf08ee3078d171858077ab67e45cdf368cf86d9f66e8fd5c1" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/ipsenav-browser-core-0.24.0.tgz | cut -d' ' -f1)" = "f3f036210f457e599933bec41834527f0a91258799eab8f561935e98a2103652" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/dsh-lo26-1.0.1.tgz | cut -d' ' -f1)" = "1829e3a1f6bf571129f151d6921b6dd8ecb11d31327733e508c6fd0d3d08c176" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/dsh-lo26-1.1.0.tgz | cut -d' ' -f1)" = "cafc0b85eba597009f1f3d400352ccac4ba8b46537031fef7833a858f954f296" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins-pkg/dsh-gsd-1.0.0.tgz | cut -d' ' -f1)" = "98c24cdbd22c570210f24148c8c2d3d4d756bf7ddb0931c6a264fa45c0c63d1e" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/package.json | cut -d' ' -f1)" = "604f1c577029332dc7a6833c900794fe73cfd8d038765d169c0c8618a941e9ee" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/index.js | cut -d' ' -f1)" = "00547dd040f05384e170c713416250ed827c950b2a878bd5a323de365d81e7ad" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/cordis.patch.yml | cut -d' ' -f1)" = "e8d3e25fb541a740e9dd3a7b949007c35963c7c11f6d6fb83cbce8109f00a970" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/probe.js | cut -d' ' -f1)" = "d323523d99b0dc50f03eb7b195ec91b9db7a5b1cc80f1f5a3e2e2a0996ffbbbb" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/runner.js | cut -d' ' -f1)" = "298207377d32e12ad5dc951d93e4d354dd97e1231fb642c5dd5a7ef242fd4dbe" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/compat.js | cut -d' ' -f1)" = "ef2807f7fdcb09bec1bf02b10ffb33041443100597360f31ade4e2b44b45582d" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/formats.js | cut -d' ' -f1)" = "b4b0b7f44ea9dac3301801f435960445dedaa8f156a08cdeffb0db5d24a34de6" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/uno.js | cut -d' ' -f1)" = "12cf952fd45968760bdeb76da1300083d9ced3c3fd5ad4e07726fe505febf8df" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/uno/doc_info.py | cut -d' ' -f1)" = "6196dc7c0b4f4383742a87b125d8de8b709c3616b8719b2a6cf0bb1c6fd4987a" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/skills/lo26-full/SKILL.md | cut -d' ' -f1)" = "c9f9695728cbe6252a98236d6f856662961b252046d0e92dd942061f2cbe8562" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/locale/zh.json | cut -d' ' -f1)" = "4b498176ac39c4b6c6048f35bf2f591f43e0520a7b50bd7d2c5790b73e8cb83a" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/locale/en.json | cut -d' ' -f1)" = "3d37132e46bfab30d4b6ad32dbf03ae3ae2ab177f49577a300fac0c587d0bf5a" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-gsd/package.json | cut -d' ' -f1)" = "3f0678b07e84d3e5bdeccdea077d0e01ee22ae8b71b3891318bf2e2455a4114f" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-gsd/index.js | cut -d' ' -f1)" = "4a5099300d886da7821c1076c25ab72437723ab1eb5601564dd965991fcb752b" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-gsd/cordis.patch.yml | cut -d' ' -f1)" = "995555a2e9a43c349254a7524990911ff9e6e99df343bfaed31df50bc9f343d7" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-gsd/gsd-core/VERSION | cut -d' ' -f1)" = "97b8bd46dad697bb536d98edc2bc6309a89186ca1a13bf756831176b0f313fb0" \
+ && test "$(sha256sum /opt/sm75-workbench/dsh-seed/plugins/dsh-gsd/gsd-core/.gsd-runtime | cut -d' ' -f1)" = "b2d076433612c2ee7f40d95fcfaf3747b79b23b7303860b4c9435f20fe3490da" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-gsd.test.mjs | cut -d' ' -f1)" = "ef7268ca9f38b437ddec24c8d54dc14b89856deaad0041642b43942bcb1ba4fd" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-lo26.test.mjs | cut -d' ' -f1)" = "39d4e4f724959433e8a424c6a328fb149a400accf8cbd9ba2577ed57003d2479" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-plugin-market.test.mjs | cut -d' ' -f1)" = "e8aab4384a770466f4eafd94890d505a66f9b7f10ca46ced98fb15e7cfd6d16f" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-seed.test.mjs | cut -d' ' -f1)" = "4d291bc00c71f079a4510df1b0ba4f7b52de8498426a55a34d3cc9db4f3af4ba" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/dsh-defaults.test.mjs | cut -d' ' -f1)" = "361954dc0c5e4805e17de0eaee50c1a08eddb90f0cdea893c33238423a837f09" \
+ && echo "SHAS_OK" \
+ && ( cd /opt/sm75-workbench/dsh-seed/plugins-pkg && sha256sum -c SHA256SUMS ) \
+ && node -e 'const fs=require("fs");const rd=(p)=>JSON.parse(fs.readFileSync("/opt/sm75-workbench/dsh-seed/plugins/"+p+"/package.json","utf8"));if(rd("dsh-firecrawl").version!=="1.3.0")process.exit(1);if(rd("dsh-mineru").version!=="1.1.0")process.exit(1);if(rd("dsh-lo26").version!=="1.1.0")process.exit(1);if(rd("dsh-gsd").version!=="1.0.0")process.exit(1);if(rd("ipsenav-browser").version!=="0.13.0")process.exit(1);console.log("PLUGIN_VERSION_OK")' \
+ && test -s /opt/ipsenav/materials/dsh-plugin-ipsenav-browser-0.13.0.tgz \
+ && test -x /opt/ipsenav/chromium/chrome-linux64/chrome \
+ && echo IPSENAV_SEED_FIVE_OK \
+ && node --check /opt/sm75-workbench/console/server.mjs \
+ && node --check /opt/sm75-workbench/console/dsh-seed.mjs \
+ && node --check /opt/sm75-workbench/console/public/app.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/index.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/probe.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/runner.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/uno.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/compat.js \
+ && node --check /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/lib/formats.js \
+ && node --check /opt/sm75-workbench/console/test/dsh-lo26.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/dsh-plugin-market.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/dsh-seed.test.mjs \
+ && node --check /opt/sm75-workbench/console/test/dsh-defaults.test.mjs \
+ && test -s /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/skills/lo26-full/SKILL.md \
+ && test -s /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/NOTICE \
+ && test -s /opt/sm75-workbench/dsh-seed/plugins/dsh-lo26/LICENSE \
+ && echo "NODE_CHECK_OK" \
+ && node -e "const{createRequire}=require('node:module');const r=createRequire('/opt/harness/node_modules/anchor.cjs');const y=r('yaml');if(typeof y.parse!=='function')process.exit(1);console.log('HARNESS_YAML_OK')" \
+ && ( cd /opt/sm75-workbench/console && node --test test/*.test.mjs > /tmp/nt.log 2>&1 ) \
+ && NT_TESTS=$(grep -aE 'tests [0-9]+$' /tmp/nt.log | tail -1 | awk '{print $NF}') \
+ && NT_PASS=$(grep -aE 'pass [0-9]+$' /tmp/nt.log | tail -1 | awk '{print $NF}') \
+ && NT_FAIL=$(grep -aE 'fail [0-9]+$' /tmp/nt.log | tail -1 | awk '{print $NF}') \
+ && NT_SKIP=$(grep -aE 'skipped [0-9]+$' /tmp/nt.log | tail -1 | awk '{print $NF}') \
+ && echo "IMAGE_NODE_TEST tests=$NT_TESTS pass=$NT_PASS fail=$NT_FAIL skipped=$NT_SKIP" \
+ && grep -aE '^(ℹ|# )?(tests|suites|pass|fail|cancelled|skipped|todo) [0-9]+$' /tmp/nt.log | tail -8 \
+ && test "$NT_FAIL" = "0" \
+ && test "$NT_SKIP" = "0" \
+ && test "$NT_PASS" = "$NT_TESTS" \
+ && test "$NT_TESTS" -ge 256 \
+ && test -f /etc/fonts/local.conf \
+ && grep -qF '<dir>/dsh/workspace/.local/share/fonts</dir>' /etc/fonts/local.conf \
+ && test -z "$(command -v soffice || true)" \
+ && test ! -e /usr/bin/soffice \
+ && echo PANEL_V17_LAYER_OK
+
+ENV SM75_CONSOLE_HOST=0.0.0.0 SM75_CONSOLE_PORT=1615 SM75_CONSOLE_ROOT=/var/lib/gpustack/panel
+EXPOSE 1615
+ENTRYPOINT ["/usr/local/bin/panel-entrypoint.sh"]

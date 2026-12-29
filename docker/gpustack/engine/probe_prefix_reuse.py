@@ -9,7 +9,7 @@ def _engine_base():
     if url:
         return url
     port = os.environ.get("SM75_ENGINE_PORT") or "40001"
-    host = os.environ.get("SM75_ENGINE_HOST") or "172.17.100.10"
+    host = os.environ.get("SM75_ENGINE_HOST") or "127.0.0.1"
     return "http://%s:%s" % (host, port)
 
 API = _engine_base() + "/v1/chat/completions"

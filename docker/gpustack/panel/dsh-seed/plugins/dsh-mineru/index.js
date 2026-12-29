@@ -9,6 +9,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import z from '@deepseek-ai/schemastery'
 import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -27,6 +28,14 @@ export const name = 'mineru'
 
 /** Services used by this plugin. */
 export const inject = ['tools']
+
+/** Plugin config schema. Volatile fields are editable from the Plugins page. */
+export const Config = z.object({
+  apiUrl: z.string().description('MinerU V1 API 根地址；留空回退环境变量 MINERU_URL').volatile(),
+  timeout: z.number().min(1).default(600000).volatile(),
+  requestTimeout: z.number().min(1).default(60000).volatile(),
+  outputDir: z.string().description('结果落盘根目录；留空使用 /tmp/mineru-results').volatile(),
+})
 
 /** Terminal task states reported by the MinerU router. */
 const FINAL_STATES = new Set(['completed', 'failed', 'partial', 'canceled'])
@@ -79,19 +88,15 @@ function rewriteImages(markdown, imagesDir) {
  * @param {object} config - Plugin configuration
  */
 export function apply(ctx, config) {
-  const {
-    apiUrl: apiUrlConfig,
-    /** Max time to wait for a task to finish, ms. */
-    timeout = 600000,
-    /** Per-HTTP-request timeout, ms. */
-    requestTimeout = 60000,
-    /** Default directory for persisted results. */
-    outputDir = join(tmpdir(), 'mineru-results'),
-  } = config
+  const uv = (value) =>
+    value !== null && typeof value === 'object' && typeof value.get === 'function'
+      ? value.get()
+      : value
   /**
    * Instance endpoint: row config wins, otherwise fall back to MINERU_URL from
    * the environment. The image ships no built-in address, so each deployment
-   * supplies its own through GPUStack model-instance env.
+   * supplies its own through GPUStack model-instance env. Values are read on
+   * every call so volatile config updates apply without reloading the plugin.
    */
   const envOf = (name) => {
     try {
@@ -101,7 +106,18 @@ export function apply(ctx, config) {
       return void 0
     }
   }
-  const apiUrl = apiUrlConfig ?? envOf('MINERU_URL')
+  const pos = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback)
+  const readConfig = () => {
+    const source = config && typeof config === 'object' ? config : {}
+    const apiUrl = typeof uv(source.apiUrl) === 'string' ? uv(source.apiUrl).trim() : ''
+    const outputDir = typeof uv(source.outputDir) === 'string' ? uv(source.outputDir).trim() : ''
+    return {
+      apiUrl: (apiUrl.length > 0 ? apiUrl : undefined) ?? envOf('MINERU_URL'),
+      timeout: pos(uv(source.timeout), 600000),
+      requestTimeout: pos(uv(source.requestTimeout), 60000),
+      outputDir: (outputDir.length > 0 ? outputDir : undefined) ?? join(tmpdir(), 'mineru-results'),
+    }
+  }
 
   /**
    * Make a single request to the MinerU API with a per-request timeout.
@@ -111,6 +127,8 @@ export function apply(ctx, config) {
    * @returns {Promise<Response>} Response
    */
   async function mineruRequest(path, options = {}, signal) {
+    const { apiUrl, requestTimeout } = readConfig()
+    if (!apiUrl) throw new Error('MinerU apiUrl is not configured')
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), requestTimeout)
     if (signal) signal.addEventListener('abort', () => controller.abort(), { once: true })
@@ -141,6 +159,7 @@ export function apply(ctx, config) {
    */
   async function waitForTask(taskId, signal) {
     const start = Date.now()
+    const { timeout } = readConfig()
     const pollInterval = 2000
     let last = null
     while (Date.now() - start < timeout) {
@@ -302,9 +321,10 @@ export function apply(ctx, config) {
         }
 
         // Step 4: download and extract the result zip into a stable folder.
+        const { outputDir, apiUrl } = readConfig()
         const baseDir = save_dir || outputDir
         const targetDir = join(baseDir, `${sanitize(fileName)}-${taskId}`)
-        const rr = await mineruRequest(resultFile.result_url.replace(apiUrl, ''), {}, exec.signal)
+        const rr = await mineruRequest(resultFile.result_url.replace(apiUrl ?? '', ''), {}, exec.signal)
         if (!rr.ok) {
           throw new Error(`Failed to download MinerU result (${rr.status})`)
         }

@@ -2,6 +2,7 @@ import {preflightCpuKV} from './cpu-kv-resources.mjs';
 import {isLMCacheEnabled} from './public/lmcache-config.js';
 import {ManagedLMCache, preflightLMCache, lmcacheEnvironment} from './lmcache-runtime.mjs';
 import { managedHarnessConfig, harnessPatch, legacyHarnessConfig } from "./harness-config.mjs";
+import { defaultAccessFromProbe } from "./model-access.mjs";
 import { seedDshPlugins } from "./dsh-seed.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -86,6 +87,26 @@ export function writeHarnessFile(file, text) {
   }
 }
 
+// DSH 子进程环境：只透传显式 env＋具名白名单，外加 ipsenav-browser 的 IPSENAV_* 整个前缀
+// （镜像/部署 ENV，如 IPSENAV_CHROME 指向预置 Chromium；插件 spawn 的 ipsenav serve 继承）。
+// 不透传 SM75_* 等面板/管理凭据；其它未列名变量一律不带入。
+export function harnessChildEnv(env, source = process.env) {
+  const childEnv = { ...env };
+  for (const name of [
+    "PATH", "LANG", "LC_ALL", "TZ", "NODE_EXTRA_CA_CERTS",
+    // 搜索/文档后端的实例地址与凭据：由部署方经 GPUStack 模型实例环境变量注入，
+    // 镜像内不预置任何内网地址或密钥，使用者填自己的。
+    "SEARXNG_URL", "SEARXNG_BASE_URL",
+    "FIRECRAWL_URL", "FIRECRAWL_API_KEY",
+    "MINERU_URL", "MINERU_API_KEY",
+  ])
+    // Q88/D5：显式 env（如 dshEnv.PATH 前置 runtime venv）优先，白名单只补缺省键。
+    if (source[name] !== undefined && childEnv[name] === undefined) childEnv[name] = source[name];
+  for (const name of Object.keys(source))
+    if (name.startsWith("IPSENAV_") && source[name] !== undefined) childEnv[name] = source[name];
+  return childEnv;
+}
+
 function engineBaseFromEnv() {
   const url = String(process.env.SM75_ENGINE_URL || "").trim().replace(/\/+$/, "");
   if (!url) return null;
@@ -119,6 +140,10 @@ export class Standalone {
     this.preflightLMCache = options.preflight || preflightLMCache;
     this.preflightCpuKV = options.preflightCpuKV || preflightCpuKV;
     this.onEngineChange = options.onEngineChange || (() => {});
+    // MODEL-SETTINGS：DSH 默认模型接入与设置页默认配置同源（引擎探针帧快照）。
+    this.probeState = typeof options.probeState === "function" ? options.probeState : () => null;
+    // PANEL-v32 §B：DSH sm75-local 按默认配置卡片（无卡 → null → managedHarnessConfig 占位回退旧 env 拼法）。
+    this.cardAccess = typeof options.cardAccess === "function" ? options.cardAccess : null;
     this.root = root;
     this.key = key;
     this.external = options.externalEngine || null;
@@ -132,7 +157,6 @@ export class Standalone {
       : null;
     this.harness = null;
     this.seedWarning = null;
-    this.supervisor = null;
     this.lmcache = new ManagedLMCache({launch: (...args) => this.launch(...args), terminate: child => this.terminate(child), logRoot: root});
     this.cacheCleanup = null;
     this.closing = false;
@@ -147,13 +171,6 @@ export class Standalone {
       ...(this.seedWarning ? { seedWarning: this.seedWarning } : {}),
     };
   }
-  powerState() {
-    try {
-      return JSON.parse(fs.readFileSync("/tmp/pstate-state.json", "utf8"));
-    } catch {
-      return null;
-    }
-  }
   engineKey() {
     if (this.engine?.apiKey) return this.engine.apiKey;
     try {
@@ -163,6 +180,28 @@ export class Standalone {
       return k || this.key;
     } catch {
       return this.key;
+    }
+  }
+  // Q186：DSH sm75-local 请求走默认配置卡片（baseURL/models 同卡），key 必须同源取卡 apiKey
+  // （服务端内存注入，不打印/不进日志）；无卡或无卡 key → 回退旧 engineKey()。
+  harnessEngineKey() {
+    try {
+      const access = this.cardAccess ? this.cardAccess() : null;
+      if (access && access.available && typeof access.apiKey === "string" && access.apiKey)
+        return access.apiKey;
+    } catch {}
+    return this.engineKey();
+  }
+  // 供 managedHarnessConfig 使用的默认接入快照；PANEL-v32：优先默认配置卡片；未配置/不可用返回 null（占位回退旧 env 拼法）。
+  defaultAccess() {
+    try {
+      if (this.cardAccess) {
+        const card = this.cardAccess();
+        return card && card.available ? card : null;
+      }
+      return defaultAccessFromProbe(this.probeState(), { env: process.env });
+    } catch {
+      return null;
     }
   }
   async launch(bin, args, env, log, identity = {}) {
@@ -228,151 +267,13 @@ export class Standalone {
       FLASHINFER_WORKSPACE_BASE: flashinferWorkspace(p.cacheRoot, true),
     };
   }
-  async start(p) {
-    if (this.external) throw Error("GPUStack 托管模型由平台启停");
-    if (this.closing) throw Error("管理服务正在关闭");
-    if (this.starting) throw Error("模型启动进行中");
-    if (this.engine) {
-      if (this.engine.id === p.id) return this.status(p);
-      throw Error("请先停止当前模型");
-    }
-    this.starting = true;
-    let finishStart;
-    this.startFinished = new Promise(resolve => {finishStart = resolve;});
-    let cacheRuntime, engineChild, cacheFailed = false;
-    try {
-      if (this.cacheCleanup) { await this.cacheCleanup; this.cacheCleanup = null; }
-      await this.preflightCpuKV(p);
-      if (isLMCacheEnabled(p)) {
-        const checked = await this.preflightLMCache(p, {standalone: true});
-        if (this.closing) throw Error("管理服务正在关闭");
-        cacheRuntime = await this.lmcache.start(p, {runtimeFingerprint: checked?.runtimeFingerprint});
-        cacheRuntime.child.once("exit", () => {
-          cacheFailed = true;
-          if (this.lmcache.child === cacheRuntime.child && this.engine?.child === engineChild)
-            this.terminate(engineChild).catch(() => {});
-        });
-        if (cacheRuntime.child.exitCode !== null || cacheRuntime.child.signalCode != null)
-          throw Error("LMCache 服务在模型启动前退出");
-      }
-      const preparedCache = this.prepareCache(p);
-      const args = [...(cacheRuntime?.plan.engineArgs || p.args)];
-      const i = args.indexOf("--port");
-      if (i >= 0) args[i + 1] = String(p.port);
-      else args.push("--port", String(p.port));
-      if (p.power?.mode !== "pstate") {
-        try {
-          fs.unlinkSync("/tmp/pstate-state.json");
-        } catch {}
-      }
-      if (p.power?.mode === "pstate") {
-        const ai = args.indexOf("--auto-sleep-idle-timeout");
-        if (ai >= 0) args[ai + 1] = "0";
-        if (!fs.existsSync("/usr/local/nvidia/lib64/libnvidia-api.so.1"))
-          throw Error(
-            "P-State 需要挂载宿主 libnvidia-api.so.1 到 /usr/local/nvidia/lib64/",
-          );
-        const senv = {
-          PSTATE_GPUS: p.power.gpus || "0,1,2,3",
-          PSTATE_IDLE_TIMEOUT: String(
-            Math.max(
-              1,
-              Math.round(
-                p.power.idleSeconds ??
-                  (p.power.idleMinutes != null ? p.power.idleMinutes * 60 : 1),
-              ),
-            ),
-          ),
-          PSTATE_UTIL: String(p.power.util ?? 5),
-          PSTATE_CONFIRM: String(p.power.confirm ?? 60),
-          PSTATE_LOW: String(p.power.low ?? 8),
-          PSTATE_HIGH: String(p.power.high ?? 16),
-          PSTATE_POLL: String(p.power.poll ?? 5),
-        };
-        this.supervisor = await this.launch(
-          "bash",
-          ["/opt/vllm-sm75/pstate-supervisor.sh"],
-          senv,
-          path.join(this.root, p.id + ".pstate.log"),
-        );
-      }
-      if (this.closing) throw Error("管理服务正在关闭");
-      if (cacheFailed) throw Error("LMCache 服务在模型启动前退出");
-      const apiKey = this.engineKey();
-      const child = await this.launch(
-        "vllm",
-        ["serve", ...args],
-        {
-          MALLOC_ARENA_MAX: "2",
-          NCCL_P2P_LEVEL: process.env.NCCL_P2P_LEVEL ?? "SYS",
-          ...p.env,
-          ...(cacheRuntime ? lmcacheEnvironment : {}),
-          ...containerCache,
-          FLASHINFER_WORKSPACE_BASE:
-            preparedCache?.FLASHINFER_WORKSPACE_BASE || "/root",
-          VLLM_API_KEY: apiKey,
-          VLLM_MONITOR: p.env?.VLLM_MONITOR ?? "0",
-        },
-        path.join(this.root, p.id + ".log"),
-      );
-      engineChild = child;
-      if (this.closing || (cacheRuntime && (cacheFailed || cacheRuntime.child.exitCode !== null || cacheRuntime.child.signalCode != null))) {
-        await this.terminate(child);
-        throw Error("LMCache 服务在模型启动期间退出，已停止本次模型进程");
-      }
-      this.engine = { id: p.id, child, phase:'starting', apiKey, profile:structuredClone(p) };
-      this.onEngineChange();
-      child.once("exit", async () => {
-        if (cacheRuntime) {
-          this.cacheCleanup = this.lmcache.stop(cacheRuntime.child);
-          this.cacheCleanup.catch(() => {});
-        }
-        if (this.engine?.child === child) {
-          this.engine = null;
-          this.onEngineChange();
-        }
-        if (this.supervisor) {
-          const s = this.supervisor;
-          this.supervisor = null;
-          try {
-            process.kill(-s.pid, "SIGINT");
-          } catch {}
-          try {
-            await this.terminate(s);
-          } catch {}
-          try {
-            fs.unlinkSync("/tmp/pstate-state.json");
-          } catch {}
-        }
-      });
-      return { started: true, backend: "in-container" };
-    } catch (error) {
-      if (cacheRuntime) await this.lmcache.stop(cacheRuntime.child);
-      const supervisor = this.supervisor;
-      this.supervisor = null;
-      if (supervisor) await this.terminate(supervisor);
-      throw error;
-    } finally {
-      this.starting = false;
-      finishStart();
-    }
-  }
+  // W12：面板退役拉起引擎（R9）；vllm serve 启动与 P8 supervisor 拉起段删除，
+  // harness/DSH 与 LMCache 所需的通用 launch/terminate 实现保留。
   async stop(p) {
     if (this.external) return;
     if (this.starting) throw Error("模型启动进行中");
     if (this.engine?.id !== p.id) return;
-    if (this.supervisor) {
-      const s = this.supervisor;
-      this.supervisor = null;
-      try {
-        process.kill(-s.pid, "SIGINT");
-      } catch {}
-      await this.terminate(s);
-    }
-    try {
-      fs.unlinkSync("/tmp/pstate-state.json");
-    } catch {}
-    if (this.engine?.id === p.id) await this.terminate(this.engine.child);
+    await this.terminate(this.engine.child);
     await this.lmcache.stop();
     await this.cacheCleanup;
   }
@@ -429,6 +330,19 @@ export class Standalone {
       fs.chownSync(dir, 1000, 1000);
       fs.chmodSync(dir, 0o700);
     }
+    // Q88/D5（设计 §5.3）：旧卷里 /dsh/home/profiles 可能是 root 属主 755（home 内唯一
+    // root 目录），uid 1000 的 DSH 子进程无法在 profiles 下新建 profile/临时条目 →
+    // 非递归修属主（不碰 web 内既有 1000 文件；幂等）。
+    const profilesDir = path.join(home, "profiles");
+    try {
+      const st = fs.lstatSync(profilesDir);
+      if (st.isDirectory() && st.uid === 0) {
+        fs.chownSync(profilesDir, 1000, 1000);
+        fs.chmodSync(profilesDir, 0o755);
+      }
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
     // Out-of-the-box plugin seeding: local plugins are installed as standard
     // profile packages (tgz + DSH plugin manager). A failure must not block the
     // engine: record a panel-visible warning and continue starting the harness.
@@ -442,7 +356,7 @@ export class Standalone {
       this.seedWarning = '本地插件播种/标准安装失败（dsh-firecrawl/dsh-mineru 可能需手动安装）：' + (error?.message || String(error));
       console.error('[sm75-seed] ' + this.seedWarning);
     }
-    const config = managedHarnessConfig(p);
+    const config = managedHarnessConfig(p, this.defaultAccess());
     const file = path.join(home, "settings.yaml");
     const { createRequire } = await import("node:module");
     const require = createRequire("/opt/harness/node_modules/anchor.cjs");
@@ -462,11 +376,18 @@ export class Standalone {
       "--port",
       String(process.env.SM75_HARNESS_PORT || 3085),
     ];
+    // Q88/D5：镜像内统一 Python runtime venv（PPT core 7＋office 4＋常用可选）前置到
+    // harness PATH（office skill pythonEnvironment='user' 与 ppt_master_env 都命中它）；
+    // DSH_INSTALL_DIR 指向镜像内 DSH 安装根（preset 生成器/升级自检的默认锚点）。
+    const runtimeVenvBin = "/opt/sm75-workbench/dsh-runtime/venv/bin";
+    const basePath = process.env.PATH || "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
     const dshEnv = {
       DSH_HOME: home,
       HOME: work,
+      DSH_INSTALL_DIR: "/opt/harness",
+      PATH: basePath.split(path.delimiter).includes(runtimeVenvBin) ? basePath : runtimeVenvBin + path.delimiter + basePath,
       DSH_TELEMETRY_DISABLED: "1",
-      SM75_ENGINE_KEY: this.engineKey(),
+      SM75_ENGINE_KEY: this.harnessEngineKey(),
       SM75_WORKBENCH_CONTROL_KEY: randomUUID(),
       CUDA_VISIBLE_DEVICES: "",
     };
@@ -490,24 +411,17 @@ export class Standalone {
   }
   async updateHarnessModel(p) {
     if (!this.harness) return;
-    const config = managedHarnessConfig(p);
-    await this.harnessRequest('/sm75/model',{...config,engineKey:this.engineKey()});
+    const config = managedHarnessConfig(p, this.defaultAccess());
+    await this.harnessRequest('/sm75/model',{...config,engineKey:this.harnessEngineKey()});
     this.harness.id = p.id;
   }
   async launchHarness(args, env, cwd) {
     // DSH can execute user tools. Never fall back to the manager's root identity.
     // Pass only its explicit environment, not management credentials inherited
     // from the container. The engine API key is intentionally included above.
-    const childEnv = { ...env };
-    for (const name of [
-      "PATH", "LANG", "LC_ALL", "TZ", "NODE_EXTRA_CA_CERTS",
-      // 搜索/文档后端的实例地址与凭据：由部署方经 GPUStack 模型实例环境变量注入，
-      // 镜像内不预置任何内网地址或密钥，使用者填自己的。
-      "SEARXNG_URL", "SEARXNG_BASE_URL",
-      "FIRECRAWL_URL", "FIRECRAWL_API_KEY",
-      "MINERU_URL", "MINERU_API_KEY",
-    ])
-      if (process.env[name] !== undefined) childEnv[name] = process.env[name];
+    // Q164/A45 v30：harness 降权后只拿白名单 env，ipsenav 运行时靠 IPSENAV_*
+    // （镜像 ENV IPSENAV_CHROME 等）——由 harnessChildEnv() 整前缀透传。
+    const childEnv = harnessChildEnv(env, process.env);
     try {
       return await this.launch(
         "/usr/local/bin/node",
@@ -533,14 +447,6 @@ export class Standalone {
     if (this.starting) {
       await this.lmcache.stop();
       await this.startFinished;
-    }
-    if (this.supervisor) {
-      const s = this.supervisor;
-      this.supervisor = null;
-      try {
-        process.kill(-s.pid, "SIGINT");
-        await this.terminate(s);
-      } catch {}
     }
     await Promise.all([this.terminate(this.engine?.child), this.stopHarness()]);
     await this.lmcache.stop();

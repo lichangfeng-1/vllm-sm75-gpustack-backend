@@ -1,0 +1,177 @@
+--- a/searx/engines/baidu.py
++++ b/searx/engines/baidu.py
+@@ -11,14 +11,13 @@
+ 
+ from urllib.parse import urlencode
+ from datetime import datetime
+-from html import unescape
+ import time
+ import json
+ 
+ from searx.exceptions import SearxEngineAPIException, SearxEngineCaptchaException, SearxEngineAccessDeniedException
+ from searx.enginelib import EngineCache
+ from searx.network import get as http_get
+-from searx.utils import html_to_text
++from searx.utils import extract_text, html_to_text
+ 
+ about = {
+     "website": "https://www.baidu.com",
+@@ -40,12 +39,25 @@
+ time_range_dict = {"day": 86400, "week": 604800, "month": 2592000, "year": 31536000}
+ 
+ image_base_url = "https://image.baidu.com/"
++general_base_url = "https://www.baidu.com/"
+ 
+ COOKIE_CACHE_KEY = "cookie"
++GENERAL_COOKIE_CACHE_KEY = "cookie_general"
+ COOKIE_CACHE_EXPIRATION_SECONDS = 3600
+ 
++# general 支网页口径请求头：六档 posture 探针（服务器侧单变量仲裁）中
++# 唯一返回 200 且有有机结果的组合（cookie 首页预热 + 以下三头 + 去 tn=json）。
++GENERAL_HEADERS = {
++    "User-Agent": (
++        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
++        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
++    ),
++    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
++    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
++}
++
+ CACHE: EngineCache
+-"""Stores cookies from Baidu image search warmup."""
++"""Stores cookies from Baidu warmup (images / general)."""
+ 
+ 
+ def setup(engine_settings: dict[str, t.Any]) -> bool:
+@@ -68,6 +80,20 @@
+     return cookies
+ 
+ 
++def get_general_cookies(headers: dict[str, str]) -> dict[str, str]:
++    cookies: dict[str, str] | None = CACHE.get(GENERAL_COOKIE_CACHE_KEY)
++    if cookies:
++        return cookies
++
++    warmup = http_get(general_base_url, headers=headers, timeout=10, allow_redirects=False)
++    # 预热即遇验证码：如实退避，不缓存验证页 cookie（红线不绕）
++    if 'wappass.baidu.com/static/captcha' in warmup.headers.get('Location', ''):
++        raise SearxEngineCaptchaException()
++    cookies = dict(warmup.cookies.items())
++    CACHE.set(key=GENERAL_COOKIE_CACHE_KEY, value=cookies, expire=COOKIE_CACHE_EXPIRATION_SECONDS)
++    return cookies
++
++
+ def request(query, params):
+     page_num = params["pageno"]
+ 
+@@ -78,7 +104,6 @@
+                 "wd": query,
+                 "rn": results_per_page,
+                 "pn": (page_num - 1) * results_per_page,
+-                "tn": "json",
+             },
+         },
+         'images': {
+@@ -118,6 +143,10 @@
+     if baidu_category == 'images':
+         params["cookies"] = get_image_cookies(params["headers"])
+ 
++    if baidu_category == 'general':
++        params["headers"].update(GENERAL_HEADERS)
++        params["cookies"] = get_general_cookies(params["headers"])
++
+     params["url"] = f"{query_url}?{urlencode(query_params)}"
+     params["allow_redirects"] = False
+     return params
+@@ -128,6 +157,9 @@
+     if 'wappass.baidu.com/static/captcha' in resp.headers.get('Location', ''):
+         raise SearxEngineCaptchaException()
+ 
++    if baidu_category == 'general':
++        return parse_general_html(resp)
++
+     text = resp.text
+     if baidu_category == 'images':
+         # baidu's JSON encoder wrongly quotes / and ' characters by \\ and \'
+@@ -135,39 +167,59 @@
+     data = json.loads(text, strict=False)
+     if data.get("antiFlag") == 1:
+         raise SearxEngineAccessDeniedException(data.get("message", "Forbid spider access"))
+-    parsers = {'general': parse_general, 'images': parse_images, 'it': parse_it}
++    parsers = {'images': parse_images, 'it': parse_it}
+ 
+     return parsers[baidu_category](data)
+ 
+ 
+-def parse_general(data):
+-    results = []
+-    if not data.get("feed", {}).get("entry"):
+-        raise SearxEngineAPIException("Invalid response")
++def parse_general_html(resp):
++    text = resp.text
++    # 200 体也可能是安全验证页（JSON 口径 antiFlag 的 HTML 对应物）：如实退避，不绕
++    if "百度安全验证" in text or "wappass.baidu.com/static/captcha" in text:
++        raise SearxEngineCaptchaException()
+ 
+-    for entry in data["feed"]["entry"]:
+-        if not entry.get("title") or not entry.get("url"):
++    dom = resp.html()
++    results = []
++    for item in dom.xpath('//div[contains(@class, "c-container")]'):
++        cls = item.get("class") or ""
++        tpl = item.get("tpl") or ""
++        # 广告（ec_* / data-tuiguang）、相关搜索与右侧栏卡片不是有机结果
++        if item.get("data-tuiguang") is not None or "ec-tuiguang" in cls or tpl.startswith("ec_"):
+             continue
+-
+-        published_date = None
+-        if entry.get("time"):
+-            try:
+-                published_date = datetime.fromtimestamp(entry["time"])
+-            except (ValueError, TypeError):
+-                published_date = None
+-
+-        # title and content sometimes containing characters such as &amp; &#39; &quot; etc...
+-        title = unescape(entry["title"])
+-        content = unescape(entry.get("abs", ""))
+-
++        if tpl in ("recommend_list", "recommend_list_san") or tpl.startswith("right_"):
++            continue
++        links = item.xpath('.//h3//a[@href]')
++        if not links:
++            continue
++        href = links[0].get("href") or ""
++        if not href.startswith("http"):
++            continue
++        title = extract_text(links[0].xpath("ancestor::h3[1]"))
++        if not title:
++            continue
++        # mu 是结果 div 上的真实目标 URL；推荐/占位域名的 mu 无意义，回退百度跳转链
++        mu = item.get("mu") or ""
++        if mu.startswith("http") and "recommend_list.baidu.com" not in mu and "nourl.ubs.baidu.com" not in mu:
++            url = mu
++        else:
++            url = href
++        content = extract_text(item.xpath('.//span[contains(@class, "summary-text")]'))
++        if not content:
++            content = extract_text(item.xpath('.//span[contains(@class, "content-right")]'))
++        if not content:
++            content = extract_text(item.xpath('.//div[contains(@class, "c-abstract")]'))
++        if not content:
++            # 百科卡（bk_polysemy）的摘要渲染在 main-info 列，无 summary-text span
++            content = extract_text(item.xpath('.//div[contains(@class, "main-info")]//div[contains(@class, "c-font-normal")]'))
+         results.append(
+             {
+                 "title": title,
+-                "url": entry["url"],
+-                "content": content,
+-                "publishedDate": published_date,
++                "url": url,
++                "content": content or "",
+             }
+         )
++    if not results:
++        raise SearxEngineAPIException("Invalid response")
+     return results
+ 
+ 

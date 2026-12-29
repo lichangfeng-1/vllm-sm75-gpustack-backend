@@ -15,11 +15,6 @@ export const runtimeArgumentEnvironment = {
   REASONING_PARSER: '--reasoning-parser', TOOL_PARSER_PLUGIN: '--tool-parser-plugin',
   REASONING_PARSER_PLUGIN: '--reasoning-parser-plugin', CHAT_TEMPLATE: '--chat-template',
   CHAT_TEMPLATE_CONTENT_FORMAT: '--chat-template-content-format',
-  AUTO_SLEEP_IDLE_TIMEOUT: '--auto-sleep-idle-timeout',
-  AUTO_SLEEP_OFFLOAD_TARGET: '--auto-sleep-offload-target',
-  AUTO_SLEEP_RELOAD_PATH: '--auto-sleep-reload-path',
-  AUTO_SLEEP_PAGE_CACHE_KEEP_INTERVAL: '--auto-sleep-page-cache-keep-interval',
-  AUTO_SLEEP_DISK_PATH: '--auto-sleep-disk-path',
 };
 export const runtimeBooleanEnvironment = {
   ENABLE_PREFIX_CACHING: ['--enable-prefix-caching', '--no-enable-prefix-caching'],
@@ -32,7 +27,6 @@ export const runtimeBooleanEnvironment = {
   ENABLE_PROMPT_TOKENS_DETAILS: ['--enable-prompt-tokens-details',''],
 };
 export const runtimeKernelEnvironment = [
-  'VLLM_SM75_QSA_MIXED_PREFILL', 'VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET',
   'NCCL_P2P_LEVEL', 'NCCL_P2P_DISABLE', 'NCCL_IB_DISABLE', 'NCCL_DEBUG',
   'CUDA_VISIBLE_DEVICES', 'VLLM_USE_MODELSCOPE', 'VLLM_GDN_DECODE_KERNEL',
   'VLLM_USE_FLASHINFER_SAMPLER', 'VLLM_MARLIN_USE_ATOMIC_ADD',
@@ -40,7 +34,7 @@ export const runtimeKernelEnvironment = [
   'VLLM_ALLREDUCE_USE_FLASHINFER', 'VLLM_FIREFLY', 'VLLM_FIREFLY_AR',
   'VLLM_FIREFLY_AR_BACKEND', 'VLLM_FIREFLY_AR_MIN_SIZE',
   'OMP_NUM_THREADS', 'MAX_JOBS', 'NVCC_THREADS', 'TORCHINDUCTOR_COMPILE_THREADS',
-  'VLLM_USE_MODELSCOPE', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'VLLM_SM75_QWEN38_HC_GEMV', 'VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE', 'VLLM_USE_BREAKABLE_CUDAGRAPH', 'VLLM_WORKER_MULTIPROC_METHOD', 'VLLM_SPARSE_INDEXER_MAX_LOGITS_MB', 'VLLM_SM75_QSA_FLASHINFER_PREFILL', 'VLLM_SM75_QSA_SHARED_TARGET_SCRATCH', 'VLLM_SM75_QSA_FP8_MAIN_KV', 'VLLM_SM75_QSA_CUBLAS_INDEXER', 'VLLM_SM75_QSA_SELECTED_PAGES_PREFILL', 'VLLM_ENFORCE_STRICT_TOOL_CALLING',
+  'VLLM_USE_MODELSCOPE', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'VLLM_SM75_QWEN38_HC_GEMV', 'VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE', 'VLLM_USE_BREAKABLE_CUDAGRAPH', 'VLLM_WORKER_MULTIPROC_METHOD', 'VLLM_SPARSE_INDEXER_MAX_LOGITS_MB', 'VLLM_ENFORCE_STRICT_TOOL_CALLING',
 ];
 export const runtimeLMCacheEnvironment = {
   LMCACHE_ENABLED:'enabled', LMCACHE_CPU_GIB:'cpuGiB', LMCACHE_CHUNK_SIZE:'chunkSize',
@@ -128,19 +122,13 @@ export function applyRuntimeEnvironment(profile, env = {}) {
   if (owns(env, 'POWER_MODE') || Object.keys(powerKeys).some(key => owns(env, key))) {
     p.power = {...(p.power || {mode:'pstate'})};
     if (owns(env, 'POWER_MODE')) {
-      if (!['pstate','sleep'].includes(env.POWER_MODE)) throw Error('POWER_MODE 需要 pstate 或 sleep');
+      if (!['pstate','off'].includes(env.POWER_MODE)) throw Error('POWER_MODE 需要 pstate 或 off（sleep 已随独立面板形态退役）');
       p.power.mode = env.POWER_MODE;
     }
     for (const [key, field] of Object.entries(powerKeys)) if (owns(env,key))
       p.power[field] = field === 'gpus' ? env[key] : Number(env[key]);
   }
-  if (p.power?.mode === 'pstate') p.args = setArg(p.args, '--auto-sleep-idle-timeout', '0');
-  else if (p.power?.mode === 'sleep') {
-    const target = argValue(p.args, '--auto-sleep-offload-target', 'exit');
-    if (!['exit','cpu','reload','disk'].includes(target)) throw Error('AUTO_SLEEP_OFFLOAD_TARGET 无效');
-    const idle = Number(argValue(p.args, '--auto-sleep-idle-timeout', '0'));
-    if (idle > 0 && ['cpu','reload','disk'].includes(target)) p.args = setArg(p.args, '--enable-sleep-mode', true);
-  }
+  if (p.power?.mode === 'sleep') throw Error('电源 sleep 模式已随独立面板形态退役；请改用 pstate 或 off');
   if (Object.keys(runtimeLMCacheEnvironment).some(key => owns(env, key))) {
     p.lmcache = {enabled:false, cpuGiB:8, chunkSize:'', diskPath:'', minFreeDiskGiB:4,
       port:5555, httpPort:5556, ...(p.lmcache || {})};
@@ -159,8 +147,6 @@ export function applyRuntimeEnvironment(profile, env = {}) {
     if ((owns(env, 'CPU_KV_GIB') && Number(env.CPU_KV_GIB) > 0) ||
         (owns(env, 'KV_TRANSFER_CONFIG') && env.KV_TRANSFER_CONFIG))
       throw Error('LMCache 与显式 CPU_KV_GIB / KV_TRANSFER_CONFIG 互斥');
-    if (owns(env, 'AUTO_SLEEP_IDLE_TIMEOUT') && Number(env.AUTO_SLEEP_IDLE_TIMEOUT) > 0)
-      throw Error('LMCache 与显式自动休眠互斥');
     validateLMCacheProfile(p);
   }
   return p;

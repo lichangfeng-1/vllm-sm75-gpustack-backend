@@ -2219,9 +2219,23 @@
 
     <!-- DuckDB and API client script -->
 
+    <!-- SQL vendor（Q165）：4 包来自 npm 官方包（duckdb-wasm/apache-arrow/tslib/flatbuffers），版本/sha/许可见 vendor/README-vendor.md -->
+
+    <script type="importmap">
+
+    {
+      "imports": {
+        "apache-arrow": "./vendor/apache-arrow/Arrow.dom.mjs",
+        "tslib": "./vendor/tslib/tslib.es6.mjs",
+        "flatbuffers": "./vendor/flatbuffers/flatbuffers.js"
+      }
+    }
+
+    </script>
+
     <script type="module">
 
-        import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
+        import * as duckdb from "./vendor/duckdb-wasm/duckdb-browser.mjs";
 
 
 

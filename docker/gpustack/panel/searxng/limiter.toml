@@ -1,0 +1,5 @@
+# 消掉日志里 "missing config file: /etc/searxng/limiter.toml" 的告警。
+# limiter 本身已在 settings.yml 中关闭（server.limiter: false），
+# 这里只给 botdetection 模块一份合法的最小配置。
+[botdetection.ip_limit]
+link_token = false

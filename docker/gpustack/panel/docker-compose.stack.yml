@@ -1,0 +1,329 @@
+# SM75 统一搜索栈：面板 + Firecrawl（含依赖）+ SearXNG + BenchLocal 雷达图验证器×3（无 Nginx，10 个独立容器）
+# 用法：cp .env.stack.example .env && 填必填项 && docker compose -f docker-compose.stack.yml up -d
+# 详细说明见 README-stack.md（「生产部署差异」节列出生产取值，全部经 .env 覆盖）。
+# 本文件不含真实凭据；生产拓扑默认值（如 SM75_PANEL_BENCH_IP=172.30.4.5）均以 ${VAR:-default}
+# 形式给出，可在 .env 覆盖（通用部署请见 README-stack.md「一键启动」的 external 网络说明）：
+#   - 服务间全部走 compose 服务名（sm75-net 内网 DNS）
+#   - 凭据一律 ${VAR:?...} 强制从 .env 注入
+# 离线构建：build.context 指向 ./vendor/...（由离线预取流程提供源码树）；
+#   基础镜像 digest 由预取阶段锁定并写入 SHA256SUMS.txt，本文件只写来源标签。
+# BenchLocal 验证器×3 共用 40.9GB 镜像 vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench（默认不入 3.5GB 离线包，
+#   获取/离线 tar 方式见 README-stack.md 与 offline/README.md）；仅内网 expose，不发布宿主端口。
+name: sm75-stack
+
+x-firecrawl-defaults: &firecrawl-defaults
+  ENV: local
+  HOST: 0.0.0.0
+  PORT: "3002"
+  LOGGING_LEVEL: ${FIRECRAWL_LOG_LEVEL:-info}
+  TZ: Asia/Shanghai
+  # —— 依赖拓扑：全部走 compose 服务名（无宿主 IP）——
+  REDIS_URL: redis://firecrawl-redis:6379
+  REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
+  PLAYWRIGHT_MICROSERVICE_URL: http://firecrawl-playwright:3000/scrape
+  POSTGRES_HOST: firecrawl-postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${FIRECRAWL_POSTGRES_USER:-postgres}
+  POSTGRES_PASSWORD: "${FIRECRAWL_POSTGRES_PASSWORD:?在 .env 设置 FIRECRAWL_POSTGRES_PASSWORD（openssl rand -hex 16）}"
+  POSTGRES_DB: ${FIRECRAWL_POSTGRES_DB:-postgres}
+  NUQ_BACKEND: ${NUQ_BACKEND:-}
+  NUQ_RABBITMQ_URL: amqp://firecrawl-rabbitmq:5672
+  # —— SearXNG 默认接线（内置默认，可 env 覆盖；无 nginx 代理层）——
+  SEARXNG_ENDPOINT: ${SEARXNG_ENDPOINT:-http://searxng:8080}
+  SEARXNG_CATEGORIES: ${SEARXNG_CATEGORIES:-general}
+  SEARXNG_ENGINES: ${SEARXNG_ENGINES:-}
+  # —— 并发与资源（上游默认值）——
+  BROWSER_POOL_SIZE: ${BROWSER_POOL_SIZE:-5}
+  MAX_CONCURRENT_JOBS: ${MAX_CONCURRENT_JOBS:-5}
+  CRAWL_CONCURRENT_REQUESTS: ${CRAWL_CONCURRENT_REQUESTS:-4}
+  NUM_WORKERS_PER_QUEUE: ${NUM_WORKERS_PER_QUEUE:-8}
+  PDF_EXTRACTION_CONCURRENCY: ${PDF_EXTRACTION_CONCURRENCY:-2}
+  HARNESS_STARTUP_TIMEOUT_MS: ${HARNESS_STARTUP_TIMEOUT_MS:-60000}
+  BULL_AUTH_KEY: ${BULL_AUTH_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+  MODEL_NAME: ${MODEL_NAME:-}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+  PROXY_SERVER: ${PROXY_SERVER:-}
+  PROXY_USERNAME: ${PROXY_USERNAME:-}
+  PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+
+# —— BenchLocal 验证器（雷达图 3 套：BugFind-15 / CLI-40 / HermesAgent-20）——
+# 零 GPU：入口脚本会拒绝含 /dev/nvidia0 的容器；service 名必须与面板默认 http://sm75-bench-<x>:4200 一致。
+# 不加 cap_drop: gateway 需要以默认能力把子进程降权到 uid/gid 10001（no-new-privileges 不影响降权）。
+x-bench-environment: &bench-environment
+  SM75_BENCH_PROXY_ORIGIN: http://sm75-panel:1615
+  SM75_BENCH_VERIFIER_KEY: "${SM75_BENCH_VERIFIER_KEY:?在 .env 设置 SM75_BENCH_VERIFIER_KEY（openssl rand -hex 24）}"
+  CUDA_VISIBLE_DEVICES: ""
+  TZ: Asia/Shanghai
+
+x-bench-defaults: &bench-defaults
+  image: ${SM75_BENCH_IMAGE:-vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench}
+  restart: unless-stopped
+  entrypoint: ["python3"]
+  command: ["/opt/vllm-sm75/benchlocal-entrypoint.py"]
+  expose:
+    - "4200"            # 仅内网；不发布宿主端口
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4200/health >/dev/null || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 20s
+  security_opt:
+    - no-new-privileges:true
+  # networks 由每个 bench 服务显式给出（sm75-net＋bench-net 别名），此处不设
+
+services:
+  sm75-panel:
+    image: ${SM75_PANEL_IMAGE:-sm75-panel:v43}
+    restart: unless-stopped
+    # v29+：ipsenav-browser 内置 Chromium 需要非默认 seccomp（生产 2026-12-28 起）
+    security_opt:
+      - seccomp=unconfined
+    ports:
+      - "${SM75_PANEL_PORT:-1615}:1615"
+    environment:
+      SM75_CONSOLE_HOST: 0.0.0.0
+      SM75_CONSOLE_PORT: "1615"
+      SM75_CONSOLE_ROOT: /var/lib/gpustack/panel
+      SM75_PROBE_TOKEN: "${SM75_PROBE_TOKEN:?在 .env 设置 SM75_PROBE_TOKEN（openssl rand -hex 24）}"
+      SM75_ENGINE_ID: ${SM75_ENGINE_ID:-}
+      SM75_ENGINE_RUNTIME: ${SM75_ENGINE_RUNTIME:-}
+      SM75_ENGINE_URL: ${SM75_ENGINE_URL:-}
+      SM75_ENGINE_MODEL: ${SM75_ENGINE_MODEL:-}
+      SM75_ENGINE_KEY: ${SM75_ENGINE_KEY:-}
+      # —— 引擎/运维透传（空值＝不启用；生产 23 键补齐 6 键）——
+      SM75_ENGINE_ARGS: '${SM75_ENGINE_ARGS:-}'
+      SM75_ENGINE_MODEL_PATH: ${SM75_ENGINE_MODEL_PATH:-}
+      SM75_DEFAULT_PROFILE: ${SM75_DEFAULT_PROFILE:-}
+      SM75_SINGLE_CONTAINER: ${SM75_SINGLE_CONTAINER:-}
+      SM75_TRUSTED_PROXIES: ${SM75_TRUSTED_PROXIES:-}
+      SM75_PANEL_VERSION: ${SM75_PANEL_VERSION:-}
+      # —— 搜索/文档默认接线（服务名；DSH 插件配置页 row config 仍可覆盖）——
+      FIRECRAWL_URL: ${FIRECRAWL_URL:-http://firecrawl-api:3002}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      MINERU_URL: ${MINERU_URL:-}
+      MINERU_API_KEY: ${MINERU_API_KEY:-}
+      # SEARXNG_URL 默认不设：SearXNG 仅作 Firecrawl 的搜索后端，面板不直连
+      # —— BenchLocal 雷达图 3 套验证器接线（服务名；与 3 个 sm75-bench-* 服务共享密钥）——
+      SM75_EXTENSIONS: ${SM75_EXTENSIONS:-benchlocal}
+      SM75_BENCH_VERIFIER_KEY: "${SM75_BENCH_VERIFIER_KEY:?在 .env 设置 SM75_BENCH_VERIFIER_KEY（openssl rand -hex 24）}"
+      SM75_BENCH_VERIFIERS: '${SM75_BENCH_VERIFIERS:-{"bugfind-15":"http://sm75-bench-bugfind:4200","cli-40":"http://sm75-bench-cli:4200","hermesagent-20":"http://sm75-bench-hermes:4200"}}'
+      SM75_BENCH_PROXY_BASE: ${SM75_BENCH_PROXY_BASE:-http://sm75-panel:1615/benchlocal-inference/v1}
+    volumes:
+      - ${SM75_PANEL_DATA:-sm75-panel-data}:/var/lib/gpustack/panel
+      # DSH 数据目录（/dsh）；生产 bind /DSH/panel-v2/dsh，通用默认命名卷
+      - ${SM75_PANEL_DSH_DATA:-sm75-panel-dsh-data}:/dsh
+      # 拆前旧 DSH 会话 cwd 兼容位（/var/lib/gpustack/dsh/workspace）；生产 bind 旧工作区树，通用默认空命名卷
+      - ${SM75_PANEL_LEGACY_WORKSPACE:-sm75-panel-legacy-workspace}:/var/lib/gpustack/dsh/workspace
+    depends_on:
+      firecrawl-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:1615/"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      sm75-net: {}
+      bench-net:
+        # 需预先存在 external 网络（生产 sm75-bench-verifiers，子网 172.30.4.0/24）；见 README-stack.md
+        ipv4_address: ${SM75_PANEL_BENCH_IP:-172.30.4.5}
+        aliases:
+          - sm75-panel-v1        # 兼容旧容器名 DNS（若行 env 引用）
+
+  firecrawl-api:
+    build:
+      context: ./vendor/firecrawl
+      dockerfile: ${FIRECRAWL_DOCKERFILE:-apps/api/Dockerfile}
+      args:
+        GIT_SHA: ${FIRECRAWL_GIT_SHA:-f9f78beab42ab2d645514b072b978137822a5146}
+    image: ${SM75_FIRECRAWL_IMAGE:-sm75-firecrawl:v2.11.987-f9f78be}
+    restart: unless-stopped
+    environment:
+      <<: *firecrawl-defaults
+    expose:
+      - "3002"            # 仅内网
+    ports:
+      # DSH 插件直连发布（生产 FIRECRAWL_HOSTIP=192.0.2.10 沿用旧 ai-search-api 地址；通用默认仅回环）
+      - "${FIRECRAWL_HOSTIP:-127.0.0.1}:${FIRECRAWL_HOSTPORT:-3002}:3002"
+    depends_on:
+      firecrawl-redis:
+        condition: service_healthy
+      firecrawl-playwright:
+        condition: service_healthy
+      firecrawl-rabbitmq:
+        condition: service_healthy
+      firecrawl-postgres:
+        condition: service_healthy
+      searxng:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3002/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    networks: [sm75-net]
+
+  firecrawl-playwright:
+    build:
+      context: ./vendor/firecrawl/apps/playwright-service-ts
+      dockerfile: ${PLAYWRIGHT_DOCKERFILE:-Dockerfile}
+    image: ${SM75_PLAYWRIGHT_IMAGE:-sm75-firecrawl-playwright:2.0-20261225}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      MAX_CONCURRENT_PAGES: ${CRAWL_CONCURRENT_REQUESTS:-4}
+      BLOCK_MEDIA: ${BLOCK_MEDIA:-}
+      PLAYWRIGHT_BROWSERS_PATH: /usr/local/share/playwright
+      TZ: Asia/Shanghai
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp/.cache:noexec,nosuid,size=1g
+    networks: [sm75-net]
+
+  firecrawl-redis:
+    image: ${REDIS_IMAGE:-redis:alpine}   # 来源标签；digest 由离线预取阶段锁定并写入 SHA256SUMS.txt
+    restart: unless-stopped
+    command: ["redis-server", "--bind", "0.0.0.0"]
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - firecrawl-redis-data:/data
+    networks: [sm75-net]
+
+  firecrawl-rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:3-management}   # 来源标签；digest 由离线预取阶段锁定并写入 SHA256SUMS.txt
+    restart: unless-stopped
+    command: ["rabbitmq-server"]
+    expose:
+      - "5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    volumes:
+      - firecrawl-rabbitmq-data:/var/lib/rabbitmq
+    networks: [sm75-net]
+
+  firecrawl-postgres:
+    build:
+      context: ./vendor/firecrawl/apps/nuq-postgres
+      dockerfile: ${NUQ_DOCKERFILE:-Dockerfile}
+    image: ${SM75_NUQ_POSTGRES_IMAGE:-sm75-firecrawl-nuq-postgres:17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${FIRECRAWL_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: "${FIRECRAWL_POSTGRES_PASSWORD:?在 .env 设置 FIRECRAWL_POSTGRES_PASSWORD（openssl rand -hex 16）}"
+      POSTGRES_DB: ${FIRECRAWL_POSTGRES_DB:-postgres}
+      TZ: Asia/Shanghai
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FIRECRAWL_POSTGRES_USER:-postgres} -d ${FIRECRAWL_POSTGRES_DB:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - firecrawl-postgres-data:/var/lib/postgresql/data
+    networks: [sm75-net]
+
+  searxng:
+    build:
+      context: ./vendor/searxng
+      dockerfile: ${SEARXNG_DOCKERFILE:-container/Dockerfile}
+    image: ${SM75_SEARXNG_IMAGE:-sm75-searxng:2026.12.26-34c1913-cnfix1}
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: "${SEARXNG_SECRET:?在 .env 设置 SEARXNG_SECRET（openssl rand -hex 24）}"
+      TZ: Asia/Shanghai
+    volumes:
+      - ${SEARXNG_CONFIG_DIR:-./searxng}:/etc/searxng
+      - searxng-cache:/var/cache/searxng
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          /usr/local/searxng/.venv/bin/python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3); print('ok')"
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [sm75-net]
+
+  sm75-bench-bugfind:
+    <<: *bench-defaults
+    networks:
+      sm75-net: {}
+      bench-net:
+        aliases: [sm75-bench-bugfind]
+    environment:
+      <<: *bench-environment
+      SM75_BENCHLOCAL_ROLE: bugfind-15
+
+  sm75-bench-cli:
+    <<: *bench-defaults
+    networks:
+      sm75-net: {}
+      bench-net:
+        aliases: [sm75-bench-cli]
+    environment:
+      <<: *bench-environment
+      SM75_BENCHLOCAL_ROLE: cli-40
+
+  sm75-bench-hermes:
+    <<: *bench-defaults
+    networks:
+      sm75-net: {}
+      bench-net:
+        aliases: [sm75-bench-hermes]
+    environment:
+      <<: *bench-environment
+      SM75_BENCHLOCAL_ROLE: hermesagent-20
+
+networks:
+  sm75-net:
+    driver: bridge
+  bench-net:
+    external: true
+    name: ${SM75_BENCH_NETWORK:-sm75-bench-verifiers}
+
+volumes:
+  sm75-panel-data:
+  sm75-panel-dsh-data:
+  sm75-panel-legacy-workspace:
+  firecrawl-redis-data:
+  firecrawl-rabbitmq-data:
+  firecrawl-postgres-data:
+  searxng-cache:

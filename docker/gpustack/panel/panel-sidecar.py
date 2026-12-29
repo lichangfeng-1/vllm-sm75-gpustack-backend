@@ -16,6 +16,12 @@ When the engine command is recognisable (vllm serve ... or runtime-entrypoint.py
 its --host/--port/--served-model-name/model path/--api-key are exported to the console as
 SM75_ENGINE_* so the console can observe the GPUStack-owned engine instead of trying to
 start one itself.
+
+Cross-host (Q84, control plane separated from GPU host): SM75_ENGINE_URL keeps mapping
+--host 0.0.0.0 to 127.0.0.1 and is only the in-container/internal scrape address. Row env
+SM75_ENGINE_ADVERTISE_URL (or SM75_ENGINE_ADVERTISE_HOST) is passed through unchanged so
+the probe publishes the GPU-host-reachable model_access.baseUrl; nothing is guessed when
+both are unset.
 """
 import json
 import os
@@ -86,7 +92,16 @@ def engine_args(argv):
     return args, model_path
 
 
-def engine_environment(argv):
+def engine_environment(argv, environ=None):
+    """Return env for the console/probe; advertise env is passed through untouched.
+
+    SM75_ENGINE_URL derived from --host/--port stays the internal scrape address
+    (--host 0.0.0.0 maps to 127.0.0.1). SM75_ENGINE_ADVERTISE_URL and
+    SM75_ENGINE_ADVERTISE_HOST from the row env are copied verbatim (trimmed only) so
+    the probe can publish the GPU-host-reachable model_access.baseUrl (Q84); they are
+    never overwritten by the derived URL and nothing is guessed when unset.
+    """
+    source_env = os.environ if environ is None else environ
     args, model_path = engine_args(argv)
     if not args:
         return {}
@@ -122,6 +137,10 @@ def engine_environment(argv):
         env["SM75_ENGINE_MODEL_PATH"] = model_path
     if api_key:
         env["SM75_ENGINE_KEY"] = api_key
+    for name in ("SM75_ENGINE_ADVERTISE_URL", "SM75_ENGINE_ADVERTISE_HOST"):
+        value = str(source_env.get(name) or "").strip()
+        if value:
+            env[name] = value
     return env
 
 
@@ -393,11 +412,102 @@ def start_panel(argv):
         ",".join(sorted(extensions)) or "panel"), file=sys.stderr)
 
 
+def log_tail_path(primary, fallback_name):
+    try:
+        os.makedirs(os.path.dirname(primary), exist_ok=True)
+        return primary
+    except OSError:
+        return os.path.join("/tmp", fallback_name)
+
+
+def infer_runtime(argv):
+    """按引擎入口推断 runtime：rt-runtime-entrypoint→rt；fl-runtime-entrypoint→fl；否则 sm75。"""
+    for arg in argv or []:
+        text = str(arg)
+        if "rt-runtime-entrypoint" in text:
+            return "rt"
+        if "fl-runtime-entrypoint" in text:
+            return "fl"
+    return "sm75"
+
+
+def launch_engine_sidecars(argv, panel_url):
+    """W11b：引擎容器内拉起探针与 P-State supervisor（detached，失败仅记日志，不阻塞 execvp）。
+
+    开关：SM75_PANEL_URL 空或 SM75_PROBE_DISABLE=1 → 不起探针；
+          POWER_MODE!=pstate 或 PSTATE_GPUS 空或 SM75_PSTATE_DISABLE=1 → 不起 supervisor；
+          supervisor 仅 SM75 线起（RT/FL 既有 runtime-entrypoint 已拉起 /opt/vllm-sm75/pstate-supervisor.sh，
+          合并层已将该文件覆盖为 W8b 新版，避免双 supervisor/nvidia-pstated）。
+    Q84：SM75_ENGINE_ADVERTISE_URL/HOST 由 os.environ 继承并经 engine_environment 透传进探针 env
+    （只影响 model_access.baseUrl；内部抓取仍用 SM75_ENGINE_URL）。
+    """
+    env = dict(os.environ)
+    env.update(engine_environment(argv))
+    runtime = infer_runtime(argv)
+    if not env.get("SM75_ENGINE_RUNTIME"):
+        env["SM75_ENGINE_RUNTIME"] = runtime
+    if not env.get("SM75_PROBE_IDLE_TIMEOUT_S") and env.get("PSTATE_IDLE_TIMEOUT"):
+        env["SM75_PROBE_IDLE_TIMEOUT_S"] = env["PSTATE_IDLE_TIMEOUT"]
+    root = os.environ.get("SM75_CONSOLE_ROOT") or DEFAULT_ROOT
+    if panel_url and os.environ.get("SM75_PROBE_DISABLE") != "1":
+        probe_script = os.environ.get("SM75_PROBE_SCRIPT") or (WORKBENCH + "/probe/sm75_engine_probe.py")
+        log_path = log_tail_path(os.path.join(root, "probe.log"), "sm75-probe.log")
+        mod_dir = os.path.dirname(os.path.abspath(probe_script))
+        if os.path.basename(probe_script) == "sm75_engine_probe.py":
+            # py3.11+ 的 -I 会把脚本目录一并排除出 sys.path（W3 冒烟用普通模式未暴露），
+            # 故 -c 内显式注入 probe 目录后再导入 probe_core。
+            code = (
+                "import sys; sys.path.insert(0, %r)\n"
+                "from probe_core import main\n"
+                "sys.exit(main())\n" % mod_dir
+            )
+            cmd = [sys.executable or "python3", "-I", "-c", code]
+        else:
+            cmd = [sys.executable or "python3", "-I", probe_script]
+        try:
+            with open(log_path, "ab", buffering=0) as log:
+                child = subprocess.Popen(
+                    cmd, env=env, stdout=log, stderr=log,
+                    stdin=subprocess.DEVNULL, start_new_session=True,
+                )
+            print("PROBE_STARTED pid=%s script=%s log=%s runtime=%s" % (
+                child.pid, probe_script, log_path, env.get("SM75_ENGINE_RUNTIME")),
+                file=sys.stderr)
+        except OSError as exc:
+            print("PROBE_START_FAILED %s" % exc, file=sys.stderr)
+    if runtime == "sm75" \
+            and (os.environ.get("POWER_MODE") or "").strip() == "pstate" \
+            and os.environ.get("PSTATE_GPUS") \
+            and os.environ.get("SM75_PSTATE_DISABLE") != "1":
+        senv = dict(env)
+        if not senv.get("PSTATE_METRICS_URL"):
+            engine_url = senv.get("SM75_ENGINE_URL") or ""
+            if engine_url:
+                senv["PSTATE_METRICS_URL"] = engine_url.rstrip("/") + "/metrics"
+        senv.setdefault("PSTATE_CMD_FILE", "/tmp/pstate-command.json")
+        senv.setdefault("PSTATE_STATE_FILE", "/tmp/pstate-state.json")
+        script = os.environ.get("SM75_PSTATE_SCRIPT") or (WORKBENCH + "/probe/pstate-supervisor.sh")
+        log_path = log_tail_path(os.path.join(root, "pstate.log"), "sm75-pstate.log")
+        try:
+            with open(log_path, "ab", buffering=0) as log:
+                child = subprocess.Popen(
+                    ["bash", script], env=senv, stdout=log, stderr=log,
+                    stdin=subprocess.DEVNULL, start_new_session=True,
+                )
+            print("PSTATE_SUPERVISOR_STARTED pid=%s script=%s log=%s metrics=%s" % (
+                child.pid, script, log_path, senv.get("PSTATE_METRICS_URL", "default")),
+                file=sys.stderr)
+        except OSError as exc:
+            print("PSTATE_SUPERVISOR_START_FAILED %s" % exc, file=sys.stderr)
+    return env
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == SUPERVISOR_FLAG:
         return console_supervisor(sys.argv[2:])
     if truthy(os.environ.get("SM75_PANEL_AUTOSTART")):
         start_panel(sys.argv[1:])
+    launch_engine_sidecars(sys.argv[1:], os.environ.get("SM75_PANEL_URL") or "")
     if len(sys.argv) < 2:
         print("panel-sidecar: nothing to exec（GPUStack 未给命令时不空转）", file=sys.stderr)
         return 2

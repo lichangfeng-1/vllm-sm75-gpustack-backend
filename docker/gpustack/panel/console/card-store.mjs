@@ -160,7 +160,7 @@ export function getRuntime(engine,resolved){
     active={id,name,format,modelFamily,port,power,
       args:engine.launch?.command?.slice(2) || args,
       env:Object.fromEntries(Object.entries(env||{}).filter(([k])=>
-        /^(SM75_FP8_WINDOWS|SM75_FOUR_WAY_PREFILL|SM75_FIT_FP8_PER_SEQ|VLLM_KV_CACHE_LAYOUT)$/.test(k)))};
+        /^VLLM_KV_CACHE_LAYOUT$/.test(k)))};
   }
   return {runningProfile:active, maxModelLen:ready?(resolved(p)??(Number(argValue(p.args,'--max-model-len'))>0?Number(argValue(p.args,'--max-model-len')):null)):null,
     kvPoolTokens:match?Number(match[1].replaceAll(',','')):null};

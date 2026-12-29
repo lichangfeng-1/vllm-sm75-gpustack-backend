@@ -1,6 +1,6 @@
 # vendor/ — 离线构建物料（0.35 官方基座链）
 
-`docker/gpustack/build-gpustack.py` 要求本目录内置四件构建期下载件，构建全程 `--network=none`
+`docker/gpustack/build-gpustack.py` 要求本目录内置 **2 件必需**构建期下载件（另有 3 件备用，可不放），构建全程 `--network=none`
 （除基座/节点镜像拉取外不再联网）。**本目录的二进制实体不随仓提供**（单件超 GitHub 文件上限），
 按下面两种方式之一自取后放置，再以文件表里的 sha256 核对。
 
@@ -26,8 +26,10 @@
 ## 校验
 
 ```sh
-cd docker/gpustack/vendor && sha256sum -c SHA256SUMS
+cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS
 ```
+
+`--ignore-missing` 会忽略未放置的备用件；必需 2 件缺失或失配仍会报错（rc=1）。
 
 `SHA256SUMS` 与上表同步维护；构建脚本本身在 Dockerfile 内联复核 harness 包 sha，
 不一致即构建失败（fail-closed）。

@@ -104,13 +104,33 @@ export function applyUnifiedShell(base) {
     theme=theme.replace(pattern, (_match, prefix)=>prefix+"`"+value+"`");
   }
   fs.writeFileSync(themeFile,patchNativeAppearanceWrites(patchNativeAppearanceRestore(theme)));
-  const file=path.join(base,"@deepseek-ai/dsh-client-ui-open-in-app","lib/client.js");
-  let source=fs.readFileSync(file,"utf8");
-  const route='`/open-in-app/';
-  if (!source.includes('`/harness-ui/open-in-app/')) {
-    if (!source.includes(route)) throw Error("Harness open-in-app route anchor changed");
-    source=source.replaceAll(route,'`/harness-ui/open-in-app/');
-    fs.writeFileSync(file,source);
-  }
+  // DSH 的 frontend-static 在文档里注入 <base href="./">（document-relative），
+  // open-in-app client 的路由常量因此保持 `open-in-app/...`：面板把工作台挂在
+  // /harness-ui/ 下后，浏览器解析成 /harness-ui/open-in-app/...，bridge 的
+  // harnessPath() 剥掉 /harness-ui 正好命中 DSH 的 /open-in-app/...。旧补丁曾把
+  // 常量改成 `/harness-ui/open-in-app/...`，在 /harness-ui/ 文档里解析成
+  // /harness-ui/harness-ui/open-in-app/... → 404；这里只幂等修复旧镜像里的
+  // 已打补丁副本，新源码不再改写。
+  repairOpenInAppClient(base);
+}
 
+// 旧 native-shell 把 open-in-app 路由改写成 `/harness-ui/open-in-app/...` 留下的
+// 双前缀缺陷：还原为 document-relative 的 `/open-in-app/...`（幂等，纯函数）。
+export function repairOpenInAppRoutes(source) {
+  return source.replaceAll("`/harness-ui/open-in-app/", "`/open-in-app/");
+}
+
+// 修复 base/node_modules 下已打进镜像的 open-in-app client.js。文件不存在或无需
+// 修复返回 false；只读文件系统写失败返回 false（不阻断面板启动）。
+export function repairOpenInAppClient(base) {
+  const file = path.join(base, "@deepseek-ai/dsh-client-ui-open-in-app/lib/client.js");
+  let source;
+  try { source = fs.readFileSync(file, "utf8"); } catch { return false; }
+  const repaired = repairOpenInAppRoutes(source);
+  if (repaired === source) return false;
+  try { fs.writeFileSync(file, repaired); } catch (error) {
+    console.warn("Harness open-in-app route repair failed: " + (error?.message || error));
+    return false;
+  }
+  return true;
 }

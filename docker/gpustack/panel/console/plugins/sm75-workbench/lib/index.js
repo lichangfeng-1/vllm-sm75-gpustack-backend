@@ -64,7 +64,9 @@ export function apply(ctx, config = {}) {
       if (await activity()) return send(res,{error:'工作台仍有任务运行'},409);
       let text=''; for await (const chunk of req) {text+=chunk; if(text.length>65536) throw Error('模型配置过大');}
       const next=JSON.parse(text);
-      if (next.defaultModel?.provider !== 'sm75-local' || next.provider?.baseURL !== 'http://127.0.0.1:8000/v1' || next.provider?.apiKeyEnv !== 'SM75_ENGINE_KEY') throw Error('无效的本地模型连接');
+      const engineBase = String(process.env.SM75_ENGINE_URL || '').trim().replace(/\/+$/, '');
+      const loopbackOK = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?\/v1$/.test(next.provider?.baseURL || '');
+      if (next.defaultModel?.provider !== 'sm75-local' || !(engineBase ? next.provider?.baseURL === engineBase + '/v1' : loopbackOK) || next.provider?.apiKeyEnv !== 'SM75_ENGINE_KEY') throw Error('无效的本地模型连接');
       if (next.engineKey !== undefined && (typeof next.engineKey !== "string" || !next.engineKey || next.engineKey.length>4096)) throw Error("无效凭据");
       const previous={provider:config.provider,defaultModel:config.defaultModel};
       try {
@@ -109,7 +111,9 @@ export function apply(ctx, config = {}) {
       failure.code='CONFIG_LOCK_TIMEOUT';
       failure.reason='工作台配置写入锁被占用，请检查锁的持有进程';
     }
-    if(/^(?:Configuration|No configurable plugin entry|Plugin entry|Config field|Service |Cannot access|Missing dependency)/.test(message))
+    // v35（窗口V34-HARNESS-FIX）：DSH 设置严格校验抛的是 `llm-pi-ai: provider ...` 前缀（如
+    // 协议不支持的 compat 键）；带上该前缀只回显字段/协议名（诊断文本，无密钥值），便于 /sm75/ready 定位。
+    if(/^(?:Configuration|No configurable plugin entry|Plugin entry|Config field|Service |Cannot access|Missing dependency|llm-pi-ai:)/.test(message))
       failure.reason=message.split('\n')[0].slice(0,200);
     failed = true;
     retryAfter = Date.now() + 3000;

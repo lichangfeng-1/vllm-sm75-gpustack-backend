@@ -84,3 +84,5 @@ PARENT=vllm-sm75-gpustack:v0.1.7-beta2-v13-opt15 IMAGE=vllm-sm75-gpustack:v0.1.7
 - `SEED-MANIFEST.json` 是上游种子身份记录（上游文件哈希），不随本地补丁更新；运行时只读 `manifest.json` 的 `original_ui`。
 - `shape` 规则使用题目的期望行列签名（不含数值）做候选筛选；数值判定完全独立，不用期望值放水。
 - 显式标记只在模型主动带 `sql` 时生效；不带时走 shape，带错时记日志并回退 shape。
+
+> **2026-12-25 更新**：本文件与数据卷实跑版对齐（本文件 sha `626e3917…`；本地版为其超集，保留本地增补并追加说明）。sql 其余文件与数据卷实跑版一致（manifest `60001e40…`、SEED-MANIFEST `09605757…`、sql_benchmark.html `75da4f09…`）。

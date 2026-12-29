@@ -1,3 +1,4 @@
+import { benchmarkRecordName } from './cards-ui.js';
 const states={pending:'待测试',running:'正在测试',cancelling:'正在停止',completed:'已完成',cancelled:'已取消',failed:'存在执行错误',interrupted:'已中断',partial:'部分复测'};
 const results={pass:'通过',partial:'部分得分',fail:'未通过',error:'执行异常',cancelled:'已取消',running:'正在测试',missing:'未测'};
 const defaultRequestTimeout=300;
@@ -27,8 +28,10 @@ const duration=value=>!Number.isFinite(value)?'—':value<60000?(value/1000).toF
 function node(tag,text,attributes={}){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);for(const[k,v]of Object.entries(attributes))n.setAttribute(k,String(v));return n;}
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
 function parameters(report){const o=report?.options;if(!o)return '题包默认';return [o.presetName,o.thinking==='on'?'思考开启':o.thinking==='off'?'思考关闭':'默认思考',o.generation?.temperature!==undefined?'温度 '+o.generation.temperature:null,o.generation?.thinking_token_budget?'预算 '+o.generation.thinking_token_budget:null].filter(Boolean).join(' · ');}
-export function mountBenchLocal({api,run}) {
+export function mountBenchLocal({api,run,getCardId}) {
   const $=id=>document.getElementById(id),root=$('benchLocalPanel');if(!root)return {refresh:async()=>{}};
+  // PANEL-v32 §B：选卡 id 由面板外壳统一提供（测试页顶部配置卡片下拉）。
+  const cardIdNow=()=>String(typeof getCardId==='function'?(getCardId()||''):'').trim();
   let data=null,selected=new Set(),selectionReady=false,record=null,selectedId='',detailCase=null;
   let loading=false,loadError=false,revision='',sequence=0,presetSignature='',catalogSignature='',savedView=null;const reports=new Map();
   try{savedView=JSON.parse(localStorage.getItem('sm75-benchlocal-native-view')||'null');}catch{}
@@ -38,32 +41,27 @@ export function mountBenchLocal({api,run}) {
   function project(value){if(!Object.hasOwn(panels,value))value='benchlocal';for(const[k,p]of Object.entries(panels))if(p)p.hidden=k!==value;for(const button of projectButtons)button.setAttribute('aria-selected',String(button.dataset.benchmarkProject===value));try{localStorage.setItem('sm75-model-test-project',value);}catch{}if(value==='benchlocal')void refresh();}
   for(const button of projectButtons)button.onclick=()=>project(button.dataset.benchmarkProject);
   const fields=[...root.querySelectorAll('[data-bl-param]')];
-  function customApi(){
-    if(!$('blCustomApi').checked)return null;
-    const url=$('blApiUrl').value.trim(),key=$('blApiKey').value,model=$('blApiModel').value.trim();
-    if(!url||!model)throw Error('自定义 API 需要填写 API 地址和模型名称');
-    return {enabled:true,url,key,model};
-  }
+  // PANEL-v32 §B/§H：测试页屏蔽手填 API —— 3 个测试统一用配置卡片，不再读取 #blCustomApi/#blApiUrl/#blApiKey/#blApiModel。
+  function customApi(){return null;}
   function paintCurrentModel(){
     if(!data)return;
-    $('blCurrentModel').textContent=$('blCustomApi').checked
-      ?('当前模型：'+($('blApiModel').value.trim()||'自定义 API（待填写）'))
-      :(data.currentModel.running?'当前模型：'+data.currentModel.modelName+' · 名称、API 与凭据自动读取':data.currentModel.loading?'模型正在加载，完成后可以开始评测':'请先在运行配置中启动模型');
+    const c=data.currentModel||{};
+    $('blCurrentModel').textContent=c.available===false
+      ?(c.message||'未配置：去设置→模型接入填写')
+      :(c.running||c.available?'当前模型：'+c.modelName+' · 来自配置卡片'+(data.note?' · 备注：'+data.note:''):'请先在运行配置中启动模型');
   }
   $('blApiProbe').onclick=run(async()=>{
-    const url=$('blApiUrl').value.trim(),key=$('blApiKey').value;
-    if(!url)throw Error('请填写 API 地址');
-    $('blApiStatus').textContent='正在连接…';
+    const cid=cardIdNow();
+    $('blApiStatus').textContent='正在连接配置卡片…';
     try{
-      const result=await api('/console-api/benchlocal/models',{url,key});
+      const result=await api('/console-api/benchlocal/models',cid?{card_id:cid}:{});
       const models=Array.isArray(result.models)?result.models:[];
       $('blApiModels').replaceChildren(...models.map(id=>node('option',undefined,{value:id})));
-      if(!$('blApiModel').value&&models[0])$('blApiModel').value=models[0];
-      $('blApiStatus').textContent=models.length?'连接成功，发现 '+models.length+' 个模型':'连接成功，但没有模型列表；请手填模型名称';
+      const want=String(data?.currentModel?.modelName||'');
+      $('blApiStatus').textContent=models.length?('连接成功，发现 '+models.length+' 个模型'+(want?(models.includes(want)?'；当前模型 '+want+' 在列表中':'；当前模型 '+want+' 不在列表中'):'')):'连接成功，但没有模型列表';
       paintCurrentModel();
     }catch(error){$('blApiStatus').textContent=error.message;throw error;}
   });
-  $('blCustomApi').onchange=()=>{if($('blCustomApi').checked)$('blCustomApiPanel').open=true;paintCurrentModel();};
   function readOptions(){
     const value={thinking:$('blThinking').value,effort:$('blEffort').value,presetName:$('blPresetName').value.trim()||($('blPreset').value==='default'?'题包默认':'自定义')};
     for(const input of fields){if(!input.checkValidity())throw Error('请检查 '+input.parentElement.textContent.trim());if(input.value!=='')value[input.dataset.blParam]=Number(input.value);}
@@ -100,8 +98,7 @@ export function mountBenchLocal({api,run}) {
     for(const pack of packs){const input=root.querySelector('input[data-pack="'+pack.id+'"]');if(input){input.checked=selected.has(pack.id);input.closest('.bl-category').classList.toggle('selected',input.checked);}if(selected.has(pack.id))count+=pack.scenarioCount;}
     $('blSelectionCount').textContent=`已选 ${selected.size} 类 · ${count} 题`;
     const unavailable=[...selected].some(id=>data?.readiness?.[id]&&!data.readiness[id].ready);
-    const custom=$('blCustomApi').checked;
-    $('blRun').disabled=!!data?.activeId||!selected.size||(!custom&&!data?.currentModel?.running)||unavailable;
+    $('blRun').disabled=!!data?.activeId||!selected.size||!data?.currentModel?.running||unavailable;
     $('blStop').disabled=!data?.activeId;
     for(const[id,yes]of [['blSelectSix',selected.size===6&&packs.filter(p=>p.defaultSelected).every(p=>selected.has(p.id))],['blSelectAll',selected.size===packs.length],['blSelectNone',!selected.size]])$(id).setAttribute('aria-pressed',String(yes));
   }
@@ -117,7 +114,8 @@ export function mountBenchLocal({api,run}) {
     }paintSelection();
   }
   for(const[id,which]of [['blSelectSix','six'],['blSelectAll','all'],['blSelectNone','none']])$(id).onclick=()=>{selected=new Set((data?.packs||[]).filter(p=>which==='all'||which==='six'&&p.defaultSelected).map(p=>p.id));paintSelection();remember();if(!record)renderResults();};
-  function fillSelect(select,empty,value){const options=[node('option',empty,{value:''})];for(const item of data.jobs){options.push(node('option',`${new Date(item.created).toLocaleString()} · ${item.model.name} · ${item.options?.presetName||'默认'}${item.source==='imported'?' · 导入':''}${item.partialTest?' · 单题复测':''}`,{value:item.id}));}select.replaceChildren(...options);select.value=data.jobs.some(x=>x.id===value)?value:'';}
+  // PANEL-v32 §D：测试记录/对照名统一 `时间 · note · 题包`（note 空回退模型名；三测试同口径）。
+  function fillSelect(select,empty,value){const options=[node('option',empty,{value:''})];for(const item of data.jobs){const label=benchmarkRecordName({time:item.created,note:item.note||'',model:item.model?.name||'',suite:item.options?.presetName||'默认'})+`${item.source==='imported'?' · 导入':''}${item.partialTest?' · 单题复测':''}`;options.push(node('option',label,{value:item.id}));}select.replaceChildren(...options);select.value=data.jobs.some(x=>x.id===value)?value:'';}
   async function loadReport(id){if(!id)return null;if(reports.has(id))return reports.get(id);const row=await api('/console-api/benchlocal/result?id='+encodeURIComponent(id));reports.set(id,row);return row;}
   function compared(){const ids=[selectedId,$('blCompare').value,$('blCompareTwo').value].filter(Boolean);return [...new Set(ids)].map(id=>id===selectedId?record:reports.get(id)).filter(Boolean);}
   function overviewPacks(){return (data?.packs||[]).filter(p=>(record?.selection||[...selected]).includes(p.id));}
@@ -166,7 +164,7 @@ export function mountBenchLocal({api,run}) {
   function renderMatrix(){
     if(!data)return;const scroll=$('blMatrixScroll'),previous=scroll.scrollLeft,table=$('blMatrix');table.replaceChildren();
     const font=parseFloat(getComputedStyle(root).fontSize)||14,scale=font/16,first=Math.round(160*scale),score=Math.round(56*scale),cellWidth=Math.round(44*scale);
-    const resultWidth=(first+score+cellWidth*20)+'px';
+    const resultWidth='100%'; // W3/Q202：报告区靠左铺满（colgroup 保持 px 最小列宽：窄屏仍横向滚动/粘性列，宽屏列等比铺满）
     root.style.setProperty('--bl-result-width',resultWidth);scroll.style.setProperty('--bl-project-width',first+'px');table.style.width=resultWidth;
     const cols=node('colgroup');for(const w of[first,score,...Array(20).fill(cellWidth)]){const c=node('col');c.style.width=w+'px';cols.append(c);}table.append(cols);
     const head=node('thead'),tr=node('tr');tr.append(node('th','测试项目',{class:'bl-project',scope:'col'}),node('th','得分',{class:'bl-score',scope:'col'}),node('th','逐题结果 · 每排20题',{colspan:20,scope:'colgroup'}));head.append(tr);table.append(head);
@@ -214,7 +212,7 @@ export function mountBenchLocal({api,run}) {
   async function refresh(){
     if(loading||$('tests')?.hidden||$('benchLocalProject').hidden)return;loading=true;
     try{
-      data=await api('/console-api/benchlocal');if(loadError){$('blStatus').textContent='';loadError=false;}$('benchToggle-benchlocal').checked=data.enabled;root.hidden=!data.enabled;
+      data=await api('/console-api/benchlocal'+(cardIdNow()?'?card='+encodeURIComponent(cardIdNow()):''));if(loadError){$('blStatus').textContent='';loadError=false;}$('benchToggle-benchlocal').checked=data.enabled;root.hidden=!data.enabled;
       if(!selectionReady){selected=new Set(data.packs.filter(x=>x.defaultSelected).map(x=>x.id));try{const saved=JSON.parse(localStorage.getItem('sm75-benchlocal-native-preferences')||'null');if(saved){if(Array.isArray(saved.selected))selected=new Set(saved.selected.filter(id=>data.packs.some(x=>x.id===id)));setOptions(saved.options||{});}}catch{}selectionReady=true;}
       const ps=JSON.stringify(data.presets);if(ps!==presetSignature){presetSignature=ps;const before=$('blPreset').value;$('blPreset').replaceChildren(node('option','题包默认',{value:'default'}),node('option','自定义',{value:'custom'}),...data.presets.map(x=>node('option',x.name,{value:'saved:'+x.name})));$('blPreset').value=[...$('blPreset').options].some(o=>o.value===before)?before:'custom';}
       $('blCurrentModel').textContent='';paintCurrentModel();paintThinking();paintCatalog();
@@ -229,7 +227,7 @@ export function mountBenchLocal({api,run}) {
     }catch(error){loadError=true;$('blStatus').textContent=error.message||'能力评测暂时不可用';}finally{loading=false;}
   }
   $('benchToggle-benchlocal').onchange=run(async()=>{await api('/console-api/benchlocal',{enabled:$('benchToggle-benchlocal').checked});await refresh();});
-  async function start(body,useCustom=true){remember();$('blRun').disabled=true;$('blStatus').textContent='正在准备评测…';try{const custom=useCustom?customApi():null;const row=await api('/console-api/benchlocal/run',custom?{...body,api:custom}:body);reports.set(row.id,row);selectedId=row.id;record=row;revision='';data.activeId=row.id;renderResults();await refresh();rememberView();$('blStatus').textContent='';}catch(error){$('blStatus').textContent=error.message;throw error;}finally{paintSelection();}}
+  async function start(body,useCustom=true){remember();$('blRun').disabled=true;$('blStatus').textContent='正在准备评测…';try{const cid=cardIdNow();const row=await api('/console-api/benchlocal/run',{...body,...(cid?{card_id:cid}:{})});reports.set(row.id,row);selectedId=row.id;record=row;revision='';data.activeId=row.id;renderResults();await refresh();rememberView();$('blStatus').textContent='';}catch(error){$('blStatus').textContent=error.message;throw error;}finally{paintSelection();}}
   $('blRun').onclick=run(()=>start({packIds:[...selected],options:readOptions()}));
   $('blReplay').onclick=run(()=>start({replayId:selectedId},false));
   $('blStop').onclick=run(async()=>{if(data?.activeId)await api('/console-api/benchlocal/cancel',{id:data.activeId});await refresh();});

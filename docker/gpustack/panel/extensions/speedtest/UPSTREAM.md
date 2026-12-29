@@ -77,3 +77,5 @@
 - 新页新增 `llmPerfTestTaskType` 本地键；面板 `speedResetScript` 只清理 API 地址/密钥，不涉及该键。
 
 > **2026-10-29 补充**：final-v1 实际使用本地补丁页 [`panel-responsive/public/speedtest-v20261028.html`](../../../panel-responsive/public/speedtest-v20261028.html)（sha `cb05faa3…`）；配额安全与上传前缀见 [`UPSTREAM-v20261028.md`](../../../panel-responsive/public/UPSTREAM-v20261028.md)。本文件记录的是上游 v3.5 原样对齐，不是 final-v1 的实际入口。
+
+> **2026-12-25 更新**：本目录文件与 GPUStack 数据卷实跑版逐字节一致（backend html `0dafe1b8…`、backend py `7d2c3a0e…`、leaderboard `9fbed5db…`、manifest `b2676072…`、deps 180 件）；本文件保留本地增补记录并追加本行。旧快照见 `_archive-旧快照-20261225/`。

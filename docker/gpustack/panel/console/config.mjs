@@ -44,7 +44,8 @@ export function validateProfile(p) {
   if(!p.power)p.power={mode:'pstate',idleSeconds:1,util:5,confirm:60,low:8,high:16,poll:5,gpus:'0,1,2,3'};
   if(p.power){
     const q=p.power,m=q.mode||'pstate';
-    if(!['sleep','pstate'].includes(m))throw Error('电源模式无效');
+    if(m==='sleep')throw Error('电源 sleep 模式已随独立面板形态退役；请改用 pstate 或 off');
+    if(!['pstate','off'].includes(m))throw Error('电源模式无效');
     const num=(v,d,lo,hi,label)=>{const x=Number(v ?? d);if(!Number.isFinite(x)||x<lo||x>hi)throw Error(label+' 超出范围');return x;};
     p.power={mode:m,idleSeconds:num(q.idleSeconds??(q.idleMinutes!=null?q.idleMinutes*60:1),1,1,86400,'空闲时长（秒）'),util:num(q.util,5,0,100,'负载阈值'),confirm:num(q.confirm,60,0,600,'确认时长'),low:num(q.low,8,0,16,'P8 值'),high:num(q.high,16,0,16,'高态值'),poll:num(q.poll,5,1,60,'轮询间隔'),gpus:typeof q.gpus==='string'&&/^[0-9,]+$/.test(q.gpus)?q.gpus:'0,1,2,3'};
     if(p.power.low===0&&p.power.high===0)throw Error('P8/高态不能同时为 0（会钉在 645MHz）');

@@ -8,12 +8,12 @@ import os
 # experimental historical script; legacy default only as fallback
 def _engine_base():
     if len(sys.argv) > 1 and sys.argv[1].strip():
-        return "http://%s:%s" % (os.environ.get("SM75_ENGINE_HOST") or "172.17.100.10", sys.argv[1].strip())
+        return "http://%s:%s" % (os.environ.get("SM75_ENGINE_HOST") or "127.0.0.1", sys.argv[1].strip())
     url = os.environ.get("SM75_ENGINE_URL", "").strip().rstrip("/")
     if url:
         return url
     port = os.environ.get("SM75_ENGINE_PORT") or "40000"
-    return "http://%s:%s" % (os.environ.get("SM75_ENGINE_HOST") or "172.17.100.10", port)
+    return "http://%s:%s" % (os.environ.get("SM75_ENGINE_HOST") or "127.0.0.1", port)
 
 API = _engine_base() + "/v1/chat/completions"
 METRICS = _engine_base() + "/metrics"

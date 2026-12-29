@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# mock nvidia-smi（测试专用）：固定打印 util=0（视为空闲），绝不触真实 GPU。
+echo "0"

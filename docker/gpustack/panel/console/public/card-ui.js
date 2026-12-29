@@ -54,7 +54,7 @@ const reserved=new Set([...Object.values(flags), ...Object.values(switches), '--
   '--max-num-seqs','--compilation-config','--speculative-config','--kv-transfer-config',
   '--kv-offloading-backend','--prefix-cache-eviction','--prefix-cache-leaf-idle-seconds',
   '--prefill-cost-coefficients','--auto-sleep-idle-timeout','--api-key','--model','--host','--port']);
-const layoutKeys=['VLLM_KV_CACHE_LAYOUT','VLLM_SM75_QSA_FLASHINFER_PREFILL','SM75_FP8_WINDOWS','SM75_FOUR_WAY_PREFILL','SM75_FIT_FP8_PER_SEQ','VLLM_GPU_SYNC_CHECK'];
+const layoutKeys=['VLLM_KV_CACHE_LAYOUT','VLLM_GPU_SYNC_CHECK'];
 function normPower(p) {
   const q=p?.power||{};
   const idle=q.idleSeconds??(q.idleMinutes!=null?q.idleMinutes*60:powerDefaults.idleSeconds);
@@ -197,7 +197,7 @@ export function materialize(templates,card,saved,state) {
     if(v===''||!Number.isFinite(x)||x<lo||x>hi||(intOnly&&!Number.isSafeInteger(x))) throw Error(label+' 超出范围（'+lo+'–'+hi+'）');
     return x;
   };
-  if(!['pstate','sleep'].includes(out.power.mode)) throw Error('电源模式无效');
+  if(!['pstate','off'].includes(out.power.mode)) throw Error('电源模式无效');
   out.power={
     mode:out.power.mode,
     idleSeconds:pNum(out.power.idleSeconds,1,86400,captions.powerIdle,true),
@@ -210,13 +210,9 @@ export function materialize(templates,card,saved,state) {
   };
   if(!/^[0-9]+(,[0-9]+)*$/.test(out.power.gpus)) throw Error('管理 GPU 格式无效，例如 0,1,2,3');
   if(out.power.low===0 && out.power.high===0) throw Error('P8/高态不能同时为 0（会钉在 645MHz）');
-  if(out.power.mode==='sleep'){
-    if(cache==='lmcache') throw Error('请先将电源模式改为常驻 P-State；LMCache 暂不支持释放显存的休眠。');
-    const mins=pNum(Object.hasOwn(params,'sleepIdle')?params.sleepIdle:fieldValues(saved).sleepIdle,1,1440,captions.sleepIdle,true);
-    out.args=setArg(out.args,'--auto-sleep-idle-timeout',mins*60);
-  }else if(has(out.args,'--auto-sleep-idle-timeout')){
+  // sleep 模式已退役（上方白名单仅 pstate|off）；不再写休眠参数，残留的自动休眠参数归零。
+  if(has(out.args,'--auto-sleep-idle-timeout'))
     out.args=setArg(out.args,'--auto-sleep-idle-timeout',0);
-  }
   if(!next.defaultDraftModel) delete out.defaultDraftModel;
   const extraEnv={...saved.env};
   for(const key of layoutKeys) delete extraEnv[key];
@@ -325,7 +321,7 @@ function facts(profile, runtime=null, models=[]) {
   let s;
   try { s=fieldValues(profile); } catch {return esc(profile.name||profile.id);}
   const independent = s.seqs>1 && s.context===-1 &&
-    (s.kv==='nvfp4' || profile.env?.SM75_FIT_FP8_PER_SEQ==='1');
+    s.kv==='nvfp4';
   const limit = runtime ? runtime.maxModelLen : s.context;
   const native=nativeLimit(profile,models);
   return '<b>'+esc(s.weight.toUpperCase())+' 权重 · '+esc(s.kv.toUpperCase())+' KV</b>'+
@@ -449,11 +445,11 @@ export function mountCards(document,{api,reload,openPersonal,guard,notify,canRes
     if(cache==='lmcache') ui+='<p>LMCache · 实验性配置。磁盘留空时不落盘，应用时检查端口与容量。</p>';
     const pMode=val('powerMode')||'pstate';
     ui+='<h4>电源与省电（pstated）</h4><div class="rc-fields">'+
-      field('powerMode',list('powerMode',[['pstate','常驻 P-State（空闲 P8 / 负载回 16）'],['sleep','自动休眠（exit，可选）']],pMode))+
+      field('powerMode',list('powerMode',[['pstate','常驻 P-State（空闲 P8 / 负载回 16）'],['off','关闭 P-State 监督器（不自动 P8）']],pMode))+
       (pMode==='pstate'
         ? ['powerIdle','powerUtil','powerConfirm','powerLow','powerHigh','powerPoll'].map(num).join('')+
           field('powerGpus',input('powerGpus',val('powerGpus'),'text'))
-        : num('sleepIdle'))+'</div>';
+        : '')+'</div>';
     ui+=field('extra','<textarea rows="3" spellcheck="false" aria-label="扩展参数" data-field="extra">'+esc(manual.extra??'[]')+'</textarea>')+
       '<small>按 JSON 数组填写额外启动参数，例如 ["--seed","42"]。专用字段请在上方调整。</small>'+
       '<div class="rc-row">'+list('source',[['','载入旧档参数…'],...templates.filter(t=>identify(t)===selected.id).map(t=>[t.id,t.name])],'')+btn('export','导出当前草稿')+'</div></details>';

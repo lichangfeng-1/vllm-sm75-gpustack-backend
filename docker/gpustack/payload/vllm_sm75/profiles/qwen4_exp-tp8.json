@@ -12,7 +12,7 @@
     "pending": ["windowD:E1", "windowD:E2"],
     "notes": {
       "launch.decode_context_parallel_size": "4 = adopted DCP4 (row 101 in service, DCP4+EP kept); r27win aligns declared launch with actual so SM75_CONFIG_LAUNCH_DIFF stays silent",
-      "params.gemv_m1_plans": "C02 7-shape table from window G dev-time microbench (raw/out-c02-gemv-dev-result-20261219.json, pass_dev_plans); user decision 2026-12-19 morning: use all 7 shapes. Known: greedy p_c divergence on 2176x2048/2048x64 (L2 != 0) — accepted by user ruling; config.py builtin default stays at the original 3 shapes"
+      "params.gemv_m1_plans": "7-shape GEMV M=1 plan table (2176x2048 and 2048x64 are the two L2-nonzero shapes, retained by explicit decision; config.py builtin default stays at the original 3 shapes)"
     }
   },
   "items": {

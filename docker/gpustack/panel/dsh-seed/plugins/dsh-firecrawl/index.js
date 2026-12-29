@@ -26,6 +26,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import z from '@deepseek-ai/schemastery'
 
 /** Plugin name. */
 export const name = 'firecrawl'
@@ -33,7 +34,19 @@ export const name = 'firecrawl'
 /** Services used by this plugin: tool registry plus the web search seam. */
 export const inject = ['tools', 'web']
 
-const USER_AGENT = 'dsh-firecrawl/1.2.0'
+/** Plugin config schema. Volatile fields are editable from the Plugins page. */
+export const Config = z.object({
+	apiUrl: z.string().description('Firecrawl 根地址；留空回退环境变量 FIRECRAWL_URL').volatile(),
+	apiKey: z.string().role('secret').volatile(),
+	timeout: z.number().min(1).default(30000).volatile(),
+	crawlTimeout: z.number().min(1).default(120000).volatile(),
+	pollInterval: z.number().min(1).default(2000).volatile(),
+	// Ordinary (non-volatile) field: pinned by the `web` row searchProvider; edit only in YAML.
+	providerId: z.string().default('firecrawl'),
+	maxSnippetChars: z.number().min(1).default(600).volatile(),
+})
+
+const USER_AGENT = 'dsh-firecrawl/1.3.0'
 
 const DEFAULTS = {
 	timeout: 30000,
@@ -114,17 +127,22 @@ function env(name) {
 	}
 }
 
+/** Read a Volatile<T> reference or a plain config value. */
+function uv(value) {
+	return value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+}
+
 /** Collapse the raw row config into fully defaulted settings. */
 function resolveSettings(config) {
 	const source = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
 	return {
-		apiUrl: normalizeApiUrl(source.apiUrl) || normalizeApiUrl(env('FIRECRAWL_URL')) || '',
-		apiKey: text(source.apiKey) ?? text(env('FIRECRAWL_API_KEY')) ?? '',
-		timeout: Math.round(positiveNumber(source.timeout, DEFAULTS.timeout)),
-		crawlTimeout: Math.round(positiveNumber(source.crawlTimeout, DEFAULTS.crawlTimeout)),
-		pollInterval: Math.round(positiveNumber(source.pollInterval, DEFAULTS.pollInterval)),
-		providerId: text(source.providerId) ?? DEFAULTS.providerId,
-		maxSnippetChars: Math.round(positiveNumber(source.maxSnippetChars, DEFAULTS.maxSnippetChars)),
+		apiUrl: normalizeApiUrl(uv(source.apiUrl)) || normalizeApiUrl(env('FIRECRAWL_URL')) || '',
+		apiKey: text(uv(source.apiKey)) ?? text(env('FIRECRAWL_API_KEY')) ?? '',
+		timeout: Math.round(positiveNumber(uv(source.timeout), DEFAULTS.timeout)),
+		crawlTimeout: Math.round(positiveNumber(uv(source.crawlTimeout), DEFAULTS.crawlTimeout)),
+		pollInterval: Math.round(positiveNumber(uv(source.pollInterval), DEFAULTS.pollInterval)),
+		providerId: text(uv(source.providerId)) ?? DEFAULTS.providerId,
+		maxSnippetChars: Math.round(positiveNumber(uv(source.maxSnippetChars), DEFAULTS.maxSnippetChars)),
 	}
 }
 
@@ -317,27 +335,27 @@ function formatScrapeResult(result) {
 
 /** The Firecrawl-backed web search provider registered into `ctx.web`. */
 export class FirecrawlSearchProvider {
-	settings
+	getSettings
 
 	logger
 
 	/** Registry key; the seam selects this provider for `searchProvider`. */
 	get id() {
-		return this.settings.providerId
+		return this.getSettings().providerId
 	}
 
 	/**
-	 * @param {object} settings - fully resolved row settings, snapshotted at activation.
+	 * @param {() => object} getSettings - reads the current row settings on each call.
 	 * @param {object} [logger] - scoped plugin logger.
 	 */
-	constructor(settings, logger) {
-		this.settings = settings
+	constructor(getSettings, logger) {
+		this.getSettings = getSettings
 		this.logger = logger
 	}
 
 	/** Cheap local usability check: a parseable endpoint and nothing else. */
 	available() {
-		return this.settings.apiUrl.length > 0
+		return this.getSettings().apiUrl.length > 0
 	}
 
 	/**
@@ -346,12 +364,12 @@ export class FirecrawlSearchProvider {
 	 * @param {AbortSignal} [signal] - caller cancellation.
 	 */
 	async search(request, signal) {
-		const settings = this.settings
+		const settings = this.getSettings()
 		const query = text(request?.query)
 		if (query === void 0) {
 			throw await seamError('Firecrawl search received an empty query.', 'WEB_PROVIDER_ERROR')
 		}
-		if (!this.available()) {
+		if (settings.apiUrl.length === 0) {
 			throw await seamError(
 				'Firecrawl search has no usable apiUrl. Set "apiUrl" on the firecrawl row config (for example http://127.0.0.1:3002).',
 				'WEB_PROVIDER_UNAVAILABLE',
@@ -381,27 +399,27 @@ export class FirecrawlSearchProvider {
  * plain HTTP fetch backend cannot read; each call consumes Firecrawl credits.
  */
 export class FirecrawlFetchProvider {
-	settings
+	getSettings
 
 	logger
 
 	/** Registry key; the seam selects this provider for `fetchProvider`. */
 	get id() {
-		return this.settings.providerId
+		return this.getSettings().providerId
 	}
 
 	/**
-	 * @param {object} settings - fully resolved row settings, snapshotted at activation.
+	 * @param {() => object} getSettings - reads the current row settings on each call.
 	 * @param {object} [logger] - scoped plugin logger.
 	 */
-	constructor(settings, logger) {
-		this.settings = settings
+	constructor(getSettings, logger) {
+		this.getSettings = getSettings
 		this.logger = logger
 	}
 
 	/** Cheap local usability check: a parseable endpoint and nothing else. */
 	available() {
-		return this.settings.apiUrl.length > 0
+		return this.getSettings().apiUrl.length > 0
 	}
 
 	/**
@@ -410,12 +428,12 @@ export class FirecrawlFetchProvider {
 	 * @param {AbortSignal} [signal] - caller cancellation.
 	 */
 	async fetch(request, signal) {
-		const settings = this.settings
+		const settings = this.getSettings()
 		const url = httpUrl(request?.url)
 		if (url === void 0) {
 			throw await seamError('Firecrawl fetch received an empty or non-http(s) URL.', 'WEB_PROVIDER_ERROR')
 		}
-		if (!this.available()) {
+		if (settings.apiUrl.length === 0) {
 			throw await seamError(
 				'Firecrawl fetch has no usable apiUrl. Set "apiUrl" on the firecrawl row config (for example http://127.0.0.1:3002).',
 				'WEB_PROVIDER_UNAVAILABLE',
@@ -440,12 +458,13 @@ export class FirecrawlFetchProvider {
  * @param {object} config - Plugin configuration
  */
 export function apply(ctx, config) {
-	const settings = resolveSettings(config)
+	const readSettings = () => resolveSettings(config)
+	const initial = readSettings()
 	const logger = typeof ctx.logger === 'function' ? ctx.logger('firecrawl') : void 0
-	if (settings.apiUrl.length === 0) {
+	if (initial.apiUrl.length === 0) {
 		logger?.warn?.('Firecrawl tools and provider will report unavailability: no usable apiUrl. Set "apiUrl" on the firecrawl row config.')
 	} else {
-		logger?.info?.(`Firecrawl instance configured at ${settings.apiUrl} (search provider id=${settings.providerId})`)
+		logger?.info?.(`Firecrawl instance configured at ${initial.apiUrl} (search provider id=${initial.providerId})`)
 	}
 
 	// Register search tool
@@ -472,6 +491,7 @@ export function apply(ctx, config) {
 			render: (_args, value) => [{ type: 'text', text: value }]
 		},
 		async execute(args, exec) {
+			const settings = readSettings()
 			const { query, limit, timeRange } = args
 			if (!settings.apiUrl) {
 				return 'Firecrawl search is unavailable: no usable apiUrl is configured on the firecrawl plugin row.'
@@ -510,6 +530,7 @@ export function apply(ctx, config) {
 			render: (_args, value) => [{ type: 'text', text: value }]
 		},
 		async execute(args, exec) {
+			const settings = readSettings()
 			const { url, formats = ['markdown'], onlyMainContent = true, waitFor } = args
 
 			const body = {
@@ -561,6 +582,7 @@ export function apply(ctx, config) {
 			render: (_args, value) => [{ type: 'text', text: value }]
 		},
 		async execute(args, exec) {
+			const settings = readSettings()
 			const {
 				url,
 				maxPages = 10,
@@ -679,6 +701,7 @@ export function apply(ctx, config) {
 			render: (_args, value) => [{ type: 'text', text: value }]
 		},
 		async execute(args, exec) {
+			const settings = readSettings()
 			const { url, includePaths, excludePaths, limit = 100 } = args
 
 			const body = { url, limit }
@@ -707,8 +730,8 @@ export function apply(ctx, config) {
 	}))
 
 	// Register the web-seam search provider so `web_search` can be pinned to Firecrawl.
-	ctx.web.registerSearchProvider(new FirecrawlSearchProvider(settings, logger))
+	ctx.web.registerSearchProvider(new FirecrawlSearchProvider(readSettings, logger))
 
 	// Register the web-seam fetch provider so `web_fetch` can be pinned to Firecrawl.
-	ctx.web.registerFetchProvider(new FirecrawlFetchProvider(settings, logger))
+	ctx.web.registerFetchProvider(new FirecrawlFetchProvider(readSettings, logger))
 }

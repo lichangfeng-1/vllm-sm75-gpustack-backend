@@ -182,11 +182,6 @@ function sourceId(c, r) {
   return `${Q4}-${r.weight}-tp4-${method}-${size}`;
 }
 
-function fitFP8(c, s) {
-  return c.model === "qwen4" && s.weight === "nvfp4" && s.method === "dflash"
-    && s.seqs === 4 && s.kv === "fp8" && s.context === -1;
-}
-
 export function resolveCard(templates, cardId, selection = {}) {
   const c = definition(cardId);
   const reason = conflict(cardId, selection);
@@ -210,14 +205,7 @@ export function resolveCard(templates, cardId, selection = {}) {
   put(a, "--long-prefill-token-threshold", threshold === 0 ? null : threshold);
 
   const env = profile.env ??= {};
-  for (const key of ["SM75_FP8_WINDOWS", "SM75_FOUR_WAY_PREFILL", "SM75_FIT_FP8_PER_SEQ"])
-    delete env[key];
-  if (fourWay(c, r)) {
-    env.SM75_FP8_WINDOWS = "1";
-    env.SM75_FOUR_WAY_PREFILL = "1";
-    if (r.weight === "nvfp4") env.VLLM_GPU_SYNC_CHECK = "error";
-  }
-  if (fitFP8(c, {...r, kv: r.resolvedKV, context})) env.SM75_FIT_FP8_PER_SEQ = "1";
+  if (fourWay(c, r) && r.weight === "nvfp4") env.VLLM_GPU_SYNC_CHECK = "error";
 
   if (r.method === "none") {
     put(a, "--speculative-config", null);
@@ -321,8 +309,6 @@ export function validateCard(profile) {
         throw Error("草稿需使用 FP16 KV、TRITON_ATTN 和对应方法的采样方式");
     }
   }
-  if (!fourWay(c, s) && (env.SM75_FOUR_WAY_PREFILL === "1" || env.SM75_FP8_WINDOWS === "1"))
-    throw Error("四路预填充开关与当前模型、解码方式或并发数不匹配");
   if (s.kv === "nvfp4" || fourWay(c, s)) {
     if (tp !== 4 || pcp !== 1 || dcp !== 2 || pp !== 1 || s.draftTokens !== 7
         || !["half","float16"].includes(arg(a, "--dtype")))
@@ -337,9 +323,6 @@ export function validateCard(profile) {
     if (!["auto", "fp16"].includes(dotted ?? attention?.indexer_kv_dtype ?? "auto"))
       throw Error("SM75 的 Qwen4 Indexer KV 仅支持 FP16");
   }
-  if (fitFP8(c, s) !== (env.SM75_FIT_FP8_PER_SEQ === "1"))
-    throw Error("FP8 独立拟合开关与权重、并发或上下文不一致");
-
   const transfer = parseObject(arg(a, "--kv-transfer-config"), "--kv-transfer-config");
   const backend = arg(a, "--kv-offloading-backend");
   const nativeArgs = backend || s.cpuGiB != null;

@@ -102,6 +102,24 @@ export function applyBranding(base = "/opt/harness/node_modules", consoleRoot = 
       + source.slice(eol);
   }
   fs.writeFileSync(llm, source);
+
+  // v27-④ 文案口径统一（A38/A39 既有口径，用户 2026-12-28 批）：插件页区题「已安装插件」→「本地插件」；
+  // 账号菜单「设置」→「通用设置」。锚＝zh 字面量（i18n 各语言独立，仅动中文块）；
+  // fail-closed：native+patched 总数≠1 即抛；已打过则跳过（幂等，随 install-native-plugins 启动重放）。
+  const uiCopyPatches = [
+    ["dsh-client-ui-plugin-manager", "bundlesTitle:`已安装插件`", "bundlesTitle:`本地插件`"],
+    ["dsh-client-ui-settings-account", "settings:`设置`", "settings:`通用设置`"],
+  ];
+  for (const [name, from, to] of uiCopyPatches) {
+    const file = path.join(pkg(name), "lib/client.js");
+    if (!fs.existsSync(file)) throw Error(`Harness copy anchor file missing: ${name}`);
+    const copySource = fs.readFileSync(file, "utf8");
+    const nativeCount = copySource.split(from).length - 1;
+    const patchedCount = copySource.split(to).length - 1;
+    if (nativeCount + patchedCount !== 1)
+      throw Error(`Harness copy anchor changed (${name}): native=${nativeCount} patched=${patchedCount}`);
+    if (nativeCount === 1) fs.writeFileSync(file, copySource.replace(from, to));
+  }
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))

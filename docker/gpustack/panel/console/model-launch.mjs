@@ -76,13 +76,13 @@ export function createModelDraft(model, source, {settings, cards = [], preset = 
   else if (preset === 'multi-user') args = setArg(args, '--max-num-seqs', 16);
   else if (preset === 'coding') args = setArg(args, '--max-num-seqs', 8);
   else if (!['default','custom'].includes(preset)) throw Error('场景模板不存在');
-  const fromNext=source?.modelFamily==='qwen4_exp' || source?.env?.VLLM_SM75_QSA_FP8_MAIN_KV!==undefined;
+  const fromNext=source?.modelFamily==='qwen4_exp';
   if(source && !same && fromNext) {
     for(const flag of ['--engram-config','--enable-expert-parallel','--enable-ep-weight-filter','--language-model-only','--cpu-offload-params']) args=setArg(args,flag,null);
   }
   const env = Object.fromEntries(Object.entries(source?.env || {}).filter(([key]) =>
-    (key === 'VLLM_SM75_NEXT_MIXED_TOKEN_BUDGET' || !/key|token|secret|password|authorization/i.test(key)) &&
-    !(!same && fromNext && /^(VLLM_SM75_QSA_|VLLM_SM75_NEXT_|VLLM_SPARSE_INDEXER_|VLLM_SM75_QWEN38_)/.test(key))));
+    !/key|token|secret|password|authorization/i.test(key) &&
+    !(!same && fromNext && /^(VLLM_SM75_NEXT_|VLLM_SPARSE_INDEXER_|VLLM_SM75_QWEN38_)/.test(key))));
   const profile = {id:'personal-'+crypto.randomUUID().slice(0,12),name:model.name+' · '+({'single-long':'单人长上下文','multi-user':'多人并发',coding:'Coding',custom:'自定义',default:'默认'}[preset]),
     format:model.format, backend:standalone?'native':(source?.backend || 'docker'), port:8000,
     cacheRoot:settings.cacheRoot, args, env, binds:same ? structuredClone(source?.binds || []) : [],

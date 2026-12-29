@@ -1,0 +1,35 @@
+# sm75-firecrawl-nuq-postgres:17 — offline build (Q90-IMPL-S2, 2026-12-27)
+# Derived from firecrawl-latest/apps/nuq-postgres/Dockerfile
+#   (upstream HEAD f9f78beab42ab2d645514b072b978137822a5146)
+# Offline changes vs upstream:
+#   - `apt-get update && apt-get install postgresql-17-cron` replaced by prefetched debs
+#     (`apt-get --download-only` closure in offline/firecrawl/debs-nuq-postgres/)
+#   - `ARG PG_MAJOR` re-declared inside the stage so `RUN` sees ${PG_MAJOR}
+#   - conf patch / nuq.sql COPY unchanged
+# Offline build command (see scripts/build-offline-v1.sh):
+#   DOCKER_BUILDKIT=1 docker build --network=none \
+#     --build-context offline=<Q90_WORK>/offline/firecrawl \
+#     -f <panel>/firecrawl/Dockerfile.nuq-postgres.offline \
+#     -t sm75-firecrawl-nuq-postgres:17 \
+#     <Q90_WORK>/src/firecrawl/apps/nuq-postgres
+
+ARG PG_MAJOR=17
+FROM postgres:${PG_MAJOR}
+ARG PG_MAJOR=17
+
+# Install pg_cron for the specified Postgres major version (from prefetched debs)
+COPY --from=offline debs-nuq-postgres/ /tmp/debs/
+RUN set -eux; \
+    dpkg --unpack /tmp/debs/*.deb; \
+    dpkg --configure -a; \
+    rm -rf /tmp/debs
+
+# Ensure pg_cron is preloaded on first startup by modifying the initdb template
+# This must be set before the first server start (init scripts run after start)
+RUN set -eux; \
+    conf_sample="/usr/share/postgresql/${PG_MAJOR}/postgresql.conf.sample"; \
+    sed -ri "s/^#?shared_preload_libraries\s*=.*/shared_preload_libraries = 'pg_cron'/" "$conf_sample"; \
+    printf "\n# Added for pg_cron\ncron.database_name = 'postgres'\n" >> "$conf_sample"
+
+# Copy nuq.sql so it is executed as part of the initdb sequence
+COPY nuq.sql /docker-entrypoint-initdb.d/010-nuq.sql

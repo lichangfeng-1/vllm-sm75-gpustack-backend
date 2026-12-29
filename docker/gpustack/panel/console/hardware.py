@@ -1,4 +1,8 @@
-"""Passive NVML sampling: never imports a CUDA framework or creates a context."""
+"""Passive NVML sampling: never imports a CUDA framework or creates a context.
+
+Q115-① (2026-12-27): 自 sm75-panel:v24 起 server.mjs 本机兜底改调 hardware.mjs（上游 v0.2.1
+移植版，纯 Node），本文件保留为旧件不再被调用；如新链路异常可用 `python3 hardware.py --p2p` 手动比对。
+"""
 import json
 import sys
 import time

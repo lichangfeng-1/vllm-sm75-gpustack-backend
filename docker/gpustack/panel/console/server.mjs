@@ -4,20 +4,28 @@ import {thinkingCapabilities,normalizeOptions,digest} from './benchlocal-contrac
 import {preflightCpuKV} from './cpu-kv-resources.mjs';
 import {inferenceProfiles} from './inference-profiles.mjs';
 import {applyRuntimeEnvironment, hasRuntimeOverrides} from './runtime-settings.mjs';
-import {waitForEngine,resolvedWindow} from './engine-ready.mjs';
+import {resolvedWindow} from './engine-ready.mjs';
 import {modelFormat, createModelDraft, preflightModel, profileModelRoles, catalogModelRole} from './model-launch.mjs';
 import {ManagedLMCache, preflightLMCache, lmcachePlan, lmcacheEnvironment, terminateLMCacheProcess} from './lmcache-runtime.mjs';
 import {modelContext, retargetContextModel, argValue} from './public/context-config.js';
 import { harnessVersion } from "./apply-branding.mjs";
 import { harnessPath } from "./harness-config.mjs";
+import { repairOpenInAppClient } from "./native-shell.mjs";
 import { Attachments } from "./attachments.mjs";
 import { Auth, equalSecret } from "./auth.mjs";
-import { switchModel } from "./switch-model.mjs";
 import { validateSampling } from "./sampling.mjs";
 import { modelSamplingDefaults } from "./sampling-defaults.mjs";
 import { deleteModelFiles } from "./model-delete.mjs";
 import { OriginalTests, injectFrameAppearance } from "./original-tests.mjs";
-import { chatConfig } from "./chat-config.mjs";
+import { chatConfig, chatThinkingCapabilities, modelMediaLimits } from "./chat-config.mjs";
+import { readHardware } from "./hardware.mjs";
+import { resolveChatTarget, connectionList, saveConnection, deleteConnection, probeConnection, connectionChatUrl, chatModelsResponse } from "./chat-models.mjs";
+import { publicState, setActiveDefault, setActiveCustom, restoreActiveDefault } from "./model-access.mjs";
+import { defaultAccessFromProbe, openAiRootUrl, openAiChatCompletionsUrl, benchModelContextFromTarget, targetUnavailableMessage } from "./model-access.mjs";
+// PANEL-v32 §A/§B/§C/§D：配置卡片（唯一增删改入口）＋监控引擎自动跟随默认卡。
+import { CARD_KIND, migrateConnectionsToCards, publicCard, listCards, defaultCard, saveCard, setDefaultCard, deleteCard, autoNoteCard, probeCardModels, resolveCardTarget, cardsPublicState } from "./model-cards.mjs";
+import { discoverEngineForCard } from "./engine-discovery.mjs";
+import { streamChat, openAiSseChunk } from "./llm-piai.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,6 +45,10 @@ import { Store, presets, applyPreset } from "./store.mjs";
 import { Standalone, writeHarnessFile } from "./standalone.mjs";
 import { searchModels } from "./model-search.mjs";
 import { JobLedger } from "./job-ledger.mjs";
+import { createEngineReport } from "./engine-report.mjs";
+import { onboardingInfo } from "./engine-onboarding.mjs";
+import { selectProbeFrame, listEngines, resolveEngine, requestedEngineId, liveSummaryFromProbe, hardwareFromProbe, powerFromProbe } from "./probe-summary.mjs";
+import { syncPanelExtensions } from "./panel-version.mjs";
 const exec = promisify(execFile),
   here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(
@@ -45,6 +57,38 @@ const root = path.resolve(
 const dshRoot = process.env.SM75_DSH_ROOT || "/dsh";
 fs.mkdirSync(root, { recursive: true, mode: 0o700 });
 const store = new Store(root);
+// W4 探针接收端：鉴权 env SM75_PROBE_TOKEN（与探针侧 SM75_PANEL_TOKEN 同值），last-known 落盘 root/probe-last/
+const engineReport = createEngineReport({ root, token: process.env.SM75_PROBE_TOKEN || "" });
+// PANEL-v32 §A：旧 model-connection → model-card 一次性迁移（幂等；旧记录原样保留不删）。
+try {
+  const migrated = migrateConnectionsToCards(store);
+  if (migrated.migrated) console.log("[model-cards] migrated " + migrated.migrated + " model-connection -> model-card");
+} catch (error) {
+  console.error("[model-cards] migration failed:", error.message);
+}
+// W6a：顶栏/每卡优先探针帧；无探针数据返回 null → 旧路径原样不变。
+// Q75 MULTI-ENGINE：有引擎时取解析出的当前引擎（env → 唯一 → 第一引擎），不混用其它引擎帧。
+const probeSel = () => {
+  const state = engineReport.getState();
+  const resolved = resolveEngine(state, { env: process.env });
+  if (resolved.error) return null;
+  return selectProbeFrame(state, { engine_id: resolved.engine_id, env: process.env });
+};
+// Q75 MULTI-ENGINE：当前请求的引擎解析（body.engine_id > ?engine= > header x-sm75-engine > env > 唯一 > 第一引擎）。
+// 显式指定不存在 → error="unknown_engine"（路由 404/400，不回退其它引擎）；无任何引擎上报 → error="no_engine"（旧本机兜底路径）。
+function requestEngine(req, payload) {
+  const state = engineReport.getState();
+  const requested = requestedEngineId(req, payload);
+  const resolved = resolveEngine(state, { engine_id: requested || undefined, env: process.env });
+  return { state, requested, ...resolved };
+}
+function engineMetaOf(state, engine_id) {
+  return listEngines(state).find((e) => e.engine_id === engine_id) || null;
+}
+const probeFor = (engineId) =>
+  selectProbeFrame(engineReport.getState(), { engine_id: engineId, env: process.env });
+const unknownEngine = (res, eng) =>
+  json(res, { error: "engine_not_found", engine_id: eng.engine_id || null, engines: (eng.engines || []).map((e) => e.engine_id) }, 404);
 // SM75_EXTENSIONS enables baked test extensions on first boot; users can still
 // toggle them in the panel afterwards. SM75_EXTENSIONS_FORCE=1 additionally
 // re-enables an extension that was explicitly disabled (off by default).
@@ -57,6 +101,8 @@ const requestedExtensions = new Set(
 const forceExtensions =
   String(process.env.SM75_EXTENSIONS_FORCE || "") === "1";
 const bundledExtensions = path.join(path.dirname(here), "extensions");
+// W5 PANEL_VERSION 同步门：镜像版本变化时备份并刷新 root/extensions；无版本文件时 no-op。
+syncPanelExtensions({ root, bundledExtensions });
 for (const type of ["speedtest", "sql"]) {
   if (!requestedExtensions.has(type)) continue;
   const current = store.get("extension", type);
@@ -95,28 +141,33 @@ const auth = new Auth(root, {
     .filter(Boolean),
 });
 const key = auth.key;
+const externalEngineUrl = String(process.env.SM75_ENGINE_URL || "").trim().replace(/\/+$/, "");
 const accessFile = path.join(root, "api-access.json");
-if (!fs.existsSync(accessFile))
-  fs.writeFileSync(
-    accessFile,
-    JSON.stringify({
-      key: existingInstall ? key : crypto.randomBytes(32).toString("base64url"),
-    }),
-    { mode: 0o600, flag: "wx" },
-  );
-// Match standard Docker's credential setting once at startup. Subsequent
-// changes in the panel remain effective until the container restarts.
-if (process.env.VLLM_API_KEY) {
-  const suppliedKey = process.env.VLLM_API_KEY;
-  if (suppliedKey.length < 8 || suppliedKey.length > 512 || /[\s\x00-\x1f]/.test(suppliedKey))
-    throw Error("VLLM_API_KEY 需要 8–512 位且不含空白");
-  fs.writeFileSync(accessFile + '.tmp', JSON.stringify({key:suppliedKey}), {mode:0o600});
-  fs.renameSync(accessFile + '.tmp', accessFile);
+// T2.6：external（GPUStack 托管）形态下面板不对外供 OpenAI API、也不管理引擎 Key，
+// 不创建/改写 api-access.json；已存在的历史文件保留不删，端点由下方 external 守卫拒绝。
+if (!externalEngineUrl) {
+  if (!fs.existsSync(accessFile))
+    fs.writeFileSync(
+      accessFile,
+      JSON.stringify({
+        key: existingInstall ? key : crypto.randomBytes(32).toString("base64url"),
+      }),
+      { mode: 0o600, flag: "wx" },
+    );
+  // Match standard Docker's credential setting once at startup. Subsequent
+  // changes in the panel remain effective until the container restarts.
+  if (process.env.VLLM_API_KEY) {
+    const suppliedKey = process.env.VLLM_API_KEY;
+    if (suppliedKey.length < 8 || suppliedKey.length > 512 || /[\s\x00-\x1f]/.test(suppliedKey))
+      throw Error("VLLM_API_KEY 需要 8–512 位且不含空白");
+    fs.writeFileSync(accessFile + '.tmp', JSON.stringify({key:suppliedKey}), {mode:0o600});
+    fs.renameSync(accessFile + '.tmp', accessFile);
+  }
 }
 // GPUStack owns the engine process: the panel started by panel-sidecar.py must
 // observe that engine instead of launching one of its own.
 const externalEngine = (() => {
-  const url = String(process.env.SM75_ENGINE_URL || "").trim().replace(/\/+$/, "");
+  const url = externalEngineUrl;
   if (!url) return null;
   let args = [];
   try { args = JSON.parse(process.env.SM75_ENGINE_ARGS || "[]"); } catch {}
@@ -145,7 +196,10 @@ const externalEngine = (() => {
       port: Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80)),
       args,
       image: String(process.env.SM75_ENGINE_IMAGE || ""),
-      power: { mode: "off" },
+      // GPUStack 托管引擎的容器默认以 POWER_MODE=pstate 运行 P-State 监督器，
+      // 探针上报的 power.mode 同为 pstate；validateProfile 接受 pstate|off（sleep 已退役），
+      // 且 P8 控件显隐判据要求 power.mode==="pstate"，故此处不得写 "off"。
+      power: { mode: "pstate" },
       managed: "gpustack",
     },
   };
@@ -153,11 +207,13 @@ const externalEngine = (() => {
 const isExternalProfile = (p) => !!externalEngine && p?.id === externalEngine.id;
 const standalone =
   process.env.SM75_SINGLE_CONTAINER === "1"
-    ? new Standalone(root, key, {onEngineChange: () => syncEngineKeyFile()})
+    ? new Standalone(root, key, {onEngineChange: () => syncEngineKeyFile(), probeState: () => engineReport.getState(), cardAccess: cardAccessForHarness})
     : externalEngine
       ? new Standalone(root, key, {
           externalEngine,
           onEngineChange: () => syncEngineKeyFile(),
+          probeState: () => engineReport.getState(),
+          cardAccess: cardAccessForHarness,
         })
       : null;
 const configuredEngineKey = () => {
@@ -179,9 +235,34 @@ const syncEngineKeyFile = () => {
   } catch {}
 };
 syncEngineKeyFile();
+// 旧镜像的 /opt/harness 里 open-in-app client.js 曾被 native-shell 改写成
+// `/harness-ui/open-in-app/...`，在 /harness-ui/ iframe 文档下解析成
+// /harness-ui/harness-ui/... → 404；启动时幂等修复（文件不存在/只读则跳过）。
+// 新镜像（native-shell 不再加前缀）本调用为 no-op。
+repairOpenInAppClient("/opt/harness/node_modules");
+// PANEL-v32 §B：统一解析源＝默认卡（3 测试页选卡时传 cardId）；无卡 → available:false, reason:"unconfigured"。
+function activeOpenAiTarget(cardId) {
+  return resolveCardTarget(store, { cardId: cardId || undefined });
+}
+// Q181 R2：GPUStack 管理 API＝可选配置（显式 env SM75_GPUSTACK_API_URL/KEY，缺省不启用）；
+// 红线：不得用默认卡（OpenAI 兼容 baseUrl）的 origin 当管理 API，也不拿卡 key 当管理凭据。
+function gpuStackManagementApi() {
+  const baseUrl = String(process.env.SM75_GPUSTACK_API_URL || "").trim();
+  if (!baseUrl) return null;
+  return { baseUrl, apiKey: String(process.env.SM75_GPUSTACK_API_KEY || "").trim() };
+}
+function cardAccessForHarness() {
+  const t = activeOpenAiTarget();
+  // Q186：apiKey 仅服务端内存注入 DSH（sm75-local 的 SM75_ENGINE_KEY）；绝不进 /api/session 等响应/日志。
+  return t.available
+    ? { available: true, baseUrl: t.baseUrl, models: [t.model], name: t.name, hasKey: t.hasKey, apiKey: t.apiKey || "" }
+    : null;
+}
 const originalTests = new OriginalTests(root, store, engineKey, {
-  engineUrl: externalEngine?.url || "http://127.0.0.1:8000",
+  engineUrl: externalEngine?.url || "",
   external: !!externalEngine,
+  activeTarget: () => activeOpenAiTarget(),
+  activeTargetFor: (engineId, cardId) => activeOpenAiTarget(cardId || undefined),
 });
 const benchLocal = new BenchLocal(root);
 const attachments = new Attachments(root);
@@ -397,6 +478,23 @@ async function launchDownload(repo, provider, options = {}) {
   );
   return { id };
 }
+// Q115-②：按上游 v0.2.1 chatMediaInfo() 形态输出模态与媒体上限（面板/前端共用）。
+function chatMediaInfo(p) {
+  const mediaLimits = modelMediaLimits(p);
+  return {
+    modalities: {
+      text: true,
+      image: mediaLimits.allowImage,
+      video: mediaLimits.allowVideo,
+      audio: false,
+    },
+    mediaLimits,
+  };
+}
+const activeMediaProfile = () =>
+  (externalEngine && profiles.find((x) => x.id === externalEngine.id)) ||
+  standalone?.engine?.profile ||
+  null;
 let hardwareSnapshot = null,
   hardwareAt = 0,
   hardwarePending = null;
@@ -405,12 +503,9 @@ async function hardware(p2p = false) {
     return hardwareSnapshot;
   if (!p2p && hardwarePending) return hardwarePending;
   const read = async () => {
-    const r = await exec(
-      "python3",
-      [path.join(here, "hardware.py"), ...(p2p ? ["--p2p"] : [])],
-      { timeout: 3000 },
-    );
-    const result = JSON.parse(r.stdout);
+    // Q115-①：本机硬件兜底改为上游 v0.2.1 移植版 hardware.mjs（纯 Node，零 Python/pynvml）。
+    // 无 nvidia-smi/sm75-rt 时 graceful 返回 available:false/gpus:[]，不再调用 hardware.py（该文件保留为旧件）。
+    const result = await readHardware({ p2p });
     if (!p2p) {
       hardwareSnapshot = result;
       hardwareAt = Date.now();
@@ -433,6 +528,12 @@ async function gpu() {
   }
 }
 async function externalEngineStatus() {
+  // W12：探针心跳主判据（新鲜帧按 engine.up）；无探针→仅可选 /health 兜底，不再硬依赖
+  const _pe = probeSel();
+  if (_pe && _pe.frame && !_pe.entry?.stale)
+    return _pe.frame.engine?.up === true
+      ? { running: true, phase: "ready", state: "running" }
+      : { running: false, phase: "stopped", state: "stopped" };
   try {
     const r = await fetch(externalEngine.url + "/health", {
       signal: AbortSignal.timeout(2500),
@@ -486,17 +587,21 @@ async function waitHarnessReady() {
 function unifiedProfile(input) {
   const p = structuredClone(input);
   if (standalone) {
-    p.port = 8000;
-    const args = p.args;
-    for (const [flag, value] of [
-      ["--host", "0.0.0.0"],
-      ["--port", "8000"],
-    ]) {
-      const i = args.indexOf(flag);
-      if (i >= 0) args[i + 1] = value;
-      else args.push(flag, value);
-    }
+    // external profile 的 cacheRoot 仍需补齐（validateProfile 要求绝对缓存根目录），
+    // 但端口与监听参数由 GPUStack/externalEngine 管理，不得强改 8000（T2.6）。
     p.cacheRoot = store.settings().cacheRoot;
+    if (!isExternalProfile(p)) {
+      p.port = 8000;
+      const args = p.args;
+      for (const [flag, value] of [
+        ["--host", "0.0.0.0"],
+        ["--port", "8000"],
+      ]) {
+        const i = args.indexOf(flag);
+        if (i >= 0) args[i + 1] = value;
+        else args.push(flag, value);
+      }
+    }
   }
   return p;
 }
@@ -579,170 +684,23 @@ function modelCatalog() {
     if (d.isDirectory()) add(path.join(root, d.name));
   return [...found.values()];
 }
+// W12：面板退役拉起引擎/切模型（R9：引擎由 GPUStack 或独立启动脚本起停；探针自行上报）
 async function start(p) {
-  if(benchLocal.busy)throw Error("请先停止BenchLocal测试");
-  if (shuttingDown) throw Error("管理服务正在关闭");
-  p = unifiedProfile(p);
-  if (locks.has("model-switch") || locks.has(p.id) || locks.has("model-delete"))
-    throw Error("操作进行中");
-  locks.add(p.id);
-  locks.add("model-switch");
-  let completeStart;
-  const finished = new Promise(resolve => {completeStart = resolve;});
-  pendingStarts.add(finished);
-  try {
-    const st = await status(p);
-    if (st.running) return st;
-    // Check optional dependencies and disk before switchModel can stop the current engine.
-    preflightModel(p, {cards:await gpu()});
-    if (standalone || p.backend === "native") preflightCpuKV(p, {capacityOnly:!!standalone?.engine});
-    const cacheCheck = await preflightLMCache(p, {standalone: !!standalone,
-      ownedPorts: standalone?.lmcache.child ? standalone.lmcache.ports : []});
-    if (shuttingDown) throw Error("管理服务正在关闭");
-    if (standalone?.engine && standalone.engine.id !== p.id) {
-      const response = await fetch('http://127.0.0.1:8000/metrics',{headers:{Authorization:'Bearer '+engineKey()},signal:AbortSignal.timeout(3000)}).catch(()=>null);
-      if (response?.ok && /^vllm:num_requests_(?:running|waiting)(?:\{[^}]*\})?\s+[1-9]/m.test(await response.text()))
-        throw Error('当前模型仍有请求，请等待回复结束或取消请求后切换');
-      if (standalone.harness) await standalone.assertHarnessIdle();
-    }
-    if (standalone)
-      return await switchModel(p, {
-        current: standalone.engine,
-        stop: (old) => standalone.stop(old),
-        start: async (target) => {
-          standalone.lastStartError = null;
-          try {
-            await standalone.start(target);
-            const engine = standalone.engine;
-            await waitForEngine(target,{key:engineKey(),alive:()=>!shuttingDown && standalone.engine === engine && engine.child.exitCode === null && engine.child.signalCode == null});
-            engine.phase = 'ready';
-            let warning;
-            if (standalone.harness) try {await standalone.updateHarnessModel(target);} catch {warning='模型已就绪，工作台连接更新失败；请重新打开工作台重试';}
-            return {...standalone.status(target), ...(warning ? {warning} : {})};
-          } catch (error) {
-            standalone.lastStartError = error.message;
-            await standalone.stop(target);
-            throw error;
-          }
-        },
-        gpus: gpu,
-      });
-    const devices = await gpu();
-    if (p.backend !== "native" && !devices.length)
-      throw Error("无法读取 GPU 状态，未启动模型");
-    const busy = devices.filter((g) => g.usedMiB > 1000);
-    if (busy.length) throw Error("GPU 正被使用，候选服务未启动");
-    const cmd = makeCommand(p, key, {
-      mkdir: true,
-      vllmBin: process.env.SM75_VLLM_BIN,
-    });
-    if (p.backend === "native") {
-      const cache = new ManagedLMCache({logRoot: root});
-      nativeCaches.set(p.id, cache);
-      let cacheFailed = false, engineChild, log, cacheRuntime;
-      try {
-        if (shuttingDown) throw Error("管理服务正在关闭");
-        cacheRuntime = await cache.start(p, {runtimeFingerprint: cacheCheck?.runtimeFingerprint});
-        if (!cacheRuntime) nativeCaches.delete(p.id);
-        if (cacheRuntime) cacheRuntime.child.once("exit", () => {
-          cacheFailed = true;
-          if (engineChild && cache.child === cacheRuntime.child && native.get(p.id) === engineChild)
-            terminateLMCacheProcess(engineChild).catch(() => {});
-        });
-        if (shuttingDown) throw Error("管理服务正在关闭");
-        if (cacheRuntime && (cacheRuntime.child.exitCode !== null || cacheRuntime.child.signalCode != null))
-          throw Error("LMCache 服务在模型启动前退出");
-        log = fs.openSync(path.join(root, p.id + ".log"), "a");
-        await new Promise((resolve, reject) => {
-          const c = spawn(cmd.bin, cmd.args, {
-            env: { ...process.env, ...cmd.env, ...(cacheRuntime ? lmcacheEnvironment : {}) },
-            detached: !!cacheRuntime,
-            stdio: ["ignore", log, log],
-          });
-          engineChild = c;
-          c.once("spawn", () => {
-            if (shuttingDown || (cacheRuntime && (cacheFailed || cacheRuntime.child.exitCode !== null || cacheRuntime.child.signalCode != null))) {
-              const stopped = cacheRuntime ? terminateLMCacheProcess(c) : new Promise(resolve => {c.once("exit", resolve); c.kill("SIGTERM");});
-              stopped.then(() => reject(Error("管理服务关闭或 LMCache 在模型启动期间退出")), reject);
-              return;
-            }
-            native.set(p.id, c);
-            resolve();
-          });
-          c.once("exit", () => {
-            native.delete(p.id);
-            cache.stop().catch(() => {}).finally(() => {
-              if (nativeCaches.get(p.id) === cache) nativeCaches.delete(p.id);
-            });
-          });
-          c.once("error", (error) => {
-            native.delete(p.id);
-            fs.appendFileSync(
-              path.join(root, p.id + ".log"),
-              `启动失败：${error.message}\n`,
-            );
-            reject(error);
-          });
-        });
-      } catch (error) {
-        await cache.stop();
-        nativeCaches.delete(p.id);
-        throw error;
-      } finally {
-        if (log !== undefined) fs.closeSync(log);
-      }
-    } else {
-      const { c } = await managed(p.id);
-      if (c) await docker(["rm", cmd.name]);
-      await exec(cmd.bin, cmd.args, {
-        env: { ...process.env, ...cmd.env },
-        timeout: 30000,
-      });
-    }
-    return { started: true };
-  } finally {
-    pendingStarts.delete(finished);
-    completeStart();
-    locks.delete(p.id);
-    locks.delete("model-switch");
-  }
+  throw Error("面板不再拉起引擎；启停由 GPUStack 或引擎独立启动脚本负责");
 }
+
 async function stop(p) {
-  if(benchLocal.busy)throw Error("请先停止BenchLocal测试");
-  if (standalone) return standalone.stop(p);
-  if (p.backend === "native") {
-    if (locks.has("model-switch") || locks.has(p.id) || locks.has("model-delete"))
-      throw Error("操作进行中");
-    locks.add(p.id);
-    locks.add("model-switch");
-    try {
-      const child = native.get(p.id), cache = nativeCaches.get(p.id);
-      if (cache && child) await terminateLMCacheProcess(child);
-      else child?.kill("SIGTERM");
-      if (cache) {
-        await cache.stop();
-        if (nativeCaches.get(p.id) === cache) nativeCaches.delete(p.id);
-      }
-      return;
-    } finally {
-      locks.delete(p.id);
-      locks.delete("model-switch");
-    }
-  }
-  const { name, c } = await managed(p.id);
-  if (c?.State.Running) await docker(["stop", "--time", "10", name]);
+  throw Error("面板不再停止引擎；启停由 GPUStack 或引擎独立启动脚本负责");
 }
-async function proxy(req, res, p, suffix, payload) {
+
+async function proxyUrl(req, res, url, fetchHeaders, payload) {
   const abort = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) abort.abort();
   });
-  const upstream = await fetch(endpoint(p) + suffix, {
+  const upstream = await fetch(url, {
     method: payload ? "POST" : "GET",
-    headers: {
-      Authorization: `Bearer ${engineKey()}`,
-      "Content-Type": "application/json",
-    },
+    headers: fetchHeaders,
     body: payload ? JSON.stringify(payload) : undefined,
     signal: abort.signal,
   });
@@ -757,31 +715,211 @@ async function proxy(req, res, p, suffix, payload) {
     }
   res.end();
 }
+async function proxy(req, res, p, suffix, payload) {
+  return proxyUrl(req, res, endpoint(p) + suffix, {
+    Authorization: `Bearer ${engineKey()}`,
+    "Content-Type": "application/json",
+  }, payload);
+}
+// A21 PANEL-MONFIX：监控指标源按选中引擎解析（/metrics、/monitor/spec_decode、/history）。
+// 规则（不混引擎数据）：
+// - 无任何引擎上报（no_engine）→ 旧主引擎路径 endpoint(p)＋engineKey()（单引擎/无探针旧行为不变）；
+// - 未知引擎（unknown_engine）→ 调用方 404 engine_not_found，不回退其它引擎；
+// - 选中引擎帧 model_access.baseUrl 可解析：
+//     origin 与主引擎 endpoint(p) 相同 → 沿用 endpoint(p)＋Authorization engineKey()；
+//     不同 origin（如 B 引擎）→ 该 origin，绝不回退 endpoint(p)（防止显示 A 数据）；
+// - 选中引擎无 model_access.baseUrl：仅单引擎（旧行为）按主引擎处理；多引擎无法证明是主引擎 → unavailable（503），不混 A。
+// 返回 { eng, error?, source: "main"|"origin"|"unavailable", base, origin, engine_id, keyed, hasKey?, message? }。
+function metricsSourceFor(req, p, payload) {
+  const eng = requestEngine(req, payload);
+  if (eng.error === "unknown_engine")
+    return { eng, error: "unknown_engine", engine_id: eng.engine_id || null };
+  const base = endpoint(p);
+  let mainOrigin = "";
+  try { mainOrigin = new URL(base).origin; } catch {}
+  if (eng.error === "no_engine")
+    return { eng, source: "main", base, origin: mainOrigin, engine_id: null, keyed: true };
+  const selectedId = eng.engine_id;
+  const frame = probeFor(selectedId)?.frame || null;
+  const ma =
+    frame && frame.model_access && typeof frame.model_access === "object" && !Array.isArray(frame.model_access)
+      ? frame.model_access
+      : null;
+  let origin = "";
+  try {
+    const parsed = new URL(typeof ma?.baseUrl === "string" ? ma.baseUrl.trim() : "");
+    if (["http:", "https:"].includes(parsed.protocol)) origin = parsed.origin;
+  } catch {}
+  const hasKey = !!ma?.hasKey;
+  if (origin && mainOrigin && origin === mainOrigin)
+    return { eng, source: "main", base, origin, engine_id: selectedId, keyed: true, hasKey };
+  if (origin)
+    return { eng, source: "origin", base: origin, origin, engine_id: selectedId, keyed: false, hasKey };
+  if (listEngines(eng.state).length <= 1)
+    return { eng, source: "main", base, origin: mainOrigin, engine_id: selectedId, keyed: true, hasKey };
+  return {
+    eng,
+    source: "unavailable",
+    base: "",
+    origin: "",
+    engine_id: selectedId,
+    keyed: false,
+    hasKey,
+    message: `引擎 ${selectedId} 未上报指标源（model_access.baseUrl），无法定位指标端点；不回退主引擎数据`,
+  };
+}
+// A21 PANEL-MONFIX＋B1FIX(S1)：指标源请求头。主引擎 Key 只发主引擎 origin（src.keyed）；
+// 不同 origin 一律不发 Authorization——面板没有该引擎的 Key，不能把主引擎 Key 外发（即使帧 model_access.hasKey=true）。
+function metricsSourceHeaders(src, extra = {}) {
+  const headers = { ...extra };
+  if (src.keyed) headers.Authorization = `Bearer ${engineKey()}`;
+  return headers;
+}
+// Q134-①（面板侧兜底）：探针帧未直报 ssd_kv/cacheHit 时从该引擎 /metrics 推导真实读数。
+// 口径：前缀命中率=Σhits/Σqueries（进程启动以来累计，返回 cacheHitScope="metrics-cumulative" 供前端标注）；
+// ssd 仅当 sm75_ssd_kv_used_bytes>0 时给出 {used_bytes}；无数据/失败一律 null——不造假值。
+// 同源主引擎才发 engineKey；不同 origin 不发 Authorization（沿用 B1FIX 密钥口径）。TTL 15s 防 5s 轮询放大。
+const probeMetricsCache = new Map();
+function probeMetricSum(text, name) {
+  let total = 0, seen = false;
+  const re = new RegExp(
+    "^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\\{[^}]*\\})?\\s+([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+    "gm",
+  );
+  for (const m of text.matchAll(re)) { total += Number(m[1]); seen = true; }
+  return seen ? total : null;
+}
+async function probeMetricsFallback(engine_id, frame) {
+  const hit = probeMetricsCache.get(engine_id);
+  if (hit && Date.now() - hit.t <= 15000) return hit.r;
+  const ma = frame && frame.model_access && typeof frame.model_access === "object" ? frame.model_access : null;
+  let origin = "";
+  try {
+    const parsed = new URL(typeof ma?.baseUrl === "string" ? ma.baseUrl.trim() : "");
+    if (["http:", "https:"].includes(parsed.protocol)) origin = parsed.origin;
+  } catch {}
+  let r = null;
+  if (origin) {
+    try {
+      const headers = {};
+      let mainOrigin = "";
+      try {
+        const base = externalEngine ? endpoint(externalEngine) : "";
+        if (base) mainOrigin = new URL(base).origin;
+      } catch {}
+      if (origin === mainOrigin) headers.Authorization = `Bearer ${engineKey()}`;
+      const rr = await fetch(origin + "/metrics", {
+        headers, cache: "no-store", signal: AbortSignal.timeout(2500),
+      });
+      if (rr.ok) {
+        const text = await rr.text();
+        r = {
+          ssd_used: probeMetricSum(text, "sm75_ssd_kv_used_bytes"),
+          hits: probeMetricSum(text, "vllm:prefix_cache_hits_total"),
+          queries: probeMetricSum(text, "vllm:prefix_cache_queries_total"),
+        };
+      }
+    } catch {}
+  }
+  probeMetricsCache.set(engine_id, { t: Date.now(), r });
+  return r;
+}
+function metricsSourceFailure(res, src, kind, detail) {
+  return json(res, {
+    error: `${kind}_source_unreachable`,
+    engine_id: src.engine_id || null,
+    source: src.origin || src.base || "",
+    message: `引擎 ${src.engine_id || "主引擎"} 的指标源 ${src.origin || src.base || "未知"} 不可达：${detail}（不回退主引擎数据）`,
+  }, 502);
+}
+// T2.7：模型连接非 openai-completions 协议（openai-responses / anthropic-messages / google-generative-ai）
+// → 镜像内 DSH 同款 @earendil-works/pi-ai（llm-piai.mjs），归一事件写成 OpenAI chat.completion.chunk SSE；
+// 前端快速会话按既有 OpenAI SSE 解析（app.js 不改）。openai-completions 保留旧直通（B9 实测基线）。
+async function proxyPiAiChat(res, connection, modelId, body) {
+  const abort = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abort.abort();
+  });
+  const meta = {
+    id: "chatcmpl-" + crypto.randomUUID().replace(/-/g, ""),
+    model: modelId,
+    created: Math.floor(Date.now() / 1000),
+  };
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+  };
+  const events = streamChat(connection, modelId, body.messages || [], {
+    signal: abort.signal,
+    temperature: body.temperature,
+    maxTokens: body.max_tokens,
+  });
+  try {
+    for await (const ev of events) {
+      if (res.destroyed) break;
+      start();
+      const frame = openAiSseChunk(ev, meta);
+      if (frame) res.write(frame);
+    }
+    if (!res.destroyed) {
+      start();
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  } catch (e) {
+    const message = e?.message || String(e);
+    if (!started) return json(res, { error: message }, 502);
+    if (!res.destroyed) {
+      res.write(openAiSseChunk({ type: "error", message }, meta));
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  }
+}
 function customApiBase(url) {
   return String(url || "").trim().replace(/\/+$/, "").replace(/\/v1(\/(chat\/completions|models))?$/, "");
 }
-async function benchModelContext(requireReady=false) {  const engine=standalone?.engine;
-  const p=engine?.profile||externalEngine?.profile||profiles.find(x=>x.id===engine?.id)||profiles.find(x=>x.id===store.settings().defaultProfile)||profiles[0];
-  if(!p){if(requireReady)throw Error('请先启动模型');return {running:false,capabilities:{toggle:false,budget:false,reason:'请先启动模型'}};}
-  const engineState=await status(p);
-  const loading=!!engineState.running&&!!engineState.phase&&engineState.phase!=='ready';
-  const running=!!engineState.running&&!loading;
-  const capabilities=thinkingCapabilities(p);
-  const modelName=path.basename(p.args[0]);
-  if(!requireReady)return {running,loading,modelName,profileName:p.name,capabilities};
-  if(!running)throw Error(loading?'模型正在加载，请稍后再开始评测':'请先启动当前模型');
-  const response=await fetch(endpoint(p)+'/v1/models',{headers:{Authorization:'Bearer '+engineKey()},signal:AbortSignal.timeout(5000)});
-  if(!response.ok)throw Error('模型尚未就绪');
-  const data=await response.json(),model=data.data?.[0]?.id;
-  if(!model|| (standalone&&standalone.engine!==engine))throw Error('运行模型已变化，请重试');
-  let spec={},config={};
-  try{spec=JSON.parse(argValue(p.args,'--speculative-config')||'{}');}catch{}
-  try{config=JSON.parse(fs.readFileSync(path.join(p.args[0],'config.json'),'utf8'));}catch{}
-  const snapshot={engine:'vLLM 0.35.0 / SM75 v0.1.7',kv:argValue(p.args,'--kv-cache-dtype'),context:data.data?.[0]?.max_model_len ?? resolvedWindow(p) ?? argValue(p.args,'--max-model-len'),
-    tp:argValue(p.args,'--tensor-parallel-size'),quantization:argValue(p.args,'--quantization')||config.quantization_config?.quant_method||'auto',
-    speculation:{method:spec.method||'none',tokens:spec.num_speculative_tokens||0,draft:spec.model?path.basename(spec.model):null}};
-  return {url:endpoint(p),model,modelName,profileName:p.name,profile:p.id,capabilities,snapshot,
-    identity:digest({config,modelName,snapshot}),engineKey:engineKey(),isCurrent:()=>!standalone||standalone.engine===engine};
+// MODEL-CONSUMERS：BenchLocal 上下文来自当前使用配置（active target），不再硬查引擎 /v1/models。
+// default：url=探针 baseUrl 去 /v1、model=active.model、engineKey=active.apiKey/engineKey、profileName='GPUStack 引擎'；
+// custom：url=连接 baseUrl 去 /v1、model=active.model、engineKey=连接 apiKey、profileName=连接名。
+// 不可用/非 OpenAI 协议：requireReady=false 返回可读不可用上下文（available:false + message），true 时抛可读错误。
+function cardNoteOf(cardId) {
+  try {
+    const card = cardId ? store.get(CARD_KIND, String(cardId).trim().toLowerCase()) : defaultCard(store);
+    return String(card?.note || "").trim();
+  } catch { return ""; }
+}
+// MODEL-CONSUMERS：BenchLocal 上下文统一来自配置卡片（默认卡或显式 cardId）；无卡 → unconfigured 可读提示。
+async function benchModelContext(requireReady=false, cardId) {
+  const target=activeOpenAiTarget(cardId||undefined);
+  const isCard=!!(target.available&&target.source==="card");
+  const engine=standalone?.engine;
+  const p=engine?.profile||externalEngine?.profile||profiles.find(x=>x.id===engine?.id)||profiles.find(x=>x.id===store.settings().defaultProfile)||profiles[0]||null;
+  let engineState=null;
+  let capabilities={toggle:false,budget:false,reason:"配置卡片"};
+  if(isCard)capabilities=p?thinkingCapabilities(p):{toggle:false,budget:false,reason:"请先启动当前模型"};
+  let snapshot=null,identity=null,engineKeyForRun="";
+  if(isCard&&requireReady){
+    if(p)engineState=await status(p);
+    const args=p?.args||[];
+    let spec={},config={};
+    try{spec=JSON.parse(argValue(args,"--speculative-config")||"{}");}catch{}
+    try{config=JSON.parse(fs.readFileSync(path.join(args[0],"config.json"),"utf8"));}catch{}
+    snapshot={engine:"vLLM 0.35.0 / SM75 v0.1.7",kv:argValue(args,"--kv-cache-dtype"),context:(p?resolvedWindow(p):undefined)??argValue(args,"--max-model-len"),
+      tp:argValue(args,"--tensor-parallel-size"),quantization:argValue(args,"--quantization")||config.quantization_config?.quant_method||"auto",
+      speculation:{method:spec.method||"none",tokens:spec.num_speculative_tokens||0,draft:spec.model?path.basename(spec.model):null}};
+    identity=digest({config,modelName:target.model,snapshot,cardId:target.cardId});
+    engineKeyForRun=target.apiKey||"";
+  }
+  const isCurrent=()=>{const t=activeOpenAiTarget(cardId||undefined);return !!(t.available&&t.provider===target.provider&&t.model===target.model&&t.baseUrl===target.baseUrl);};
+  return benchModelContextFromTarget(target,{requireReady,profile:p,engineState,capabilities,snapshot,identity,engineKey:engineKeyForRun,isCurrent});
 }
 const server = http.createServer(async (req, res) => {
   try {
@@ -814,6 +952,8 @@ const server = http.createServer(async (req, res) => {
         return json(res, { error: "来源不匹配" }, 403);
       const m = u.pathname.match(/^\/bench-app\/(speedtest|sql)(\/.*)$/);
       if (!m) return json(res, { error: "路径不存在" }, 404);
+      const eng = requestEngine(req);
+      if (eng.error === "unknown_engine") return unknownEngine(res, eng);
       const p = profile(
         u.searchParams.get("profile") ||
           store.settings().defaultProfile ||
@@ -824,11 +964,79 @@ const server = http.createServer(async (req, res) => {
         suffix: m[2] + (u.search || ""),
         profile: p,
         ip: uHost(req),
+        engineId: eng.error ? "" : eng.engine_id,
+        cardId: String(u.searchParams.get("card") || "").trim(),
       });
     }
     if (u.pathname === "/dsh" || u.pathname === "/dsh/") {
       res.writeHead(308, {Location: "/" + u.search, "Cache-Control": "no-store"});
       return res.end();
+    }
+    // W4 探针接收端：report 走 Bearer（SM75_PROBE_TOKEN）不收 session，须在 harness bridge 转发与登录门之前挂载
+    if (req.method === "POST" && (u.pathname === "/api/engine/v1/report" || u.pathname === "/console-api/engine/v1/report"))
+      return engineReport.handleReport(req, res);
+    if (req.method === "GET" && (u.pathname === "/api/engine/v1/state" || u.pathname === "/console-api/engine/v1/state")) {
+      if (!logged(req)) return json(res, { error: "请先登录" }, 401);
+      const state = engineReport.getState();
+      const eng = requestEngine(req);
+      const meta = eng.error ? null : engineMetaOf(state, eng.engine_id);
+      res.setHeader("Cache-Control", "no-store");
+      return json(res, {
+        ...state,
+        engine_list: eng.engines,
+        selected: meta,
+        selected_engine_id: eng.error ? null : eng.engine_id,
+        selected_error: eng.error || null,
+        requested_engine_id: eng.requested || null,
+      });
+    }
+    // W9 命令入队：登录门内、双前缀，须在 harness bridge 整段转发 /api/* 之前挂载；白名单与 seconds 校验由 enqueue 保证
+    if (req.method === "POST" && (u.pathname === "/api/engine/v1/command" || u.pathname === "/console-api/engine/v1/command")) {
+      if (!logged(req)) return json(res, { error: "请先登录" }, 401);
+      let payload = null;
+      try {
+        payload = await body(req, 64 * 1024);
+      } catch {}
+      if (!payload || typeof payload !== "object" || Array.isArray(payload))
+        return json(res, { error: "bad_json" }, 400);
+      // Q75 MULTI-ENGINE：命令只入选中/指定引擎队列（body.engine_id > ?engine= > x-sm75-engine > env > 唯一 > 第一引擎），不广播。
+      const _ce = requestEngine(req, payload);
+      if (_ce.error)
+        return json(res, { ok: false, error: _ce.error === "unknown_engine" ? "unknown_engine" : "no_engine", engine_id: _ce.engine_id || null }, 400);
+      const eid = _ce.engine_id;
+      const r = engineReport.enqueue(
+        eid,
+        String(payload.op || ""),
+        payload.args && typeof payload.args === "object" ? payload.args : {},
+      );
+      return json(
+        res,
+        r.ok ? { ok: true, id: r.id, engine_id: eid } : { ok: false, error: r.error || "rejected" },
+        r.ok ? 200 : 400,
+      );
+    }
+    // Q76：添加引擎 / GPUStack 对接参数指引（登录门内；响应绝不含明文 token 与扩展密钥）。
+    if (req.method === "GET" && (u.pathname === "/api/engine/onboarding" || u.pathname === "/console-api/engine/onboarding")) {
+      if (!logged(req)) return json(res, { error: "请先登录" }, 401);
+      const eng = requestEngine(req);
+      const meta = eng.error ? null : engineMetaOf(engineReport.getState(), eng.engine_id);
+      return json(res, onboardingInfo({
+        req,
+        env: process.env,
+        engine: {
+          id: (meta && meta.engine_id) || (eng.error ? "" : eng.engine_id) || "",
+          model: (meta && meta.model) || "",
+          runtime: (meta && meta.runtime) || "",
+        },
+      }));
+    }
+    // Q76：面板令牌明文仅在用户显式点按时返回（no-store；不写日志）。
+    if (req.method === "GET" && (u.pathname === "/api/engine/onboarding/token" || u.pathname === "/console-api/engine/onboarding/token")) {
+      if (!logged(req)) return json(res, { error: "请先登录" }, 401);
+      const token = process.env.SM75_PROBE_TOKEN || "";
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+      return json(res, token ? { token, available: true } : { token: "", available: false });
     }
     if (
       u.pathname.startsWith("/dsh/") ||
@@ -861,8 +1069,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/session" && req.method === "GET") {
       const principal = auth.principal(req);
+      const _mediaP = activeMediaProfile();
+      // PANEL-v32 §E：engineModel 取探针 selected 引擎模型 / 默认配置卡片模型（不再取 env externalEngine.model）。
+      const _seng = requestEngine(req);
+      const _smeta = _seng.error ? null : engineMetaOf(engineReport.getState(), _seng.engine_id);
+      const _scard = activeOpenAiTarget();
       return json(res, { authenticated: !!principal, principal, accountConfigured: !!auth.policy.account,
-        externalEngine: !!externalEngine, engineModel: externalEngine?.model || null });
+        externalEngine: !!externalEngine,
+        engineModel: _smeta?.model || (_scard.available ? _scard.model : null),
+        engineModelSource: _smeta?.model ? "probe" : (_scard.available ? "card" : null),
+        // Q115-③：面板版本（SM75_PANEL_VERSION env 优先，回退 package.json）
+        version: String(process.env.SM75_PANEL_VERSION || JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")).version || ""),
+        // Q115-②：模态/媒体上限（供版本徽标外的快速会话降级）
+        ...(_mediaP ? chatMediaInfo(_mediaP) : {}) });
     }
     if (u.pathname === "/api/logout" && req.method === "POST") {
       if (!auth.originAllowed(req))
@@ -897,11 +1116,17 @@ const server = http.createServer(async (req, res) => {
       u.pathname === "/" ||
       u.pathname === "/app.js" ||
       u.pathname === "/api-access-ui.js" ||
+      u.pathname === "/model-connections-ui.js" ||
+      u.pathname === "/cards-ui.js" ||
+      u.pathname === "/chat-stats.js" ||
+      u.pathname === "/engine-onboarding-ui.js" ||
+      u.pathname === "/engine-onboarding.mjs" ||
       u.pathname === "/benchlocal-native-ui.js" ||
       u.pathname === "/appearance-bootstrap.js" ||
       u.pathname === "/live-summary.js" ||
       u.pathname === "/context-config.js" ||
       u.pathname === "/lmcache-config.js" ||
+      u.pathname === "/p2p-copy.js" ||
       u.pathname === "/style.css"
     ) {
       const f = {
@@ -909,17 +1134,23 @@ const server = http.createServer(async (req, res) => {
         "/": "index.html",
         "/app.js": "app.js",
         "/api-access-ui.js": "api-access-ui.js",
+        "/model-connections-ui.js": "model-connections-ui.js",
+        "/cards-ui.js": "cards-ui.js",
+        "/chat-stats.js": "chat-stats.js",
+        "/engine-onboarding-ui.js": "engine-onboarding-ui.js",
+        "/engine-onboarding.mjs": "../engine-onboarding.mjs",
         "/benchlocal-native-ui.js": "benchlocal-native-ui.js",
         "/appearance-bootstrap.js": "appearance-bootstrap.js",
         "/live-summary.js": "live-summary.js",
         "/context-config.js": "context-config.js",
         "/lmcache-config.js": "lmcache-config.js",
+        "/p2p-copy.js": "p2p-copy.js",
         "/style.css": "style.css",
       }[u.pathname];
       res.writeHead(200, {
         "Content-Type": f.endsWith(".html")
           ? "text/html; charset=utf-8"
-          : f.endsWith(".js")
+          : f.endsWith(".js") || f.endsWith(".mjs")
             ? "text/javascript"
             : "text/css",
         "Cache-Control": "no-store",
@@ -932,8 +1163,19 @@ const server = http.createServer(async (req, res) => {
       return json(res, { error: "来源不匹配" }, 403);
     if (u.pathname === "/api/attachments" && req.method === "POST") {
       const p = profile(u.searchParams.get("profile"));
-      if (!chatConfig(p).input.includes("image")) return json(res, {error:"当前模型未启用图片输入"},422);
-      try { return json(res, await attachments.upload(req,p.id)); }
+      const contentType = String(req.headers["content-type"] || "").toLowerCase();
+      const kindParam = String(u.searchParams.get("kind") || "").trim().toLowerCase();
+      if (kindParam && kindParam !== "image" && kindParam !== "video") {
+        return json(res, { error: "不支持的附件类型" }, 400);
+      }
+      const kind = kindParam === "video" || (!kindParam && contentType.startsWith("video/")) ? "video" : "image";
+      const _lim = modelMediaLimits(p);
+      if (kind === "video") {
+        if (!_lim.allowVideo) return json(res, { error: "当前模型未启用视频输入" }, 422);
+      } else if (!_lim.allowImage) {
+        return json(res, { error: "当前模型未启用图片输入" }, 422);
+      }
+      try { return json(res, await attachments.upload(req,p.id,{ kind })); }
       catch(error) { return json(res,{error:error.message},400); }
     }
     const attachmentPath = u.pathname.match(/^\/api\/attachments\/([a-f0-9]{32})$/);
@@ -978,6 +1220,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (u.pathname === "/api/benchlocal") {
+      const _be = requestEngine(req, b);
+      if (_be.error === "unknown_engine") return unknownEngine(res, _be);
       let setting=store.get("extension","benchlocal")||{enabled:true,presets:[]};
       if(req.method==="POST") {
         if(b.enabled!==undefined) {
@@ -995,10 +1239,32 @@ const server = http.createServer(async (req, res) => {
         store.put("extension","benchlocal",setting);
         if(b.enabled!==undefined)writeBenchEnabled(setting.enabled!==false);
       } else if(req.method!=="GET")return json(res,{error:"不支持的方法"},405);
-      return json(res,{...benchLocal.catalog(),enabled:setting.enabled!==false,presets:setting.presets||[],currentModel:await benchModelContext(),
-        readiness:await benchLocal.readiness(),jobs:benchLocal.list(),activeId:benchLocal.active?.id||null});
+      // PANEL-v32 §B：BenchLocal 可按选中卡片取上下文（?card=<id>，缺省默认卡）。
+      const _blCard = String((req.method === "POST" ? b.card_id : u.searchParams.get("card")) || "").trim() || undefined;
+      return json(res,{...benchLocal.catalog(),enabled:setting.enabled!==false,presets:setting.presets||[],currentModel:await benchModelContext(false,_blCard),
+        cardId:_blCard||defaultCard(store)?.id||null, note:cardNoteOf(_blCard),
+        engine_id:_be.engine_id||null,readiness:await benchLocal.readiness(),jobs:benchLocal.list(),activeId:benchLocal.active?.id||null});
     }
     if (u.pathname === "/api/benchlocal/models" && req.method === "POST") {
+      // PANEL-v32 §B：从选中配置卡片（或默认卡）拉 /v1/models；无卡片时保留旧 url/key 手填形态（兼容）。
+      const _blCardId = String(b.card_id || "").trim();
+      if (_blCardId || (!b.url && defaultCard(store))) {
+        const t = activeOpenAiTarget(_blCardId || undefined);
+        if (!t.available) throw Error(targetUnavailableMessage(t));
+        const rootUrl = openAiRootUrl(t.baseUrl);
+        const response = await fetch(rootUrl + "/v1/models", {
+          headers: t.apiKey ? { Authorization: "Bearer " + t.apiKey } : {},
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) throw Error("拉取模型失败：HTTP " + response.status);
+        const data = await response.json();
+        return json(res, {
+          cardId: t.cardId,
+          models: (Array.isArray(data.data) ? data.data : [])
+            .map((item) => item.id)
+            .filter(Boolean),
+        });
+      }
       const base = customApiBase(b.url);
       if (!/^https?:\/\//i.test(base)) throw Error("API 地址需以 http(s):// 开头");
       const key = String(b.key || "");
@@ -1017,6 +1283,8 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/benchlocal/run" && req.method === "POST") {
       if((store.get("extension","benchlocal")||{enabled:true}).enabled!==true)throw Error("请先开启BenchLocal");
       if(locks.has("model-switch")||[...jobs.values()].some(j=>j.kind==="benchmark"&&j.state==="running"))throw Error("其他操作或测试正在运行");
+      const _br = requestEngine(req, b);
+      if (_br.error === "unknown_engine") return unknownEngine(res, _br);
       const custom = b.api && b.api.enabled ? b.api : null;
       if (custom) {
         const base = customApiBase(custom.url);
@@ -1049,7 +1317,11 @@ const server = http.createServer(async (req, res) => {
           isCurrent: () => true,
         }));
       }
-      return json(res,await benchLocal.start(b,await benchModelContext(true)));
+      // PANEL-v32 §B/§D：BenchLocal 运行统一走配置卡片（card_id 可指定选卡；缺省默认卡），
+      // 上下文失败给统一未配置文案；note 随作业落盘供记录名「时间 · note · 题包」使用。
+      const _blRunCard = String(b.card_id || "").trim() || undefined;
+      const _blCtx = await benchModelContext(true, _blRunCard);
+      return json(res, await benchLocal.start(b, { ..._blCtx, note: cardNoteOf(_blRunCard), cardId: _blRunCard || defaultCard(store)?.id || null }));
     }
     if (u.pathname === "/api/benchlocal/cancel" && req.method === "POST")return json(res,await benchLocal.cancel(b.id));
     if (u.pathname === "/api/benchlocal/result" && req.method === "GET")return json(res,benchLocal.detail(u.searchParams.get("id")));
@@ -1228,6 +1500,9 @@ const server = http.createServer(async (req, res) => {
         ),
       );
     if (["/api/api-access", "/api/api-access/reveal"].includes(u.pathname)) {
+      // T2.6：GPUStack 托管形态下面板不提供对外接入，也不管理 GPUStack 引擎 Key。
+      if (externalEngine)
+        return json(res, {error:"GPUStack 托管形态请使用 GPUStack 的模型 API（面板不提供对外客户端接入）"},409);
       const saved = configuredEngineKey();
       const active = standalone?.engine?.apiKey;
       const details = {configured:!!saved, running:!!active, pending:!!active && active !== saved,
@@ -1247,6 +1522,131 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method !== 'GET') return json(res,{error:'请求方式不支持'},405);
       return json(res,details);
+    }
+    // T3.1/T3.2 模型连接（DSH 提供商形态）：设置可配第三方/自定义 OpenAI 兼容网关；
+    // GET 合并 GPUStack 引擎 /v1/models 与已配置连接模型，POST 执行 save/delete/probe。Key 只写不读。
+    if (u.pathname === "/api/chat-models") {
+      if (req.method === "POST") {
+        if (b.action === "delete")
+          return json(res, { ...deleteConnection(store, b.id), providers: connectionList(store) });
+        if (b.action === "probe") {
+          const prev = store.get("model-connection", String(b.id || "").trim().toLowerCase());
+          const apiKey = typeof b.apiKey === "string" && b.apiKey.trim()
+            ? b.apiKey.trim() : prev?.apiKey;
+          return json(res, { models: await probeConnection({ baseUrl: b.baseUrl || prev?.baseUrl, apiKey, api: b.api || prev?.api || "openai-completions" }) });
+        }
+        if (b.action === "save" || b.connection)
+          return json(res, { saved: saveConnection(store, b.connection || b), providers: connectionList(store) });
+        return json(res, { error: "未知操作" }, 400);
+      }
+      const connections = store.list("model-connection");
+      // MODEL-CONSUMERS：引擎模型来源＝当前默认配置（探针 model_access.models）；默认不可用时不造假，连接模型照常列出。
+      // Q75 MULTI-ENGINE：GET 按当前请求引擎解析（?engine= / x-sm75-engine），模型与 active 只来自该引擎，不混帧。
+      const _che = requestEngine(req);
+      if (_che.error === "unknown_engine") return unknownEngine(res, _che);
+      // PANEL-v32 §B：有配置卡片时，快速会话模型下拉与 active 跟默认卡（仅默认卡模型，避免列了不可用选项）。
+      if (listCards(store).length) {
+        const _cpub = cardsPublicState(store);
+        const _def = defaultCard(store);
+        const _models = _def && _def.model
+          ? [{
+              value: _def.model,
+              model: _def.model,
+              label: _def.model + " · " + (_def.name || _def.id) + "（默认）",
+              provider: "card",
+              source: "card",
+              cardId: _def.id,
+            }]
+          : [];
+        return json(res, {
+          models: _models,
+          active: { mode: "card", cardId: _def?.id || null, provider: "card", model: _def?.model || null },
+          activeValue: _def?.model || null,
+          providers: connectionList(store),
+          cards: _cpub.cards,
+          defaultCardId: _cpub.defaultCardId,
+          engine_id: _che.engine_id || null,
+        });
+      }
+      const pub = publicState(engineReport.getState(), connections, store, { env: process.env, engine_id: _che.engine_id || undefined });
+      return json(res, {
+        ...chatModelsResponse({ defaultAccess: pub.default, active: pub.active, connections }),
+        providers: connectionList(store),
+        engine_id: _che.engine_id || null,
+      });
+    }
+    // MODEL-SETTINGS：默认配置（来自引擎探针 model_access，只读）＋当前使用切换/恢复默认。
+    // GET 返回 {default, connections, active}（绝不含 apiKey）；POST 按 action 校验并落盘。
+    // Q75 MULTI-ENGINE：按当前请求引擎取 default；active 按引擎分键（active:<engine_id>），显式指定不存在 → 404。
+    if (u.pathname === "/api/model-access") {
+      const eng = requestEngine(req, b);
+      if (eng.error === "unknown_engine") return unknownEngine(res, eng);
+      const eid = eng.engine_id || undefined;
+      // PANEL-v32 §A：响应同时带 legacy 字段（default/connections/active，旧测试/旧客户端兼容）
+      // 与新配置卡片字段（cards/defaultCardId/cardDefault；cards 为唯一增删改入口，绝不含 apiKey）。
+      const withCards = (extra = {}) => ({
+        ...publicState(engineReport.getState(), store.list("model-connection"), store, { env: process.env, engine_id: eid }),
+        ...cardsPublicState(store),
+        engine_id: eid || null,
+        ...extra,
+      });
+      const cardFail = (res, error) =>
+        json(res, { error: error.message, ...(error.code ? { code: error.code } : {}) }, error.status || 400);
+      if (req.method === "POST") {
+        const action = b.action;
+        if (action === "save_card") {
+          try {
+            const saved = await saveCard(store, b.card || {}, { fetchImpl: fetch, frameState: engineReport.getState(), env: process.env });
+            return json(res, withCards({ saved: publicCard(saved) }));
+          } catch (error) { return cardFail(res, error); }
+        }
+        if (action === "set_default_card") {
+          try { return json(res, withCards({ saved: setDefaultCard(store, b.id) })); } catch (error) { return cardFail(res, error); }
+        }
+        if (action === "delete_card") {
+          try { return json(res, withCards({ deleted: deleteCard(store, b.id).deleted })); } catch (error) { return cardFail(res, error); }
+        }
+        if (action === "probe_card") {
+          try {
+            const prev = b.id ? store.get(CARD_KIND, String(b.id).trim().toLowerCase()) : null;
+            const apiKey = typeof b.apiKey === "string" && b.apiKey.trim() ? b.apiKey.trim() : prev?.apiKey || "";
+            const models = await probeCardModels({ baseUrl: b.baseUrl || prev?.baseUrl, apiKey, fetchImpl: fetch });
+            return json(res, { models });
+          } catch (error) { return cardFail(res, error); }
+        }
+        if (action === "auto_note_card") {
+          try {
+            const card = autoNoteCard(store, b.id, engineReport.getState(), { env: process.env });
+            return json(res, withCards({ saved: publicCard(card) }));
+          } catch (error) { return cardFail(res, error); }
+        }
+        if (action === "set_default") {
+          setActiveDefault(store, { state: engineReport.getState(), env: process.env, model: b.model, engine_id: eid });
+        } else if (action === "set_custom") {
+          setActiveCustom(store, b.provider, b.model, { engine_id: eid });
+        } else if (action === "restore_default") {
+          // 兼容旧客户端保留（设置页 v32 已删「一键还原默认」按钮）；新模型接入唯一入口＝配置卡片。
+          restoreActiveDefault(store, { engine_id: eid });
+        } else {
+          return json(res, { error: "未知操作" }, 400);
+        }
+        return json(res, withCards());
+      }
+      if (req.method !== "GET") return json(res, { error: "请求方式不支持" }, 405);
+      return json(res, withCards());
+    }
+    // PANEL-v32 §C/§E：监控引擎自动跟随默认卡（或 ?card=<id>）：GPUStack /v2/model-routes → targets → instances
+    // → 端口匹配探针帧；多活动行取第一个；401/不可达返回 ok:false（前端退回手动选择器并提示）。
+    if (u.pathname === "/api/engine/auto" && req.method === "GET") {
+      const cardId = String(u.searchParams.get("card") || "").trim().toLowerCase();
+      const card = cardId ? store.get(CARD_KIND, cardId) : defaultCard(store);
+      const result = await discoverEngineForCard(card, engineReport.getState(), { fetchImpl: fetch, timeoutMs: 3000, managementApi: gpuStackManagementApi() });
+      return json(res, {
+        cardId: card?.id || null,
+        cardName: card?.name || "",
+        cardModel: card?.model || "",
+        ...result,
+      });
     }
     if (u.pathname === "/api/settings") {
       return json(
@@ -1364,7 +1764,7 @@ const server = http.createServer(async (req, res) => {
       // Legacy callers still receive a saved profile, after all preflight checks.
       preflightModel(result.profile,{requireWeights:!!b.start});
       profiles.push(result.profile); save();
-      return json(res,{profile:result.profile.id,...(b.start ? await start(result.profile) : {})});
+      return json(res,{profile:result.profile.id,startUnavailable:"面板不再拉起引擎；启停由 GPUStack 或引擎独立启动脚本负责"});
     }
     if (u.pathname === '/api/profiles/validate' && req.method === 'POST') {
       const p = validateProfile(unifiedProfile(b));
@@ -1374,35 +1774,17 @@ const server = http.createServer(async (req, res) => {
       return json(res,{ok:true});
     }
     if (u.pathname === '/api/runtime' && req.method === 'GET') {
+      const _mediaP = activeMediaProfile();
       if (externalEngine) {
         const st = await externalEngineStatus();
-        return json(res,{profile:externalEngine.id,phase:st.phase,error:null,external:true});
+        return json(res,{profile:externalEngine.id,phase:st.phase,error:null,external:true,
+          ...(_mediaP ? chatMediaInfo(_mediaP) : {})});
       }
       const id = standalone?.engine?.id || null;
-      return json(res,{profile:id,phase:standalone?.engine?.phase || 'stopped',error:standalone?.lastStartError || null});
+      return json(res,{profile:id,phase:standalone?.engine?.phase || 'stopped',error:standalone?.lastStartError || null,
+        ...(_mediaP ? chatMediaInfo(_mediaP) : {})});
     }
-    if (u.pathname === "/api/power/p8" && req.method === "POST") {
-      const cur = standalone?.engine?.id;
-      const prof = cur ? profiles.find((p) => p.id === cur) : null;
-      if (!prof || prof.power?.mode !== "pstate")
-        throw Error("当前运行配置不是 P-State 模式");
-      fs.writeFileSync(
-        "/tmp/pstate-command.json",
-        JSON.stringify({ action: "p8", at: Date.now() }),
-        { mode: 0o600 },
-      );
-      return json(res, { ok: true });
-    }
-    if (u.pathname === "/api/power") {
-      let pst = standalone ? standalone.powerState() : null;
-      const cur = standalone?.engine?.id;
-      const prof = cur ? profiles.find((p) => p.id === cur) : null;
-      if (!prof || prof.power?.mode !== "pstate") pst = null;
-      return json(res, {
-        state: pst,
-        nvapi: fs.existsSync("/usr/local/nvidia/lib64/libnvidia-api.so.1"),
-      });
-    }
+    // W12：旧电源路由退役（原写 /tmp 命令文件与 nvapi 直读）→ 现返回 404；P8 统一走 /api/engine/v1/command＋探针回执
     if (u.pathname === "/api/profiles") {
       if (req.method === "POST") {
         if (externalEngine && b.id === externalEngine.id)
@@ -1422,6 +1804,37 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/live-summary" && req.method === "GET") {
       const requested = u.searchParams.get("profile");
+      // Q75 MULTI-ENGINE：有引擎 → 只取选中引擎帧（stale/无帧返回 stale/空，不回退其它引擎）；无引擎 → 旧本机链路兜底
+      const eng = requestEngine(req);
+      if (eng.error === "unknown_engine") return unknownEngine(res, eng);
+      if (eng.engine_id) {
+        const _ps = probeFor(eng.engine_id);
+        const meta = engineMetaOf(eng.state, eng.engine_id);
+        res.setHeader("Cache-Control", "no-store");
+        if (_ps && _ps.frame) {
+          const base = liveSummaryFromProbe(_ps.frame, _ps.entry);
+          // Q134-①：帧缺 ssd_kv/cacheHit 时从 metrics 推导兜底（仅 fresh 帧；失败保持 null 不造假）。
+          let fallback = null;
+          if (base.fresh && (base.ssd_kv === null || base.cacheHit === null))
+            fallback = await probeMetricsFallback(eng.engine_id, _ps.frame);
+          if (fallback) {
+            if (base.ssd_kv === null && Number.isFinite(fallback.ssd_used) && fallback.ssd_used > 0)
+              base.ssd_kv = { used_bytes: fallback.ssd_used };
+            if (
+              base.cacheHit === null &&
+              Number.isFinite(fallback.hits) && Number.isFinite(fallback.queries) &&
+              fallback.queries > 0 && fallback.hits >= 0 && fallback.hits <= fallback.queries
+            ) {
+              base.cacheHit = (fallback.hits / fallback.queries) * 100;
+              base.cacheHitScope = "metrics-cumulative";
+            }
+          }
+          return json(res, { ...base, engine_id: eng.engine_id, engine: meta, profile: _ps.engine_id, running: _ps.frame.engine?.up ?? null,
+            powerMode: _ps.frame.power?.mode ?? null, powerState: powerFromProbe(_ps.frame, _ps.entry) });
+        }
+        return json(res, { ...liveSummaryFromProbe(null, _ps?.entry || { stale: true }), engine_id: eng.engine_id, engine: meta,
+          profile: eng.engine_id, running: false, powerMode: null, powerState: null });
+      }
       const id =
         requested || standalone?.engine?.id || externalEngine?.id || store.settings().defaultProfile;
       const p = id ? profiles.find((p) => p.id === id) : null;
@@ -1438,25 +1851,50 @@ const server = http.createServer(async (req, res) => {
       return json(res, { ...result, profile: p?.name || p?.id || null,
         running: processStatus?.running ?? null,
         powerMode: p?.power?.mode || null,
-        powerState: processStatus?.running && standalone?.engine?.id === p?.id && p?.power?.mode === "pstate"
-          ? standalone.powerState() : null,
+        powerState: null,
       });
     }
-    if (u.pathname === "/api/hardware")
+    if (u.pathname === "/api/hardware") {
+      const eng = requestEngine(req);
+      if (eng.error === "unknown_engine") return unknownEngine(res, eng);
+      if (eng.engine_id) {
+        const _ps2 = probeFor(eng.engine_id);
+        const meta = engineMetaOf(eng.state, eng.engine_id);
+        res.setHeader("Cache-Control", "no-store");
+        if (_ps2 && _ps2.frame)
+          return json(res, { ...hardwareFromProbe(_ps2.frame, _ps2.entry), engine_id: eng.engine_id, engine: meta });
+        return json(res, { time: null, gpus: [], p2p: [], topology: {}, source: "probe", stale: true, engine_id: eng.engine_id, engine: meta });
+      }
+      // Q75：直读本机 hardware.mjs 仅在无任何探针引擎（同机兜底）时使用，不用于替代多引擎数据
       return json(res, await hardware(u.searchParams.get("p2p") === "1"));
-    if (u.pathname === "/api/system")
-      return json(res, {
-        gpus: await gpu(),
+    }
+    if (u.pathname === "/api/system") {
+      const eng = requestEngine(req);
+      if (eng.error === "unknown_engine") return unknownEngine(res, eng);
+      const _sysBase = {
         root,
         version: JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")).version,
         external: !!externalEngine,
-        engineModel: externalEngine?.model || null,
+        engineModel: (() => { try { return defaultCard(store)?.model || null; } catch { return null; } })(),
         scope: externalEngine
           ? "GPUStack 托管的模型；启停与模型连接由 GPUStack 管理"
           : standalone
             ? "单容器内模型与工作区进程"
             : "仅管理 sm75-v015-test-* 候选容器",
-      });
+      };
+      if (eng.engine_id) {
+        const _ps3 = probeFor(eng.engine_id);
+        const meta = engineMetaOf(eng.state, eng.engine_id);
+        return json(res, {
+          ..._sysBase,
+          gpus: _ps3 && _ps3.frame ? hardwareFromProbe(_ps3.frame, _ps3.entry).gpus : [],
+          engineModel: meta?.model || _sysBase.engineModel,
+          engine_id: eng.engine_id,
+          engine: meta,
+        });
+      }
+      return json(res, { ..._sysBase, gpus: await gpu() });
+    }
     if (u.pathname === "/api/jobs") {
       if (req.method === "POST" && b.cancel) {
         const j = jobs.get(b.cancel);
@@ -1562,8 +2000,19 @@ const server = http.createServer(async (req, res) => {
         profiles=withExternal(result.profiles);
         return json(res,{ok:true,deleted:result.deleted});
       }
-      if (action === "history")
+      if (action === "history") {
+        const src = metricsSourceFor(req, p);
+        if (src.error === "unknown_engine") return unknownEngine(res, src.eng);
+        // A21 PANEL-MONFIX：历史由主引擎 /metrics 采集（单主引擎历史）；选中不同 origin/无来源引擎时返回空点集，不混入 A 历史。
+        if (src.source !== "main")
+          return json(res, {
+            points: [],
+            engine_id: src.engine_id || null,
+            source: src.source,
+            ...(src.message ? { message: src.message } : {}),
+          });
         return json(res, { points: telemetry.read(p.id) });
+      }
       if (action === "preview" && isExternalProfile(p))
         return json(res, {
           bin: "GPUStack",
@@ -1582,9 +2031,7 @@ const server = http.createServer(async (req, res) => {
           backend: "in-container",
         });
       if (action === "preview") {
-        const c = makeCommand(p, "<managed>", {
-          vllmBin: process.env.SM75_VLLM_BIN,
-        });
+        const c = makeCommand(p, "<managed>");
         return json(res, {
           bin: c.bin,
           args: c.args,
@@ -1592,12 +2039,8 @@ const server = http.createServer(async (req, res) => {
           cache: cacheLayout(p.cacheRoot, p.format),
         });
       }
-      if (action === "start" && req.method === "POST")
-        return json(res, await start(p));
-      if (action === "stop" && req.method === "POST") {
-        await stop(p);
-        return json(res, { ok: true });
-      }
+      if ((action === "start" || action === "stop") && req.method === "POST")
+        throw Error("面板不再启动或停止引擎；启停由 GPUStack 或引擎独立启动脚本负责");
       if (action === "logs" && standalone) {
         const offset = Number(u.searchParams.get("offset") || 0);
         return json(res, standalone.logs(p, offset));
@@ -1612,8 +2055,48 @@ const server = http.createServer(async (req, res) => {
           reset: true,
         });
       }
-      if (action === "metrics") return await proxy(req, res, p, "/metrics");
+      if (action === "metrics") {
+        const src = metricsSourceFor(req, p);
+        if (src.error === "unknown_engine") return unknownEngine(res, src.eng);
+        if (src.source === "unavailable")
+          return json(res, { error: "metrics_source_unavailable", engine_id: src.engine_id, message: src.message }, 503);
+        if (src.source === "main") return await proxy(req, res, p, "/metrics");
+        let r;
+        try {
+          r = await fetch(src.base + "/metrics", {
+            headers: metricsSourceHeaders(src),
+            signal: AbortSignal.timeout(8000),
+          });
+        } catch (e) {
+          return metricsSourceFailure(res, src, "metrics", e?.message || String(e));
+        }
+        if (!r.ok) {
+          const detail = (await r.text().catch(() => "")).slice(0, 200);
+          return json(res, {
+            error: "metrics_source_error",
+            engine_id: src.engine_id || null,
+            source: src.origin,
+            upstream_status: r.status,
+            message: `引擎 ${src.engine_id} 的指标源 ${src.origin}/metrics 返回 HTTP ${r.status}${detail ? "：" + detail : ""}（不回退主引擎数据）`,
+          }, 502);
+        }
+        res.writeHead(r.status, {
+          "Content-Type": r.headers.get("content-type") || "text/plain",
+          "Cache-Control": "no-store",
+        });
+        if (r.body)
+          for await (const chunk of r.body) {
+            if (res.destroyed) break;
+            res.write(chunk);
+          }
+        return res.end();
+      }
       if (action === "monitor") {
+        const eng = requestEngine(req);
+        if (eng.error === "unknown_engine") return unknownEngine(res, eng);
+        // A21 PANEL-MONFIX：显式 ?engine=（或 x-sm75-engine 头）时把选中引擎带到监控页的 metrics/spec/history URL；
+        // 无 engine 时保持旧 URL 不变（旧行为兼容；无 query 的指标请求由服务端 requestEngine 解析同一默认引擎）。
+        const engineQuery = eng.requested ? `?engine=${encodeURIComponent(eng.requested)}` : "";
         const html = fs
           .readFileSync(
             path.join(
@@ -1622,10 +2105,10 @@ const server = http.createServer(async (req, res) => {
             ),
             "utf8",
           )
-          .replaceAll("'/metrics'", `'/console-api/profiles/${p.id}/metrics'`)
+          .replaceAll("'/metrics'", `'/console-api/profiles/${p.id}/metrics${engineQuery}'`)
           .replaceAll(
             "'/monitor/spec_decode'",
-            `'/console-api/profiles/${p.id}/spec'`,
+            `'/console-api/profiles/${p.id}/spec${engineQuery}'`,
           )
           .replace(
             "</head>",
@@ -1633,7 +2116,7 @@ const server = http.createServer(async (req, res) => {
           )
           .replace(
             "<script>",
-            `<script>globalThis.SM75_HISTORY_URL='/console-api/profiles/${p.id}/history';`,
+            `<script>globalThis.SM75_HISTORY_URL='/console-api/profiles/${p.id}/history${engineQuery}';`,
           );
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
@@ -1641,21 +2124,81 @@ const server = http.createServer(async (req, res) => {
         });
         return res.end(injectFrameAppearance(html));
       }
-      if (action === "chat" && req.method === "POST")
-        return await proxy(req, res, p, "/v1/chat/completions", {
-          ...b,
-          messages: attachments.expand(b.messages,p.id,chatConfig(p).input.includes("image")),
-          stream: true,
-          stream_options: { include_usage: true },
-        });
-      if (action === "chat-config") return json(res, chatConfig(p));
+      if (action === "chat" && req.method === "POST") {
+        // DSH 式模型连接：model 值形如 "<provider>:<model>" 且 provider 在已保存连接中
+        // → 按连接协议执行（T2.7：openai-completions 直通旧路径；其余 3 协议走 pi-ai 桥）；否则走 GPUStack 引擎原路径。
+        const target = resolveChatTarget(b.model, store.list("model-connection"));
+        if (target) {
+          if ((target.connection.api || "openai-completions") === "openai-completions") {
+            const headers = { "Content-Type": "application/json" };
+            if (target.connection.apiKey)
+              headers.Authorization = `Bearer ${target.connection.apiKey}`;
+            return await proxyUrl(
+              req,
+              res,
+              connectionChatUrl(target.connection),
+              headers,
+              { ...b, model: target.model, stream: true, stream_options: { include_usage: true } },
+            );
+          }
+          return await proxyPiAiChat(res, target.connection, target.model, b);
+        }
+        // PANEL-v32 §B：快速会话默认接入＝默认配置卡片（OpenAI 兼容）；无卡 → 503 统一未配置文案。
+        const _chatCard = activeOpenAiTarget();
+        if (!_chatCard.available)
+          return json(res, { error: targetUnavailableMessage(_chatCard), reason: _chatCard.reason || "unconfigured" }, 503);
+        // Q115-②：展开附件时按模型媒体上限校验（图片/视频/视频帧）
+        const _ml = modelMediaLimits(p);
+        return await proxyUrl(
+          req,
+          res,
+          openAiChatCompletionsUrl(_chatCard.baseUrl),
+          {
+            ...(_chatCard.apiKey ? { Authorization: `Bearer ${_chatCard.apiKey}` } : {}),
+            "Content-Type": "application/json",
+          },
+          {
+            ...b,
+            model: _chatCard.model,
+            messages: attachments.expand(b.messages,p.id,_ml.allowImage,_ml.allowVideo,_ml),
+            stream: true,
+            stream_options: { include_usage: true },
+          },
+        );
+      }
+      if (action === "chat-config") return json(res, { ...chatConfig(p), ...chatThinkingCapabilities(p), ...chatMediaInfo(p) });
       if (action === "models") return await proxy(req, res, p, "/v1/models");
       if (action === "spec") {
+        const src = metricsSourceFor(req, p, req.method === "POST" ? b : undefined);
+        if (src.error === "unknown_engine") return unknownEngine(res, src.eng);
+        if (src.source === "unavailable")
+          return json(res, { error: "spec_source_unavailable", engine_id: src.engine_id, message: src.message }, 503);
+        const main = src.source === "main";
+        const specUrl = (main ? endpoint(p) : src.base) + "/monitor/spec_decode";
         if (req.method === "GET") {
-          const r = await fetch(endpoint(p) + "/monitor/spec_decode", {
-            signal: AbortSignal.timeout(8000),
-          });
-          const d = await r.json();
+          let r;
+          try {
+            r = await fetch(specUrl, {
+              headers: main ? {} : metricsSourceHeaders(src),
+              signal: AbortSignal.timeout(8000),
+            });
+          } catch (e) {
+            if (main) throw e;
+            return metricsSourceFailure(res, src, "spec", e?.message || String(e));
+          }
+          let d;
+          try {
+            d = await r.json();
+          } catch (e) {
+            if (main) throw e;
+            return json(res, {
+              error: "spec_source_error",
+              engine_id: src.engine_id || null,
+              source: src.origin,
+              upstream_status: r.status,
+              message: `引擎 ${src.engine_id} 的投机解码端点 ${specUrl} 返回 HTTP ${r.status}（非 JSON，不回退主引擎数据）`,
+            }, 502);
+          }
           return json(
             res,
             {
@@ -1670,19 +2213,41 @@ const server = http.createServer(async (req, res) => {
             r.status,
           );
         }
-        const r = await fetch(endpoint(p) + "/monitor/spec_decode", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key-hash": crypto
-              .createHash("sha256")
-              .update(engineKey())
-              .digest("hex"),
-          },
-          body: JSON.stringify(b),
-          signal: AbortSignal.timeout(8000),
-        });
-        const d = await r.json();
+        const keyHash = crypto
+          .createHash("sha256")
+          .update(engineKey())
+          .digest("hex");
+        const headers = main
+          ? { "Content-Type": "application/json", "x-api-key-hash": keyHash }
+          : metricsSourceHeaders(src, {
+              "Content-Type": "application/json",
+              ...(src.hasKey ? { "x-api-key-hash": keyHash } : {}),
+            });
+        let r;
+        try {
+          r = await fetch(specUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(b),
+            signal: AbortSignal.timeout(8000),
+          });
+        } catch (e) {
+          if (main) throw e;
+          return metricsSourceFailure(res, src, "spec", e?.message || String(e));
+        }
+        let d;
+        try {
+          d = await r.json();
+        } catch (e) {
+          if (main) throw e;
+          return json(res, {
+            error: "spec_source_error",
+            engine_id: src.engine_id || null,
+            source: src.origin,
+            upstream_status: r.status,
+            message: `引擎 ${src.engine_id} 的投机解码端点 ${specUrl} 返回 HTTP ${r.status}（非 JSON，不回退主引擎数据）`,
+          }, 502);
+        }
         return json(
           res,
           {
@@ -1800,23 +2365,7 @@ server.listen(port, host, async () => {
   console.log(
     `SM75 console http://${host}:${port}; login token file: ${secretPath}`,
   );
-  const settings = store.settings();
-  if (settings.autoStart && !runtimeImportError)
-    try {
-      await start(profile(settings.defaultProfile));
-      store.put("startup", "last", {
-        state: "started",
-        time: Date.now(),
-        profile: settings.defaultProfile,
-      });
-    } catch (e) {
-      store.put("startup", "last", {
-        state: "failed",
-        time: Date.now(),
-        error: e.message,
-      });
-      console.error("默认模型启动失败:", e.message);
-    }
+  // W12：面板起服后不再自动拉起引擎（R9：引擎由 GPUStack 或独立启动脚本起停）
 });
 function uHost(req) {
   return (

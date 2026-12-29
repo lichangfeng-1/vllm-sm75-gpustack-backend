@@ -9,6 +9,7 @@ metrics
 .env
 .env.*
 !.env.example
+!docker/gpustack/panel/.env.stack.example
 
 # Byte-compiled / optimized
 __pycache__/

@@ -95,9 +95,8 @@ export async function preflightLMCache(profile, {standalone = false, probe = pro
   if (!standalone && profile.backend !== 'native') throw Error('受管 LMCache 当前支持 ultra 单容器或 native 运行方式；独立 Docker 配置请使用文档中的手动启动方式');
   if (platform !== 'linux') throw Error('LMCache 受管服务需要 Linux CUDA 环境');
   const env = {...process.env, ...profile.env};
-  if (Number(env.VLLM_AUTO_SLEEP_IDLE_TIMEOUT || 0) > 0 ||
-      [env.PYTORCH_ALLOC_CONF, env.PYTORCH_CUDA_ALLOC_CONF].some(v => /expandable_segments\s*:\s*true/i.test(v || '')))
-    throw Error('LMCache 尚未验收显存休眠或 expandable_segments；请关闭继承的自动休眠和可扩展显存分配配置');
+  if ([env.PYTORCH_ALLOC_CONF, env.PYTORCH_CUDA_ALLOC_CONF].some(v => /expandable_segments\s*:\s*true/i.test(v || '')))
+    throw Error('LMCache 尚未验收 expandable_segments；请移除可扩展显存分配配置');
   checkLMCacheDisk(profile);
   for (const port of [profile.lmcache.port, profile.lmcache.httpPort])
     if (!ownedPorts.includes(port)) await assertFreePort(port);

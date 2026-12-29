@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# mock nvidia-pstated（测试专用）：记录 argv 到 $MOCK_PSTATED_LOG，常驻直到收到 TERM/INT
+# （Linux 容器内语义）。本机 msys 不向后台子脚本投递 INT、且 Windows pid 复用使父存活检查不可靠，
+# 故补充两条 Windows 兜底：父进程消失或监督器状态文件被 trap 删除（宽限 5s，避开首轮写入前窗口）
+# 即自杀，保证测试可断言"无残留进程"。
+echo $$ > "${MOCK_PSTATED_PID_FILE:-/dev/null}"
+[[ -n "${MOCK_PSTATED_PIDS:-}" ]] && echo $$ >> "$MOCK_PSTATED_PIDS"
+echo "pstated $*" >> "${MOCK_PSTATED_LOG:-/tmp/mock-pstated.log}"
+trap 'exit 0' TERM INT
+_parent="${PPID:-1}"
+_state="${PSTATE_STATE_FILE:-/tmp/pstate-state.json}"
+while true; do
+  sleep 0.2
+  [[ "$SECONDS" -gt 5 && ! -e "$_state" ]] && exit 0
+  kill -0 "$_parent" 2>/dev/null || exit 0
+done

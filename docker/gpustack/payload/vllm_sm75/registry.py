@@ -8,7 +8,7 @@ Rules:
 * an item's module is ``vllm_sm75.<item name>``.
 
 Status values and their meaning are documented in
-``GPUStack使用SM75\\规范-SM75优化交付形态与CI门禁-v1.md``.
+the package README.
 """
 import importlib
 import json

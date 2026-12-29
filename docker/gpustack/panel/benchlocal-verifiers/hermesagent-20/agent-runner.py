@@ -106,32 +106,111 @@ def _seed_session_db(session_db: SessionDB, request: Dict[str, Any]) -> None:
             )
 
 
+CLARIFY_CONTRACT_QUESTIONS = "questions_list_v2"
+CLARIFY_CONTRACT_LEGACY = "question_choices_legacy"
+CLARIFY_CONTRACT_UNKNOWN = "unknown"
+
+
+def _probe_clarify_contract() -> Dict[str, Any]:
+    probe: Dict[str, Any] = {"contract": CLARIFY_CONTRACT_UNKNOWN, "source": "unavailable"}
+    try:
+        import inspect
+
+        from tools import clarify_tool as clarify_module
+    except Exception:
+        return probe
+
+    try:
+        tool = getattr(clarify_module, "clarify_tool", None)
+        params = list(inspect.signature(tool).parameters) if callable(tool) else []
+        if "questions" in params:
+            probe.update(contract=CLARIFY_CONTRACT_QUESTIONS, source="clarify_tool_signature")
+        elif "question" in params:
+            probe.update(contract=CLARIFY_CONTRACT_LEGACY, source="clarify_tool_signature")
+        elif hasattr(clarify_module, "_normalize_questions"):
+            probe.update(contract=CLARIFY_CONTRACT_QUESTIONS, source="module_marker")
+        else:
+            schema = getattr(clarify_module, "CLARIFY_SCHEMA", None) or {}
+            properties = (schema.get("parameters") or {}).get("properties") or {}
+            if "questions" in properties:
+                probe.update(contract=CLARIFY_CONTRACT_QUESTIONS, source="clarify_schema")
+            elif "question" in properties:
+                probe.update(contract=CLARIFY_CONTRACT_LEGACY, source="clarify_schema")
+    except Exception:
+        pass
+    return probe
+
+
 def _build_clarify_callback(follow_ups: Dict[str, Any], clarify_events: List[Dict[str, Any]], next_order):
     scripted = list(follow_ups.get("clarifyResponses") or [])
 
-    def _callback(question: str, choices: Optional[List[str]]) -> str:
-        response = ""
-
+    def _consume_response(question_text: str) -> str:
+        question_lower = str(question_text or "").lower()
         for index, item in enumerate(scripted):
             if isinstance(item, dict):
                 question_contains = str(item.get("questionContains") or "").strip().lower()
-                if question_contains and question_contains not in question.lower():
+                if question_contains and question_contains not in question_lower:
                     continue
                 response = str(item.get("response") or "")
                 scripted.pop(index)
-                break
+                return response
 
             response = str(item)
             scripted.pop(index)
-            break
+            return response
+        return ""
 
+    def _legacy_callback(question: str, choices: Optional[List[str]]) -> str:
+        response = _consume_response(question)
         clarify_events.append({
             "order": next_order(),
-            "question": question,
+            "question": str(question),
             "choices": list(choices or []),
             "response": response,
+            "contract": CLARIFY_CONTRACT_LEGACY,
         })
         return response
+
+    def _questions_callback(questions: Any) -> Dict[str, Any]:
+        entries = list(questions) if isinstance(questions, (list, tuple)) else []
+        answers: Dict[str, str] = {}
+        for index, item in enumerate(entries):
+            if isinstance(item, dict):
+                question_text = str(item.get("question") or "")
+                qid = str(item.get("qid") or f"q{index}")
+                choices = item.get("choices_offered") or item.get("choices") or []
+                multi_select = bool(item.get("multi_select"))
+            else:
+                question_text = str(item)
+                qid = f"q{index}"
+                choices = []
+                multi_select = False
+
+            response = _consume_response(question_text)
+            answers[qid] = response
+            clarify_events.append({
+                "order": next_order(),
+                "question": question_text,
+                "choices": list(choices),
+                "response": response,
+                "qid": qid,
+                "multi_select": multi_select,
+                "contract": CLARIFY_CONTRACT_QUESTIONS,
+            })
+        return {"answers": answers, "outcome": "submitted"}
+
+    def _callback(*args, **kwargs):
+        if args:
+            first = args[0]
+            if isinstance(first, str):
+                choices = args[1] if len(args) > 1 else kwargs.get("choices")
+                return _legacy_callback(first, choices)
+            return _questions_callback(first)
+        if "questions" in kwargs:
+            return _questions_callback(kwargs.get("questions"))
+        if "question" in kwargs:
+            return _legacy_callback(str(kwargs.get("question") or ""), kwargs.get("choices"))
+        return _questions_callback([])
 
     return _callback
 
@@ -186,6 +265,8 @@ def main() -> int:
     event_order = 0
 
     session_db = SessionDB(Path(os.environ["HERMES_HOME"]) / "state.db")
+    clarify_contract = _probe_clarify_contract()
+    print(f"[sm75-hermes-verifier] clarify_contract={clarify_contract}", flush=True)
 
     try:
         _seed_session_db(session_db, request)
@@ -257,6 +338,7 @@ def main() -> int:
             "toolEvents": tool_events,
             "approvalEvents": approval_events,
             "clarifyEvents": clarify_events,
+            "clarifyContract": clarify_contract,
             "storedMessages": _jsonable(session_db.get_messages(session_id)),
             "apiCalls": result.get("api_calls"),
             "provider": provider,
@@ -274,6 +356,7 @@ def main() -> int:
             "toolEvents": tool_events,
             "approvalEvents": approval_events,
             "clarifyEvents": clarify_events,
+            "clarifyContract": clarify_contract,
         })
         return 1
     finally:

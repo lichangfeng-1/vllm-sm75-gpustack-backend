@@ -5,7 +5,7 @@
 ## 一、上游归属
 
 - **VLLM-SM75**（上游基座与 SM75 适配）：https://github.com/fishensw/VLLM-SM75 ，标签 v0.1.7-beta2（上游自述预发布版），Apache License 2.0（全文见仓根 LICENSE）。
-  - 本仓 0.35 构建以该仓 **v0.1.7** 构建线为上游输入：`docker/vllm-main-sm75`（源码编译 FlashQLA 与补丁 0001/0002/0005/0006）、`docker/vllm-sm75-beta7` overlay（补丁 0007–0011 等）与 `docker/v0.1.7` 构建脚本片段，均按上游原文使用、未改写；README「实测性能」节读数即在该构建线（SM75 定制链）上测得。本仓另有基于 v0.1.7 / v0.1.8-beta 构建线的实测工作与验证记录。
+  - 本仓 0.35 构建以该仓 **v0.1.7** 构建线为上游输入：`docker/vllm-main-sm75`（源码编译 FlashQLA 与补丁 0001/0002/0005/0006）、`docker/vllm-sm75-beta7` overlay（补丁 0007–0011 等）与 `docker/v0.1.7` 构建脚本片段，均按上游原文使用、未改写；README「实测」节读数即在该构建线（SM75 定制链）上测得。本仓另有基于 v0.1.7 / v0.1.8-beta 构建线的实测工作与验证记录。
 - **vLLM**（0.35 官方基座镜像）：官方 `vllm/vllm-openai:v0.35.0`，构建期由构建者自取（本仓不随附镜像），Apache License 2.0。
 - **FlashInfer**（pcieipc PCIe-IPC allreduce 回填）：https://github.com/flashinfer-ai/flashinfer ，Apache License 2.0。
 - **FlashQLA SM75**（`docker/vllm-main-sm75/flashqla-sm75/`，构建期编译的 CUDA GDN 实现）：vendored 自 https://github.com/1CatAI/1Cat-vLLM ，commit 187b932dbd11940f0bcf52fb3675dd47fd69f313，MIT License（声明见 `docker/vllm-main-sm75/notices/`）。
@@ -13,13 +13,15 @@
 - **LMCache**（面板层 `lmcache/` 的集成与兼容补丁）：https://github.com/LMCache/LMCache ，基线 tag v0.5.5-cu129，Apache License 2.0；packed-KV 兼容补丁为本地 backport（非上游已发布修复，见 `docker/gpustack/panel/lmcache/patches/README.md`）。
 - **SQL_LLM_benchmark**（面板 SQL 判分扩展的上游页面）：https://github.com/wangxian001/SQL_LLM_benchmark ，commit 2aa49062f411928acd02d90ac8dddffe1b77a00e（V1.2.4）；本地补丁只改判分器选查询逻辑（见 `docker/gpustack/panel/extensions/sql/UPSTREAM-*.md`）。
 - **llm_speedtest**（面板测速扩展的上游页面与后端）：https://github.com/gengchaogit/llm_speedtest ，v3.5；本地集成不改页面字节（见 `docker/gpustack/panel/extensions/speedtest/UPSTREAM.md`）。
-- **fastllm**（FL 线后端引擎上游，`docker/gpustack/fastllm/` 面板层所适配的推理库）：https://github.com/ztxz16/fastllm ，master（基线 tag v1.9.3），Apache License 2.0；FL 镜像链基座在构建期由构建者自取上游源码编译（ftllm 1.9.3），本仓只随附面板适配层文件，不随附 fastllm 源码或二进制（见 `docker/gpustack/fastllm/README.md`）。
+- **fastllm**（FL 线后端引擎上游，已归档）：https://github.com/ztxz16/fastllm ，master（基线 tag v1.9.3），Apache License 2.0；FL 线已归档，本仓不再随附其构建层与适配脚本（仅探针含 `docker/gpustack/panel/probe/adapters_fastllm.py`；历史说明见 `docs/engines/fl.md`）。
 - **shenyan-008/fastllm**（FL 线 v2 社区复现分支，FL 构建输入基线）：https://github.com/shenyan-008/fastllm ，分支 `pr/qwen4-sm75-fp8-nvfp4-ssd-v5`（commit `1c5ffcf8a`），Apache License 2.0（承上游 ztxz16/fastllm）。
-- **DeepSeek DSH**（`@deepseek-ai/dsh`，面板/工作台运行时）：v0.2.3-alpha.4，**MIT License**（随包 LICENSE 声明；镜像内分发其未修改的 node_modules 构建件）。
+- **DeepSeek DSH**（`@deepseek-ai/dsh`，面板/工作台运行时）：v0.3.0-rc.4，**MIT License**（随包 LICENSE 声明；镜像内分发其未修改的 node_modules 构建件）。
 - **Node.js**（面板 sidecar 运行时，构建期从官方分发源获取未修改的 Linux x64 发布件）：https://nodejs.org/ ，MIT License。
 - **pnpm**（随 DSH node_modules 分发的包管理器，仅工作台内部使用）：https://pnpm.io/ ，MIT License。
-- **nvidia-pstated**（P8 容器侧降档守护，面板链使用；GPL-3.0-only，https://github.com/sasha0552/nvidia-pstated ）：未修改发行二进制（v1.0.9），声明见 `docker/gpustack/rt-panel-v3/nvidia-pstated.NOTICE`。
+- **nvidia-pstated**（P8 容器侧降档守护，面板链使用；GPL-3.0-only，https://github.com/sasha0552/nvidia-pstated ）：未修改发行二进制（v1.0.9，sha256 `4bf5b5eba202…`），声明见 `docker/gpustack/panel/probe/p8/NOTICE` 与 `docker/gpustack/panel/probe/p8/nvidia-pstated.NOTICE`（GPL-3.0 全文见 `docker/gpustack/panel/probe/p8/LICENSE-GPL-3.0.txt`）。
 - **DuckDB**（面板 SQL 判分扩展内嵌引擎，cp314 轮子随构建上下文提供）：https://duckdb.org/ ，MIT License。
+- **Firecrawl**（面板搜索栈，上游 v2.11.987／commit `f9f78be…`，AGPL-3.0）与 **SearXNG**（上游 2026.12.26-34c1913／commit `34c1913…`，AGPL-3.0-or-later；含本地三引擎补丁）：版本、提交与镜像 tag 见 `docker/gpustack/panel/README-stack.md`「上游版本」节；SearXNG 上游源码地址 https://github.com/searxng/searxng 。
+- **BenchLocal 验证器**（面板 BenchLocal 扩展与 3 套题包，MIT）：脚本见 `docker/gpustack/panel/benchlocal-verifiers/`、`docker/gpustack/panel/benchlocal-native/`；镜像与题包说明见 README-stack「BenchLocal 雷达图 3 套验证器」节。
 - 针对 SM75／T10 硬件的运行期优化（Firefly、QSA 系列、HC 融合等）来自上游树，不属本仓二次开发。
 - 上游作者与其第三方依赖的原始许可声明保留在各文件头部，本仓不移除、不改写。
 
