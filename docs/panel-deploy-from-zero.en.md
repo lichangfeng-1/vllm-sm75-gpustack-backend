@@ -1,6 +1,6 @@
-# Standalone Panel Release panel-v49 — From-Zero Deployment Guide (sm75-panel:v49)
+# Standalone Panel Release panel-v53 — From-Zero Deployment Guide (sm75-panel:v53)
 
-> This page is the complete from-zero guide to deploying the standalone panel `sm75-panel:v49`: **no GPU required, no engine required first** — run the TL;DR below to bring the panel up and open it in a browser; then use the chapters to connect engines, probes and optional extras.
+> This page is the complete from-zero guide to deploying the standalone panel `sm75-panel:v53`: **no GPU required, no engine required first** — run the TL;DR below to bring the panel up and open it in a browser; then use the chapters to connect engines, probes and optional extras.
 > Companion docs: deployment manual [docs/panel-deploy.md](panel-deploy.md) · standalone panel stack [docker/gpustack/panel/README-stack.md](../docker/gpustack/panel/README-stack.md) · script usage [docker/gpustack/scripts/README.md](../docker/gpustack/scripts/README.md) · 中文: [panel-deploy-from-zero.md](panel-deploy-from-zero.md)
 
 ## TL;DR · Quick Start (fewest commands to a running panel)
@@ -10,8 +10,8 @@
 ```bash
 # 1) Download assets and the sha256 manifest into <repo>/.panel-assets/ (single part, 1.43 GB)
 mkdir -p .panel-assets && cd .panel-assets
-curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/ASSETS-SHA256SUMS-v1.txt
-curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/sm75-panel-v49.tar.gz.part-aa
+curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/ASSETS-SHA256SUMS-v1.txt
+curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/sm75-panel-v53.tar.gz.part-aa
 cd ..
 
 # 2) Verify + docker load + fingerprint assertions (success: PANEL_VERIFY_OK / PANEL_LOAD_OK id=… size=…)
@@ -35,14 +35,16 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 Open `http://<host>:1615/` in a browser and follow the page prompt to set the access key and sign in. Engine/probe connection → §8; search stack, BenchLocal, self-build → §9.
 
+> **⚠ Shared-host note (`-p` project name)**: the compose file pins the top-level `name: sm75-stack`; if the host already runs a compose project with the same name (e.g. another panel stack), `up` conflicts on the project name / networks / ports. Add `-p <your-project-name>` (e.g. `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`) or use a clean host; also make sure port 1615 and the external network `sm75-bench-verifiers` (`172.30.4.0/24`) are free — if the port is taken, change `SM75_PANEL_PORT` in `.env`. If an older stack is still running on the same host, its shared external network `sm75-bench-verifiers` and static IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` will conflict with the new project — change `SM75_PANEL_BENCH_IP` in `.env` (e.g. `172.30.4.6`) or set `SM75_BENCH_NETWORK` to a new network / stop the old stack.
+
 ## 1. What this release is · topology
 
-`panel-v49` is the **standalone panel release**: the core artifact is the `sm75-panel:v49` image (a standalone container, **not merged into the engine image**), shipped alongside the repo's compose file (`docker/gpustack/panel/docker-compose.stack.yml`), env template (`.env.stack.example`), scripts (`docker/gpustack/scripts/`) and the probe thin layer (`docker/gpustack/panel/probe/`).
+`panel-v53` is the **standalone panel release**: the core artifact is the `sm75-panel:v53` image (a standalone container, **not merged into the engine image**), shipped alongside the repo's compose file (`docker/gpustack/panel/docker-compose.stack.yml`), env template (`.env.stack.example`), scripts (`docker/gpustack/scripts/`) and the probe thin layer (`docker/gpustack/panel/probe/`).
 
 Topology (two combinations; panel alone is enough to start):
 
 ```
-browser ──HTTP──▶  sm75-panel:v49 (port 1615, container sm75-panel)
+browser ──HTTP──▶  sm75-panel:v53 (port 1615, container sm75-panel)
                         ▲
                         │ probe frames (POST /api/engine/v1/report, Bearer=SM75_PROBE_TOKEN)
                         │
@@ -53,7 +55,7 @@ browser ──HTTP──▶  sm75-panel:v49 (port 1615, container sm75-panel)
 - **With engines (optional)**: all GPU/engine/host metrics shown in the panel arrive via the **probe**; the panel never scrapes the engine directly. The probe is either built into our engine images or injected into generic OpenAI-compatible engines via `deploy-probe.sh sidecar|overlay` (§8).
 - **Full stack (optional)**: `docker-compose.stack.yml` defines 10 containers (panel + 5 search-stack services `firecrawl-*`/`searxng` + 3 BenchLocal verifiers `sm75-bench-*`); the 4 search-stack images and the 3 BenchLocal verifier images (~40.9 GB) are **not in this release** (§6, §9).
 
-Release `panel-v49` assets: the `sm75-panel:v49` image part, `vendor/{lo26,ipsenav}` build assets (for the self-build route), `harness` (self-build route), the sha256 manifest, and a standalone MD copy of this guide. Bytes and sha256 per asset: §12.
+Release `panel-v53` assets: the `sm75-panel:v53` image part, `vendor/{lo26,ipsenav}` build assets (for the self-build route), `harness` (self-build route), the sha256 manifest, and a standalone MD copy of this guide. Bytes and sha256 per asset: §12.
 
 ## 2. Prerequisites
 
@@ -75,20 +77,20 @@ Release `panel-v49` assets: the `sm75-panel:v49` image part, `vendor/{lo26,ipsen
 # Option A: clone and check out this release tag (recommended; docs and scripts match the release)
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
-git checkout panel-v49
+git checkout panel-v53
 # Option B: for "zero-build load" only, you just need docker/gpustack/ from this repo
 ```
 
-**Download assets** (Release `panel-v49`; matches the table in §12):
+**Download assets** (Release `panel-v53`; matches the table in §12):
 
 ```bash
 mkdir -p .panel-assets && cd .panel-assets
-BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53
 curl -fLO $BASE/ASSETS-SHA256SUMS-v1.txt
-curl -fLO $BASE/sm75-panel-v49.tar.gz.part-aa     # panel image part (single part, 1.43 GB)
+curl -fLO $BASE/sm75-panel-v53.tar.gz.part-aa     # panel image part (single part, 1.43 GB)
 # Only for the self-build route (B2); skip if you just want to start the panel:
-curl -fLO $BASE/vendor-lo26-v49.tar.zst
-curl -fLO $BASE/vendor-ipsenav-v49.tar.zst
+curl -fLO $BASE/vendor-lo26-v53.tar.zst
+curl -fLO $BASE/vendor-ipsenav-v53.tar.zst
 curl -fLO $BASE/vendor-harness-0.3.0-rc.4.tar.gz
 cd ..
 ```
@@ -110,18 +112,18 @@ bash docker/gpustack/scripts/load-panel-image-v1.sh
 # Options: --dry-run (show URL/targets/expectations), --verify-only (download+verify only), --clean-parts (remove cached parts after load)
 ```
 
-Success markers: `PANEL_VERIFY_OK parts=1`, `PANEL_LOAD_OK id=sha256:56c834d2… size=4925394359`; on failure it prints `PANEL_LOAD_FAIL …` and exits 2 (missing dependency/entry/download) or 3 (sha256 or image assertion mismatch).
+Success markers: `PANEL_VERIFY_OK parts=1`, `PANEL_LOAD_OK id=sha256:187407b8… size=4926331761`; on failure it prints `PANEL_LOAD_FAIL …` and exits 2 (missing dependency/entry/download) or 3 (sha256 or image assertion mismatch).
 
 **Manual equivalent**:
 
 ```bash
 cd .panel-assets
-cat sm75-panel-v49.tar.gz.part-aa | gzip -dc | docker load
-docker image inspect sm75-panel:v49 --format '{{.Id}} {{.Size}}'
-# expected: sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05 4925394359
+cat sm75-panel-v53.tar.gz.part-aa | gzip -dc | docker load
+docker image inspect sm75-panel:v53 --format '{{.Id}} {{.Size}}'
+# expected: sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff 4926331761
 ```
 
-> Pinned image fingerprint: `sm75-panel:v49` Id `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`, Size `4,925,394,359` B (14 layers). Part naming: `sm75-panel-v49.tar.gz.part-*` (`split -b 1900M`; this release has a single part `part-aa`); the script matches via the manifest glob and sha256-verifies the part.
+> Pinned image fingerprint: `sm75-panel:v53` Id `sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff`, Size `4,926,331,761` B (14 layers). Part naming: `sm75-panel-v53.tar.gz.part-*` (`split -b 1900M`; this release has a single part `part-aa`); the script matches via the manifest glob and sha256-verifies the part.
 
 ## 5. Create the network and `.env` (4 required items)
 
@@ -152,11 +154,14 @@ sed -i "s/^SM75_BENCH_VERIFIER_KEY=.*/SM75_BENCH_VERIFIER_KEY=$(openssl rand -he
 | `SM75_PROBE_TOKEN` | `openssl rand -hex 24` | probe report Bearer token on the panel side; **must equal the engine-row env `SM75_PANEL_TOKEN`** |
 | `SM75_BENCH_VERIFIER_KEY` | `openssl rand -hex 24` (≥32 chars) | shared verifier key between the panel and the 3 `sm75-bench-*` containers (not a model API key) |
 
-compose enforces these with `${VAR:?...}` at parse time (missing → error). Common optional variables (annotated in the template): `SM75_PANEL_IMAGE` (default `sm75-panel:v49`), `SM75_PANEL_PORT` (default `1615`), `SM75_EXTENSIONS` (first-boot extensions; compose default `benchlocal`; e.g. `benchlocal,sql,speedtest`), `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` (default engine binding; may stay empty and be set via row env), `MINERU_URL`/`MINERU_API_KEY`, `SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`, `FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`, `SM75_PANEL_DATA`, etc.
+compose enforces these with `${VAR:?...}` at parse time (missing → error). Common optional variables (annotated in the template): `SM75_PANEL_IMAGE` (default `sm75-panel:v53`), `SM75_PANEL_PORT` (default `1615`), `SM75_EXTENSIONS` (first-boot extensions; compose default `benchlocal`; e.g. `benchlocal,sql,speedtest`), `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` (default engine binding; may stay empty and be set via row env), `MINERU_URL`/`MINERU_API_KEY`, `SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`, `FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`, `SM75_PANEL_DATA`, etc.
 
 ## 6. Start the panel
 
 **Panel only (recommended starting point; `--no-deps` skips search-stack dependencies)**:
+
+> **⚠ Shared host (`-p` project name)**: `docker-compose.stack.yml` pins the top-level `name: sm75-stack`. If a compose project with the same name already exists on the host, or port 1615 / the `sm75-bench-verifiers` network (`172.30.4.0/24`, panel static IP `172.30.4.5`) is taken, add `-p <your-project-name>` or use a clean host before starting:
+> `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel` (on a port clash also change `SM75_PANEL_PORT` in `.env`); if an older stack is still running on the same host, the shared external network `sm75-bench-verifiers` static IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` conflicts too → change `SM75_PANEL_BENCH_IP` in `.env` (e.g. `172.30.4.6`) or switch `SM75_BENCH_NETWORK` / stop the old stack; if the external network does not exist yet, create it first as in §5 (`--subnet 172.30.4.0/24`).
 
 ```bash
 cd docker/gpustack/panel
@@ -255,15 +260,15 @@ bash deploy/deploy-probe.sh uninstall --name sm75-probe --clean-workdir --dry-ru
 - **DSH plugins / workbench**: the panel image bundles the DSH runtime and preset plugins (`dsh-seed`, `vendor/{python,pnpm,node}` are bundled in the repo/image); the "plugins" page lists and toggles local plugins.
 - **MinerU document parsing**: set `MINERU_URL` / `MINERU_API_KEY` in `.env`.
 - **BenchLocal 3 verifiers** (~40.9 GB image `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`, overridable via `SM75_BENCH_IMAGE`): not in this release; after `docker pull`/`docker save`+`docker load` match the image name in `.env` and `up -d` the three `sm75-bench-*`; `/console-api/benchlocal` returns `ready:true` for `bugfind-15`/`cli-40`/`hermesagent-20`.
-- **Self-build the panel image (route B2)**: use this release's `vendor-lo26-v49.tar.zst`, `vendor-ipsenav-v49.tar.zst`, `vendor-harness-0.3.0-rc.4.tar.gz` (needs `zstd`; the build itself still needs network for the base image/apt/pip/npm):
+- **Self-build the panel image (route B2)**: use this release's `vendor-lo26-v53.tar.zst`, `vendor-ipsenav-v53.tar.zst`, `vendor-harness-0.3.0-rc.4.tar.gz` (needs `zstd`; the build itself still needs network for the base image/apt/pip/npm):
 
 ```bash
 bash docker/gpustack/scripts/prefetch-panel-assets-v1.sh     # download+verify lo26/ipsenav/harness, unpack into vendor/ and assemble .panel-build-ctx/; --dry-run previews
 cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
-docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .panel-build-ctx
+docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v53 .panel-build-ctx
 ```
 
-  Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLUGIN_VERSION_OK`, `THREE_PLUGIN_SEED_OK`, `PRESET_DRIFT_CHECK_OK`, `VENV_IMPORTS_OK`. `prefetch` takes the harness from Release `panel-v49`'s `vendor-harness-0.3.0-rc.4.tar.gz` (sha256 pinned in the script: `0cd7fb6d…`), renames it to `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` and unpacks it into `.panel-build-ctx/harness/`.
+  Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLUGIN_VERSION_OK`, `THREE_PLUGIN_SEED_OK`, `PRESET_DRIFT_CHECK_OK`, `VENV_IMPORTS_OK`. `prefetch` takes the harness from Release `panel-v53`'s `vendor-harness-0.3.0-rc.4.tar.gz` (sha256 pinned in the script: `0cd7fb6d…`), renames it to `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` and unpacks it into `.panel-build-ctx/harness/`.
 
 ## 10. Upgrade, rollback and backup
 
@@ -301,25 +306,26 @@ docker compose -f docker-compose.stack.yml down
 | Cannot build the panel image (route B2) | missing `vendor/{lo26,ipsenav}` or `harness`: run `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` first (`dsh-seed` and `vendor/{python,pnpm,node}` are bundled); or use route B1 `load-panel-image-v1.sh` (zero build) |
 | `sha256sum -c` fails | re-download that asset (compare bytes/sha256 in §12); add `--ignore-missing` when only some files are present; check for interrupted downloads |
 | SearXNG mount `Permission denied` | the SearXNG entrypoint chowns `./searxng` to `977:977`; use `sudo chown`/`sudo rm` or switch to a named volume |
-| Only one part file `part-aa`? | the gzipped image is 1,432,153,955 B (< 1900M), so `split` produces a single part — normal; the script globs `part-*` |
+| Only one part file `part-aa`? | the gzipped image is 1,432,391,204 B (< 1900M), so `split` produces a single part — normal; the script globs `part-*` |
+| `docker compose up` reports a project name / network / port conflict (host already has a `sm75-stack` project or 1615 is taken) | start under another project with `-p <your-project-name>`, or use a clean host; on a port clash change `SM75_PANEL_PORT` in `.env`; the `sm75-bench-verifiers` network must use subnet `172.30.4.0/24` (delete and recreate it on that subnet if needed) |
 
 ## 12. Asset manifest / verification table / version & boundaries
 
-**Release `panel-v49` assets** (download URL prefix `https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/`):
+**Release `panel-v53` assets** (download URL prefix `https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/`):
 
 | Asset | Bytes | sha256 | Purpose |
 |---|---:|---|---|
-| `sm75-panel-v49.tar.gz.part-aa` | 1,432,153,955 | `82634931cb57a45ee7ed6d245e20c5e03148936fb084c2b1bce43dbd0afcc99f` | `sm75-panel:v49` image part (`docker save \| gzip -1`, `split -b 1900M`, 1 part) |
-| `vendor-lo26-v49.tar.zst` | 284,553,686 | `7e1af34b86b98c47ff1e7a971e564f647bc219153e0cb4579d1814b58fee2314` | route B2 build asset: `vendor/lo26/` (inner `SHA256SUMS` self-check after unpack) |
-| `vendor-ipsenav-v49.tar.zst` | 252,253,887 | `5ef3314fcddce899e62300e9b6eef1bba949c86054f329c90fc98eec914ae5ba` | route B2 build asset: `vendor/ipsenav/` |
+| `sm75-panel-v53.tar.gz.part-aa` | 1,432,391,204 | `9c6ffda06eab36530fcb8c0287e3e054ce2448b32d34b57c1336337db770fdab` | `sm75-panel:v53` image part (`docker save \| gzip -1`, `split -b 1900M`, 1 part) |
+| `vendor-lo26-v53.tar.zst` | 284,553,686 | `7e1af34b86b98c47ff1e7a971e564f647bc219153e0cb4579d1814b58fee2314` | route B2 build asset: `vendor/lo26/` (inner `SHA256SUMS` self-check after unpack) |
+| `vendor-ipsenav-v53.tar.zst` | 252,253,887 | `5ef3314fcddce899e62300e9b6eef1bba949c86054f329c90fc98eec914ae5ba` | route B2 build asset: `vendor/ipsenav/` |
 | `vendor-harness-0.3.0-rc.4.tar.gz` | 234,022,569 | `0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce` | route B2 build asset: harness (placed as `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`, identical bytes) |
-| `ASSETS-SHA256SUMS-v1.txt` | 897 | (the manifest itself) | sha256 manifest of the 4 assets above (`sha256sum -c --ignore-missing`) |
-| `panel-deploy-from-zero-v49.md` | — | — | standalone MD copy of this guide |
+| `ASSETS-SHA256SUMS-v1.txt` | 908 | (the manifest itself) | sha256 manifest of the 4 assets above (`sha256sum -c --ignore-missing`) |
+| `panel-deploy-from-zero-v53.md` | — | — | standalone MD copy of this guide |
 
-- Image fingerprint: `sm75-panel:v49` Id `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`, Size `4,925,394,359` B (14 layers).
+- Image fingerprint: `sm75-panel:v53` Id `sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff`, Size `4,926,331,761` B (14 layers).
 - Verification: `sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing` (sha256sum format, comment lines allowed); `load-panel-image-v1.sh` / `prefetch-panel-assets-v1.sh` verify per file and fail closed on mismatch (exit 3).
 - **Version & boundaries (stated plainly)**:
-  - This release contains: the `sm75-panel:v49` image part, route B2 build assets (lo26/ipsenav/harness), the sha256 manifest, and the MD copy of this guide.
+  - This release contains: the `sm75-panel:v53` image part, route B2 build assets (lo26/ipsenav/harness), the sha256 manifest, and the MD copy of this guide.
   - It does NOT contain: the 4 search-stack images, the 3 BenchLocal verifier images (~40.9 GB), or engine images (`vllm-sm75-gpustack:*`, `vllm-sm75-rt:*`) — obtain those per §6/§9 and the engine docs.
   - The commands in this guide match the in-repo files (`docker/gpustack/panel/docker-compose.stack.yml`, `.env.stack.example`, `docker/gpustack/scripts/*`, `docker/gpustack/panel/probe/`); the image Id/Size and asset sha256 values are pinned from actual measurements.
-  - Version binding: the `panel-v49` release assets and docs are pinned to this version; do not mix `sm75-panel:v49` with assets from other versions.
+  - Version binding: the `panel-v53` release assets and docs are pinned to this version; do not mix `sm75-panel:v53` with assets from other versions.

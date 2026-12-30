@@ -4,10 +4,10 @@
  * 增 UNO Python 子探测（pythonPath 解析＋--version＋import uno,unohelper）。
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawn as defaultSpawn } from 'node:child_process'
 import { minimalEnv, spawnWithTimeout } from './runner.js'
+import { makeTempDir } from './tmpdir.js'
 import { resolvePythonPath } from './uno.js'
 import { FORMATS } from './formats.js'
 
@@ -78,9 +78,8 @@ export function createProbe(options = {}) {
     let tmpRoot = null
     try {
       const rawRoot = typeof getProfileRoot === 'function' ? getProfileRoot() : getProfileRoot
-      const root = typeof rawRoot === 'string' && rawRoot.trim() !== '' ? rawRoot.trim() : os.tmpdir()
-      fs.mkdirSync(root, { recursive: true })
-      tmpRoot = fs.mkdtempSync(path.join(root, 'dsh-lo26-py-'))
+      const made = makeTempDir({ profileRoot: typeof rawRoot === 'string' ? rawRoot : '', prefix: 'dsh-lo26-py-' })
+      tmpRoot = made.dir
       const versionRun = await spawnWithTimeout({
         spawnImpl,
         killImpl,
@@ -139,9 +138,8 @@ export function createProbe(options = {}) {
     let tmpRoot = null
     try {
       const rawRoot = typeof getProfileRoot === 'function' ? getProfileRoot() : getProfileRoot
-      const root = typeof rawRoot === 'string' && rawRoot.trim() !== '' ? rawRoot.trim() : os.tmpdir()
-      fs.mkdirSync(root, { recursive: true })
-      tmpRoot = fs.mkdtempSync(path.join(root, 'dsh-lo26-probe-'))
+      const made = makeTempDir({ profileRoot: typeof rawRoot === 'string' ? rawRoot : '', prefix: 'dsh-lo26-probe-' })
+      tmpRoot = made.dir
       const profileDir = path.join(tmpRoot, 'profile')
       const homeDir = path.join(tmpRoot, 'home')
       fs.mkdirSync(profileDir, { recursive: true })

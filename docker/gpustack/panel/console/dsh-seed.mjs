@@ -60,6 +60,402 @@ const DEFAULT_PATCH_BLOCKS = [
 ];
 const DEFAULTS_MARKER = '.sm75-defaults-v1';
 const DEFAULTS_VERSION = 1;
+// PPT Master Python 解释器默认预置。仅当 profile patch 无 ppt-master 条目、
+// 且标记 .sm75-ppt-python-v1 不存在时写入；默认路径存在才写；不覆盖用户既有行；
+// 用户删除该行后标记仍在 → 不再自动回填（可回退）；删除标记可重新启用默认预置。
+export const PPT_MASTER_ROW_ID = 'ppt-master';
+export const PPT_MASTER_PYTHON_MARKER = '.sm75-ppt-python-v1';
+export const DEFAULT_PPT_MASTER_PYTHON = '/opt/sm75-workbench/dsh-runtime/venv/bin/python3';
+
+export function resolvePptMasterPython(env = process.env, existsSyncImpl = fs.existsSync) {
+  const raw = typeof env?.SM75_PPT_MASTER_PYTHON === 'string' ? env.SM75_PPT_MASTER_PYTHON.trim() : '';
+  if (raw.toLowerCase() === 'off') return '';
+  const candidate = raw || DEFAULT_PPT_MASTER_PYTHON;
+  try {
+    return existsSyncImpl(candidate) ? candidate : '';
+  } catch {
+    return '';
+  }
+}
+
+export function pptMasterPatchBlock(python) {
+  return `- id: ${PPT_MASTER_ROW_ID}\n  config:\n    python: ${yamlDoubleQuoted(python)}\n`;
+}
+
+// ---- 既有 ppt-master 行的最小化补全（空/缺省 python → 默认解释器；异常形状跳过 warning）----
+
+function splitTextLines(text) {
+  const lines = [];
+  let i = 0;
+  while (i < text.length) {
+    const nl = text.indexOf('\n', i);
+    if (nl === -1) {
+      lines.push({ text: text.slice(i), eol: '' });
+      break;
+    }
+    let end = nl;
+    let eol = '\n';
+    if (end > i && text[end - 1] === '\r') {
+      end -= 1;
+      eol = '\r\n';
+    }
+    lines.push({ text: text.slice(i, end), eol });
+    i = nl + 1;
+  }
+  return lines;
+}
+
+function joinTextLines(lines) {
+  return lines.map((line) => line.text + line.eol).join('');
+}
+
+function lineIndent(text) {
+  const m = /^[ \t]*/.exec(text);
+  return m ? m[0].length : 0;
+}
+
+function lineIgnorable(text) {
+  const t = text.trim();
+  return t === '' || t.startsWith('#');
+}
+
+/** 解析冒号后的 YAML 标量（只接受最小安全子集：带引号/裸标量/空/null；锚点/flow/块标量等判异常）。 */
+function yamlScalarState(raw) {
+  let s = 0;
+  while (s < raw.length && (raw[s] === ' ' || raw[s] === '\t')) s += 1;
+  if (s >= raw.length) return { empty: true, tokenStart: s, tokenEnd: s, commentAt: null };
+  const ch = raw[s];
+  if (ch === '#') return { empty: true, tokenStart: s, tokenEnd: s, commentAt: s };
+  if ('&*!|>[]{}'.includes(ch)) return { invalid: true };
+  if (ch === '"' || ch === "'") {
+    const q = ch;
+    let i = s + 1;
+    let closed = -1;
+    while (i < raw.length) {
+      if (q === '"' && raw[i] === '\\' && i + 1 < raw.length) {
+        i += 2;
+        continue;
+      }
+      if (raw[i] === q) {
+        if (q === "'" && raw[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        closed = i;
+        break;
+      }
+      i += 1;
+    }
+    if (closed < 0) return { invalid: true };
+    const inner = raw.slice(s + 1, closed);
+    let t = closed + 1;
+    while (t < raw.length && (raw[t] === ' ' || raw[t] === '\t')) t += 1;
+    if (t < raw.length && raw[t] !== '#') return { invalid: true };
+    return { empty: inner === '', tokenStart: s, tokenEnd: closed + 1, commentAt: t < raw.length ? t : null };
+  }
+  let t = s;
+  while (t < raw.length && raw[t] !== '#' && raw[t] !== ' ' && raw[t] !== '\t') t += 1;
+  const token = raw.slice(s, t);
+  let u = t;
+  while (u < raw.length && (raw[u] === ' ' || raw[u] === '\t')) u += 1;
+  if (u < raw.length && raw[u] !== '#') return { invalid: true };
+  if (token === '' || token === '~' || token.toLowerCase() === 'null') {
+    return { empty: true, tokenStart: s, tokenEnd: t, commentAt: t < raw.length ? raw.indexOf('#', t) : null };
+  }
+  return { empty: false, tokenStart: s, tokenEnd: t };
+}
+
+/** 把冒号后的空标量替换为 python 路径（保留前后空白/注释字节）。 */
+function replaceEmptyYamlScalar(raw, python) {
+  const st = yamlScalarState(raw);
+  if (st.invalid) return { invalid: true };
+  if (!st.empty) return { existing: true };
+  const quoted = yamlDoubleQuoted(python);
+  if (st.tokenEnd > st.tokenStart) {
+    return { ok: true, value: raw.slice(0, st.tokenStart) + quoted + raw.slice(st.tokenEnd) };
+  }
+  let prefix = raw.slice(0, st.tokenStart);
+  let rest = raw.slice(st.tokenEnd);
+  if (prefix === '') prefix = ' ';
+  if (rest.startsWith('#')) rest = ' ' + rest;
+  return { ok: true, value: prefix + quoted + rest };
+}
+
+/** 按顶层 `- id:` 行切出 ppt-master 块（块止于下一个顶层 `- ` 行或文件尾）。 */
+function findPptMasterBlocks(lines, rowId) {
+  const re = new RegExp(`^-\\s+id:\\s*(['"]?)${rowId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1\\s*(?:#.*)?$`);
+  const starts = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (re.test(lines[i].text)) starts.push(i);
+  }
+  return starts.map((start) => {
+    let end = lines.length;
+    for (let j = start + 1; j < lines.length; j += 1) {
+      if (/^-(?:\s|$)/.test(lines[j].text)) {
+        end = j;
+        break;
+      }
+    }
+    return { start, end };
+  });
+}
+
+/** 解析 flow mapping 内部（扁平标量键：值；嵌套/锚点/别名/多行均判异常）。 */
+function parseFlowMap(inner) {
+  const entries = [];
+  let segStart = 0;
+  let quote = null;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if ('{}[]&*!|>'.includes(ch)) return { invalid: true };
+    if (ch === ',') {
+      entries.push({ start: segStart, end: i, text: inner.slice(segStart, i) });
+      segStart = i + 1;
+    }
+  }
+  if (quote) return { invalid: true };
+  entries.push({ start: segStart, end: inner.length, text: inner.slice(segStart) });
+  const parsed = [];
+  const seen = new Set();
+  for (const ent of entries) {
+    if (ent.text.trim() === '') continue;
+    let colon = -1;
+    let q = null;
+    for (let i = 0; i < ent.text.length; i += 1) {
+      const ch = ent.text[i];
+      if (q) {
+        if (q === '"' && ch === '\\') i += 1;
+        else if (ch === q) q = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") q = ch;
+      else if (ch === ':' && colon < 0) {
+        colon = i;
+        break;
+      }
+    }
+    if (colon < 0) return { invalid: true };
+    const rawKey = ent.text.slice(0, colon);
+    const key = rawKey.trim();
+    if (!/^[A-Za-z0-9_.-]+$/.test(key) || seen.has(key)) return { invalid: true };
+    seen.add(key);
+    const rawValue = ent.text.slice(colon + 1);
+    const st = yamlScalarState(rawValue);
+    if (st.invalid) return { invalid: true };
+    parsed.push({
+      key,
+      empty: st.empty,
+      tokenStart: ent.start + colon + 1 + st.tokenStart,
+      tokenEnd: ent.start + colon + 1 + st.tokenEnd,
+    });
+  }
+  return { entries: parsed };
+}
+
+function analyzePptMasterPatch(current, rowId) {
+  const lines = splitTextLines(current);
+  const blocks = findPptMasterBlocks(lines, rowId);
+  if (blocks.length > 1) return { status: 'invalid', warning: `发现 ${blocks.length} 个顶层 ppt-master 条目，无法安全判定，跳过` };
+  if (blocks.length === 0) {
+    if (hasPatchEntry(current, rowId)) return { status: 'invalid', warning: '存在 ppt-master 标识但无法定位顶层条目（异常形状），跳过' };
+    return { status: 'none' };
+  }
+  const { start, end } = blocks[0];
+  const blockLines = lines.slice(start, end);
+  const childLines = blockLines.slice(1).filter((line) => !lineIgnorable(line.text));
+  if (childLines.length === 0) return { status: 'invalid', warning: 'ppt-master 条目为空块，跳过' };
+  const directIndent = Math.min(...childLines.map((line) => lineIndent(line.text)));
+  if (directIndent === 0) return { status: 'invalid', warning: 'ppt-master 条目缺少缩进子键，跳过' };
+  const configIdx = [];
+  for (let i = start + 1; i < end; i += 1) {
+    if (lineIndent(lines[i].text) !== directIndent) continue;
+    if (/^config\s*:/.test(lines[i].text.trimStart())) configIdx.push(i);
+  }
+  if (configIdx.length !== 1) {
+    return { status: 'invalid', warning: configIdx.length === 0 ? 'ppt-master 条目缺少 config 键，跳过' : 'ppt-master 条目出现多个 config 键，跳过' };
+  }
+  const ci = configIdx[0];
+  const cm = /^(\s*config\s*:\s*)(.*)$/.exec(lines[ci].text);
+  if (!cm) return { status: 'invalid', warning: '无法解析 ppt-master config 行，跳过' };
+  const afterConfig = cm[2];
+  const trimmedAfter = afterConfig.trimStart();
+  const eol = lines[ci].eol || '\n';
+  const quote = (python) => yamlDoubleQuoted(python);
+
+  // flow 风格 config: { python: "", ... }（生产同形；只做标量替换/插入，保留其它字节）
+  if (trimmedAfter.startsWith('{')) {
+    const openIdx = afterConfig.indexOf('{');
+    let quoteState = null;
+    let closeIdx = -1;
+    for (let i = openIdx + 1; i < afterConfig.length; i += 1) {
+      const ch = afterConfig[i];
+      if (quoteState) {
+        if (quoteState === '"' && ch === '\\') i += 1;
+        else if (ch === quoteState) quoteState = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") quoteState = ch;
+      else if (ch === '{') return { status: 'invalid', warning: 'ppt-master config 含嵌套 flow mapping，跳过' };
+      else if (ch === '}') {
+        closeIdx = i;
+        break;
+      }
+    }
+    if (closeIdx < 0) return { status: 'invalid', warning: 'ppt-master config flow mapping 未在同一行闭合（可能多行/异常），跳过' };
+    const trail = afterConfig.slice(closeIdx + 1);
+    if (trail.trim() !== '' && !trail.trimStart().startsWith('#')) return { status: 'invalid', warning: 'ppt-master config flow mapping 后存在异常内容，跳过' };
+    const inner = afterConfig.slice(openIdx + 1, closeIdx);
+    const parsed = parseFlowMap(inner);
+    if (parsed.invalid) return { status: 'invalid', warning: 'ppt-master config flow mapping 含异常结构（锚点/别名/嵌套/重复键等），跳过' };
+    const pythonEntry = parsed.entries.filter((e) => e.key === 'python');
+    if (pythonEntry.length > 1) return { status: 'invalid', warning: 'ppt-master config 出现多个 python 键，跳过' };
+    if (pythonEntry.length === 1 && !pythonEntry[0].empty) return { status: 'existing' };
+    const build = (python) => {
+      const q = quote(python);
+      let newInner;
+      if (pythonEntry.length === 1) {
+        const e = pythonEntry[0];
+        newInner = inner.slice(0, e.tokenStart) + q + inner.slice(e.tokenEnd);
+      } else if (inner.trim() === '') {
+        newInner = ` python: ${q} `;
+      } else {
+        newInner = `python: ${q},` + (/^[ \t]/.test(inner) ? '' : ' ') + inner;
+      }
+      const newAfter = afterConfig.slice(0, openIdx + 1) + newInner + afterConfig.slice(closeIdx);
+      const newLines = lines.map((line, idx) => (idx === ci ? { ...line, text: cm[1] + newAfter } : line));
+      return joinTextLines(newLines);
+    };
+    return { status: 'empty', build };
+  }
+
+  // 非 flow：config: 后面必须为空或注释
+  if (trimmedAfter !== '' && !trimmedAfter.startsWith('#')) {
+    return { status: 'invalid', warning: 'ppt-master config 为非块/非 flow 标量形状（锚点/别名等），跳过' };
+  }
+  // block 风格：收集 config 子块（缩进 > directIndent 的连续行）
+  let subEnd = ci + 1;
+  while (subEnd < end) {
+    const t = lines[subEnd].text;
+    if (!lineIgnorable(t) && lineIndent(t) <= directIndent) break;
+    subEnd += 1;
+  }
+  const subNonEmpty = [];
+  for (let i = ci + 1; i < subEnd; i += 1) {
+    if (!lineIgnorable(lines[i].text)) subNonEmpty.push(i);
+  }
+  const childIndent = subNonEmpty.length ? Math.min(...subNonEmpty.map((i) => lineIndent(lines[i].text))) : directIndent + 2;
+  const pythonIdx = [];
+  for (const i of subNonEmpty) {
+    if (lineIndent(lines[i].text) !== childIndent) continue;
+    if (/^python\s*:/.test(lines[i].text.trimStart())) pythonIdx.push(i);
+  }
+  if (pythonIdx.length > 1) return { status: 'invalid', warning: 'ppt-master config 出现多个 python 键，跳过' };
+  if (pythonIdx.length === 1) {
+    const pi = pythonIdx[0];
+    const pm = /^(\s*python\s*:)(.*)$/.exec(lines[pi].text);
+    if (!pm) return { status: 'invalid', warning: '无法解析 ppt-master 的 python 行，跳过' };
+    const st = yamlScalarState(pm[2]);
+    if (st.invalid) return { status: 'invalid', warning: 'ppt-master 的 python 值形状异常（锚点/flow/块标量等），跳过' };
+    if (!st.empty) return { status: 'existing' };
+    const build = (python) => {
+      const r = replaceEmptyYamlScalar(pm[2], python);
+      if (!r.ok) return null;
+      const newLines = lines.map((line, idx) => (idx === pi ? { ...line, text: pm[1] + r.value } : line));
+      return joinTextLines(newLines);
+    };
+    return { status: 'empty', build };
+  }
+  // 无 python 键：在 config: 行后按子键缩进插入一行
+  const build = (python) => {
+    const newLines = lines.map((line) => ({ ...line }));
+    const indent = ' '.repeat(childIndent);
+    const lineEol = newLines[ci].eol || '\n';
+    if (newLines[ci].eol === '') newLines[ci].eol = '\n';
+    newLines.splice(ci + 1, 0, { text: `${indent}python: ${quote(python)}`, eol: ci + 2 < end || lineEol === '\r\n' ? lineEol : lineEol });
+    return joinTextLines(newLines);
+  };
+  return { status: 'empty', build };
+}
+
+export function seedPptMasterPython({ home, writeFile, env = process.env, existsSyncImpl = fs.existsSync }) {
+  const profileDir = path.join(home, 'profiles', 'web');
+  const patchFile = path.join(profileDir, 'cordis.patch.yml');
+  const markerFile = path.join(profileDir, PPT_MASTER_PYTHON_MARKER);
+  const result = { seeded: false, skipped: false, python: null, reason: '', markerWritten: false, warnings: [] };
+  const warn = (message) => {
+    result.warnings.push(message);
+    console.error('[sm75-seed] ' + message);
+  };
+  const writeMarker = (python) => {
+    try {
+      writeFile(markerFile, JSON.stringify({ version: 1, row: PPT_MASTER_ROW_ID, python }, null, 2) + '\n');
+      result.markerWritten = true;
+    } catch (error) {
+      warn('PPT Master 默认解释器标记写入失败：' + (error?.message || String(error)));
+    }
+  };
+  try {
+    if (existsSyncImpl(markerFile)) {
+      result.skipped = true;
+      result.reason = 'marker';
+      return result;
+    }
+    const current = fs.existsSync(patchFile) ? fs.readFileSync(patchFile, 'utf8') : '';
+    const analyzed = analyzePptMasterPatch(current, PPT_MASTER_ROW_ID);
+    if (analyzed.status === 'invalid') {
+      result.skipped = true;
+      result.reason = 'unsupported-shape';
+      warn(`PPT Master 既有行形状异常（保持文件不变）：${analyzed.warning}`);
+      return result;
+    }
+    if (analyzed.status === 'existing') {
+      result.skipped = true;
+      result.reason = 'existing-entry';
+      return result;
+    }
+    const python = resolvePptMasterPython(env, existsSyncImpl);
+    if (!python) {
+      result.skipped = true;
+      result.reason = 'no-default-interpreter';
+      return result;
+    }
+    if (analyzed.status === 'empty') {
+      const next = analyzed.build(python);
+      if (typeof next !== 'string') {
+        result.skipped = true;
+        result.reason = 'unsupported-shape';
+        warn('PPT Master 既有空 python 行无法安全替换（保持文件不变）');
+        return result;
+      }
+      writeFile(patchFile, next);
+      result.python = python;
+      result.reason = 'filled-empty';
+      writeMarker(python);
+      result.seeded = true;
+      return result;
+    }
+    // 无 ppt-master 行：原逻辑追加 block＋marker
+    writeFile(patchFile, insertPatchBlock(current, pptMasterPatchBlock(python)));
+    result.python = python;
+    writeMarker(python);
+    result.seeded = true;
+  } catch (error) {
+    warn('PPT Master 默认解释器预置失败：' + (error?.message || String(error)));
+  }
+  return result;
+}
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -490,6 +886,18 @@ export function seedDshPlugins({ home, work, seedRoot = '/opt/sm75-workbench/dsh
     console.error('[sm75-seed] ' + warning);
   }
 
+  // PPT Master 默认 Python 解释器预置（幂等/不覆盖用户既有行/有标记可回退）。
+  // Isolated so a failure here never blocks startup.
+  let pptMaster;
+  try {
+    pptMaster = seedPptMasterPython({ home, writeFile, env });
+    if (pptMaster.seeded) changed = true;
+  } catch (error) {
+    const warning = 'PPT Master 默认解释器预置失败：' + (error?.message || String(error));
+    pptMaster = { seeded: false, skipped: true, python: null, reason: 'error', markerWritten: false, warnings: [warning] };
+    console.error('[sm75-seed] ' + warning);
+  }
+
   // Q88/D5 user assets: $DSH_HOME/AGENTS.md（中文优先第二道保险；no-clobber）。
   // Isolated so a failure here never blocks startup.
   let userAssets;
@@ -502,7 +910,7 @@ export function seedDshPlugins({ home, work, seedRoot = '/opt/sm75-workbench/dsh
     console.error('[sm75-seed] ' + warning);
   }
 
-  return { seeded: changed, installed, skipped, backups, pluginMarket, defaults, userAssets };
+  return { seeded: changed, installed, skipped, backups, pluginMarket, defaults, pptMaster, userAssets };
 }
 
 function installProfile(profileDir, homeDir) {

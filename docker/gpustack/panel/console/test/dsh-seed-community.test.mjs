@@ -128,10 +128,10 @@ test("D6-VENDOR-③ README 记「社区可选插件（A 档 7 件，默认 off�
   assert.ok(readmeSrc.includes("dsh-plugin-ipsenav-browser") && readmeSrc.includes("8 枚"), "原有 8 枚本地插件节保留");
 });
 
-test("D6-VENDOR-④ 原 plugins-pkg/SHA256SUMS 13 行未动且不含 community 件（根 tgz 集合 13/13）", () => {
+test("D6-VENDOR-④ 原 plugins-pkg/SHA256SUMS 旧 13 行未动＋末行 dsh-lo26-1.1.1 新行（根 tgz 集合 14/14）且不含 community 件", () => {
   const text = fs.readFileSync(path.join(pkgDir, "SHA256SUMS"), "utf8");
   const lines = text.split("\n").filter((l) => l !== "");
-  assert.equal(lines.length, 13, "原 SHA256SUMS 仍 13 行");
+  assert.equal(lines.length, 14, "原 SHA256SUMS 旧 13 行逐字节保留＋追加 dsh-lo26-1.1.1 行 → 14 行");
   for (const spec of A7) {
     assert.equal(text.includes(spec.file), false, `原 SHA256SUMS 不应含社区件：${spec.file}`);
     // 用 name-version 精确匹配（避免 `dsh-ppt` 误伤既有 `dsh-ppt-master-1.4.1-local.2.tgz`）
@@ -139,7 +139,7 @@ test("D6-VENDOR-④ 原 plugins-pkg/SHA256SUMS 13 行未动且不含 community �
   }
   const rootTgz = fs.readdirSync(pkgDir).filter((f) => f.endsWith(".tgz")).sort();
   const recorded = lines.map((l) => l.split(/\s+/).pop().replace(/^\*/, "")).sort();
-  assert.deepEqual(recorded, rootTgz, "原 SHA256SUMS 行集合＝plugins-pkg 根 tgz 集合（13/13）");
+  assert.deepEqual(recorded, rootTgz, "原 SHA256SUMS 行集合＝plugins-pkg 根 tgz 集合（14/14）");
   const communityEntries = fs.readdirSync(communityDir).sort();
   assert.deepEqual(communityEntries, [...A7.map((x) => x.file), "SHA256SUMS-community-v1.txt", "manifest-v1.json"].sort(), "community 目录 7 tgz＋2 清单文件");
 });

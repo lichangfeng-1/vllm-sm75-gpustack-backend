@@ -23,7 +23,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 |---|---|---|---|---|---|---|---|
 | 1 | `dsh-firecrawl` | `@local/dsh-firecrawl` | `1.3.0` | `dsh-firecrawl-1.3.0.tgz`（旧 `1.2.0` 留档） | Firecrawl provider：web search 工具 + `web_search` provider、页面抓取、站点爬取、URL 映射 | `index.js`（`.`）、`client.js`（`./client`） | **需实例地址**：`FIRECRAWL_URL`，可选 `FIRECRAWL_API_KEY`；row config `apiUrl`/`apiKey` 优先（apiKey 非空才带 `Authorization: Bearer`）；`cordis.patch.yml` 仅设 `timeout: 30000`/`crawlTimeout: 120000`，并把内置 `web` row 固定为 `searchProvider: firecrawl`、`fetchProvider: http` |
 | 2 | `dsh-mineru` | `@local/dsh-mineru` | `1.1.0` | `dsh-mineru-1.1.0.tgz`（旧 `1.0.0` 留档） | MinerU 文档解析工具（上传/解析/取结果） | `index.js`（`.`）、`client.js`（`./client`） | **需实例地址**：`MINERU_URL`；row config `apiUrl` 优先；`outputDir` 缺省 `join(tmpdir(),'mineru-results')`；`cordis.patch.yml` 设 `timeout: 600000`/`requestTimeout: 60000`。**当前插件不发 Authorization / 无 apiKey 字段**——白名单里的 `MINERU_API_KEY` 为透传预留 |
-| 3 | `dsh-lo26` | `@local/dsh-lo26` | `1.1.0` | `dsh-lo26-1.1.0.tgz`（旧 `1.0.0`/`1.0.1` 留档） | LibreOffice 26 完整 CLI + UNO/Python 自动化：多格式导出过滤器、PDF 过滤选项、可信 UNO 脚本 | `index.js`（`.`）、`lib/`（`probe.js`/`uno.js`/`runner.js`/`compat.js`/`formats.js`） | **开箱即用**：LO 26 独立安装在镜像 `/opt/libreoffice26.8`（`soffice` 不在默认 PATH）；`cordis.patch.yml` `config: {}`（路径由代码常量/env 提供） |
+| 3 | `dsh-lo26` | `@local/dsh-lo26` | `1.1.1` | `dsh-lo26-1.1.1.tgz`（旧 `1.0.0`/`1.0.1`/`1.1.0` 留档） | LibreOffice 26 完整 CLI + UNO/Python 自动化：多格式导出过滤器、PDF 过滤选项、可信 UNO 脚本 | `index.js`（`.`）、`lib/`（`probe.js`/`uno.js`/`runner.js`/`compat.js`/`formats.js`/`tmpdir.js`） | **开箱即用**：LO 26 独立安装在镜像 `/opt/libreoffice26.8`（`soffice` 不在默认 PATH）；`cordis.patch.yml` `config: {}`（路径由代码常量/env 提供） |
 | 4 | `dsh-gsd` | `@local/dsh-gsd` | `1.0.0` | `dsh-gsd-1.0.0.tgz` | GSD Core 1.26.0（MIT）：`gsd_run`/`gsd_status` 工具 + 73 个 `gsd-*` 技能 provider | `index.js`（`.`）、`lib/{compat,engine,skills}.js`、`gsd-core/` | **开箱即用**：引擎随包（`gsd-core/.gsd-runtime=dsh`）；`cordis.patch.yml` `config: {}` |
 | 5 | `ipsenav-browser` | **`dsh-plugin-ipsenav-browser`**（npm 包名，无 `@local` 前缀；`dir` 名≠包名） | `0.13.0` | `ipsenav-browser-0.13.0.tgz`（另附依赖 `ipsenav-browser-core-0.24.0.tgz`） | 驱动真实 Chromium（Linux x64 另有 Firefox）的浏览器自动化：observe/click/fill/screenshot/record 等 | `index.js`（`.`）、`client.js`（`./client`）、`assets/*`（包体在镜像 `/opt/ipsenav/app/node_modules`；`plugins/ipsenav-browser/` 本树只有 `package.json` 期望清单） | **开箱即用**：Chromium 随镜像 `/opt/ipsenav/chromium/chrome-linux64/chrome`，`ENV IPSENAV_CHROME=…`，经 `IPSENAV_*` 整前缀透传给 DSH。**注意**：`dsh plugin add` 时 pnpm 需联网解析 `ipsenav-browser-core`+3 依赖（纯离线需 `--offline`＋预热 pnpm store，本层未做） |
 | 6 | `dsh-ppt-master` | `@local/dsh-ppt-master` | `1.4.1-local.2` | `dsh-ppt-master-1.4.1-local.2.tgz` | PPT Master 本地 fork（适配 DSH 0.3.0-rc.4）：注册 `ppt-master` skill provider＋`ppt_master_env` 工具＋`preset-ppt-master` agent preset；内置 upstream 与 bundled-skills | `main: lib/index.js`；`exports`：`.`→`lib/index.js`、`./client`→`lib/client.js`、`./preset`→`lib/preset.js` | **开箱即用**：Python 依赖走镜像 `/opt/sm75-workbench/dsh-runtime/venv` 并前置到 harness PATH。**`preset-ppt-master` 块是生成物**：`dsh-seed/tools/sync-ppt-preset.mjs --check` 在镜像构建期为漂移门（`SYNC_PPT_PRESET_OK`/`PRESET_DRIFT_CHECK_OK`）；升级 DSH 后用 `--write` 重生成，勿手改（见 §3.3） |
@@ -35,7 +35,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 - 上述 8 枚为**默认安装**清单（`LOCAL_PLUGINS`）；另在 `dsh-seed/plugins-pkg/community/` 离线固化 **7 件社区可选插件（默认 off，不随 seed 安装）**——见 §四。
 - `plugins/` 下另有 `skills/mineru-local-api`，只在**旧 SearXNG 分支**被拷到工作区 `.dsh/skills/mineru-local-api`；当前 seed 树无 `plugins/dsh-web-search-searxng`，该分支不执行。
 - `ipsenav-browser` 是唯一「包名无 `@local` 前缀」的条目。
-- 版本一致性由 `Dockerfile.sm75-panel` 的 `PLUGIN_VERSION_OK` 8 枚版本断言与 `plugins-pkg/SHA256SUMS` 13 行校验构建期强制。
+- 版本一致性由 `Dockerfile.sm75-panel` 的 `PLUGIN_VERSION_OK` 8 枚版本断言与 `plugins-pkg/SHA256SUMS` 14 行校验构建期强制。
 
 ### 1.2 默认启用的 DSH bundle（`DEFAULT_BUNDLES`，9 项）
 
@@ -60,6 +60,14 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 - 返回值：`{seeded, installed[], skipped[], backups[], pluginMarket, defaults, userAssets}`。
 
 ---
+
+
+### 1.5 PTC 无参工具调用约定、PPT Master 默认解释器与 lo26 临时目录
+
+- **PTC binding 报错 `binding arguments must be lossless JSON`（GSD `gsd_status` / Ipsenav `ipsenav_state`）＝调用方式问题，非插件缺陷**：harness `@deepseek-ai/dsh-ptc-runtime-node/lib/process.js` 的 `makeNamespaces` 把每个工具绑定为单参数 `value: async (args) => …`，先 `snapshotPtcJsonValue(args)`；`undefined` 不是 lossless JSON → 抛出该错。模型在 `run_code` 里写 `await tools.gsd_status()` 时实参缺失→`args=undefined`；写 `await tools.gsd_status({})` 时 `{}` 是合法 lossless JSON→正常。
+- **正确调用**：`await tools.gsd_status({})`、`await tools.ipsenav_state({})`（所有工具在 PTC `run_code` 中一律传对象实参，无参工具也传 `{}`）。构建期另有一层兜底：`console/patch-ptc-args.mjs` 把 harness 的 `dsh-ptc-runtime-node/lib/{process.js,persistent-process.js}` 两处 wrapper 改为 `value: async (args = {}) => {`——**仅**把 `undefined` 归一为 `{}`（`null`/`NaN`/函数/Date/循环引用等仍走原校验）；幂等；host 侧 `index.js` 不改；构建期断言 `PTC_ARG_NORMALIZE_OK`。
+- **PPT Master 默认解释器（`seedPptMasterPython`，`console/dsh-seed.mjs`）**：默认 `/opt/sm75-workbench/dsh-runtime/venv/bin/python3`；`SM75_PPT_MASTER_PYTHON` 可覆盖（`off` 禁用）；候选不存在则不写。四档语义（先 marker）：①marker `profiles/web/.sm75-ppt-python-v1` 存在→`skipped(marker)`（删行后不回填＝可回退；删 marker 可重新启用）；②无 `ppt-master` 行→追加 `- id: ppt-master` 块＋marker；③已有行 `python` 非空→`existing-entry` 不覆盖、不写 marker、逐字节保留；④已有行 `python` 为空/缺键→块内最小补全（`filled-empty`；支持 flow `config: { python: "", ... }` 与 block `config:`；只替换空值或插入 `python: "…"`，其余字节不变；异常形状 `unsupported-shape` 跳过 warning）；成功后写 marker。
+- **lo26 1.1.1 临时目录隔离（`lib/tmpdir.js`）**：默认 `profileRoot = <os.tmpdir()>/dsh-lo26-<uid>`（按 uid 隔离；不再是共享固定 `/tmp/dsh-lo26`）；`makeTempDir` 候选顺序＝显式非空 `profileRoot` → 默认 uid 目录 → `<home>/.cache/dsh-lo26-<uid>` → `os.tmpdir()`，逐级 mkdir/access/mkdtemp/chmod 0700；`lo26_probe`/`lo26_export` runner/`lo26_uno`/`lo26_doc_info` 统一走该 helper；构建期 `node --test` 后清理 `/tmp/dsh-lo26*` 并断言无残留（`TMP_LO26_CLEAN_OK`）。
 
 ## 二、权限模型
 
@@ -134,6 +142,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 | 对象 | 机制 |
 |---|---|
 | 8 枚本地插件 | `standardProblem()===null` → `skipped` 跳过；任一不过 → `dsh plugin add` 重装 → 再断言 |
+| PPT Master 默认 Python | 四档（marker/追加/非空不覆盖/空值补全）；marker `profiles/web/.sm75-ppt-python-v1`；env `SM75_PPT_MASTER_PYTHON` 覆盖/`off` 禁用；删行后 marker 防回填 | `console/dsh-seed.mjs:seedPptMasterPython` |
 | 9 项默认 bundle＋2 项默认 patch | **一次性**：marker `profiles/web/.sm75-defaults-v1`（`DEFAULTS_VERSION=1`）；存在即整体 `skipped`；写入内容 `{version:1, bundles:[9], patch:[id1,id2]}`；写失败不写 marker，下次重试 |
 | 插件市场 bundle / 索引行 | 缺才补（bundle 缺失才 push；`cordis.patch.yml` 无 `plugin-market` 条目才追加）；已有内容逐字节保留 |
 | `$DSH_HOME/AGENTS.md` | no-clobber：缺失→写（`written`）；与模板相同→`skipped`；不同→`kept`（保留用户修改，不覆盖） |
@@ -149,7 +158,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 1. 产出标准包 tgz（`dsh plugin add` 可装形态），放 `dsh-seed/plugins-pkg/<dir>-<version>.tgz`；
 2. `dsh-seed/plugins/<dir>/package.json` 放期望清单（`name`/`version`/`engines.dsh`/`peerDependencies`）；
 3. `console/dsh-seed.mjs` 的 `LOCAL_PLUGINS` 加一行（`{name, dir}`）；
-4. 更新 `dsh-seed/plugins-pkg/SHA256SUMS`（当前 13 行；构建期 `cd plugins-pkg && sha256sum -c SHA256SUMS`）；
+4. 更新 `dsh-seed/plugins-pkg/SHA256SUMS`（当前 14 行；构建期 `cd plugins-pkg && sha256sum -c SHA256SUMS`）；
 5. 同步 `Dockerfile.sm75-panel`：SHAS 新增件、`PLUGIN_VERSION_OK` 版本断言、必要的 `node --check`/镜像结构断言，然后重建镜像。
 6. 非 `@local` 的 npm 包（如 `dsh-plugin-ipsenav-browser`）安装时 pnpm 需联网解析其依赖。
 
@@ -170,7 +179,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
   1. 重跑 `node dsh-seed/tools/sync-ppt-preset.mjs --check`（默认读 `$DSH_INSTALL_DIR/node_modules/@deepseek-ai/dsh-web-app/presets/standard.patch.yml` 与 `../plugins/dsh-ppt-master/cordis.patch.yml`；用法见脚本头注 `--check/--write/--refresh-bundled`）；若 shipped `standard` preset 有变 → `--write` 重生成 `preset-ppt-master` 块（勿手改）并升插件版本；
   2. 核对 shipped `cordis.patch.yml` 仍含 `id: ui-sidebar-browser`（面板覆盖层 `harnessPatch` 的 row id；`UI_SIDEBAR_BROWSER_ROW_OK`）；
   3. 重跑 `SYNC_PPT_PRESET_OK`/`PRESET_DRIFT_CHECK_OK` 与 `PLUGIN_VERSION_OK`。
-- 离线包位置：`dsh-seed/plugins-pkg/*.tgz`（13 个，含历史旧版；`SHA256SUMS` 同目录）→ 镜像内 `/opt/sm75-workbench/dsh-seed/plugins-pkg/`。
+- 离线包位置：`dsh-seed/plugins-pkg/*.tgz`（14 个，含历史旧版；`SHA256SUMS` 同目录）→ 镜像内 `/opt/sm75-workbench/dsh-seed/plugins-pkg/`。
 
 ### 3.4 失败/降级与可观测
 
@@ -184,7 +193,7 @@ seed 安装循环（`console/dsh-seed.mjs`）对每个条目：
 - **数据卷**：seed 会改写 `/dsh/home/profiles/web/` 下 `package.json`、`pnpm-lock.yaml`、`node_modules/`、`cordis.patch.yml`，以及写入 `$DSH_HOME/AGENTS.md` 与 marker `.sm75-defaults-v1`。**回退镜像不会自动还原这些已写入内容**（seed 幂等只增/只升级不删）。回退前建议备份 `/dsh/home/profiles/web/` 与 `/dsh/home/AGENTS.md`；要恢复默认项可删 `profiles/web/.sm75-defaults-v1` 后重启 harness（只补缺失条目，不覆盖已有），或恢复备份。
 - **旧工作区副本**：`/dsh/workspace/<dir>.bak-20261223-rc4` 原样保留，可手工回拷。
 - **旧 SearXNG**：当前 seed 树无载体，无对应回退面（历史卷里的旧实体仍在原处）。
-- **旧插件 tgz**：`plugins-pkg/` 保留历史版本（`dsh-firecrawl-1.2.0`、`dsh-mineru-1.0.0`、`dsh-lo26-1.0.0/1.0.1`），配合回退镜像使用。
+- **旧插件 tgz**：`plugins-pkg/` 保留历史版本（`dsh-firecrawl-1.2.0`、`dsh-mineru-1.0.0`、`dsh-lo26-1.0.0/1.0.1/1.1.0`），配合回退镜像使用。
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * UNO/Python 自动化执行器（@local/dsh-lo26 1.1.0）。
+ * UNO/Python 自动化执行器（@local/dsh-lo26 1.1.1；临时目录走统一 tmpdir helper）。
  *
  * 生命周期（设计 §3.2）：校验 → 共享信号量 → 独立临时目录（0700：profile/home/scratch）→
  * 端点（socket 仅 127.0.0.1 随机端口 / pipe 随机名）→ 起独立 soffice（常驻后台，不等待）→
@@ -14,6 +14,7 @@ import path from 'node:path'
 import { spawn as defaultSpawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { minimalEnv, spawnWithTimeout } from './runner.js'
+import { makeTempDir } from './tmpdir.js'
 
 export const DEFAULT_PYTHON_PATH = '/opt/libreoffice26.8/program/python'
 const ARGS_LIMIT_BYTES = 16384
@@ -335,14 +336,8 @@ export function createUnoRunner(options = {}) {
     let tmpRoot = null
     let pipeName = ''
     try {
-      const base = typeof settings.profileRoot === 'string' && settings.profileRoot.trim() !== '' ? settings.profileRoot : os.tmpdir()
-      fs.mkdirSync(base, { recursive: true })
-      tmpRoot = fs.mkdtempSync(path.join(base, 'dsh-lo26-uno-'))
-      try {
-        fs.chmodSync(tmpRoot, 0o700)
-      } catch {
-        // 非 POSIX 平台忽略
-      }
+      const made = makeTempDir({ profileRoot: typeof settings.profileRoot === 'string' ? settings.profileRoot : '', prefix: 'dsh-lo26-uno-' })
+      tmpRoot = made.dir
       const profileDir = path.join(tmpRoot, 'profile')
       const homeDir = path.join(tmpRoot, 'home')
       const scratchDir = path.join(tmpRoot, 'scratch')

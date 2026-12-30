@@ -14,7 +14,7 @@
 | `searxng/limiter.toml` | SearXNG botdetection 最小配置（消除告警；limiter 已关闭） |
 | `README-stack.md` | 本文档 |
 
-面板相关件已随仓：`dsh-seed/` 与 `../vendor/{python,pnpm,node}`；`../vendor/{lo26,ipsenav}` 与 `harness` 由 Release 资产经 `../scripts/prefetch-panel-assets-v1.sh` 备齐（路线 B2）；`sm75-panel:v49` 亦可从 Release `panel-v49` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，路线 B1）。历史离线构建（v20 配方）产物（`panel/scripts/`、`offline/`、各 `Dockerfile.*.offline`）见下文「离线构建」。
+面板相关件已随仓：`dsh-seed/` 与 `../vendor/{python,pnpm,node}`；`../vendor/{lo26,ipsenav}` 与 `harness` 由 Release 资产经 `../scripts/prefetch-panel-assets-v1.sh` 备齐（路线 B2）；`sm75-panel:v53` 亦可从 Release `panel-v53` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，路线 B1）。历史离线构建（v20 配方）产物（`panel/scripts/`、`offline/`、各 `Dockerfile.*.offline`）见下文「离线构建」。
 
 ## 一键启动
 
@@ -41,7 +41,7 @@ docker compose -f docker-compose.stack.yml ps
 
 | 服务 | 默认镜像 | 宿主端口 | 内网端口 | 角色 |
 |---|---|---|---|---|
-| `sm75-panel` | `sm75-panel:v49` | `${SM75_PANEL_PORT:-1615}` | 1615 | 面板/工作台（主对外服务；`security_opt: seccomp=unconfined`） |
+| `sm75-panel` | `sm75-panel:v53` | `${SM75_PANEL_PORT:-1615}` | 1615 | 面板/工作台（主对外服务；`security_opt: seccomp=unconfined`） |
 | `firecrawl-api` | `sm75-firecrawl:v2.11.987-f9f78be` | `${FIRECRAWL_HOSTIP:-127.0.0.1}:${FIRECRAWL_HOSTPORT:-3002}`（默认仅回环） | 3002（`expose`） | Firecrawl API（搜索/抓取/爬取/映射） |
 | `firecrawl-playwright` | `sm75-firecrawl-playwright:2.0-20261225` | — | 3000（仅 `expose`） | 浏览器抓取微服务 |
 | `firecrawl-redis` | `redis:alpine` | — | 6379（仅 `expose`） | 缓存/限速/队列状态 |
@@ -54,7 +54,7 @@ docker compose -f docker-compose.stack.yml ps
 
 命名卷（全部项目私有，前缀 `sm75-stack_`）：`sm75-panel-data`（面板数据）、`sm75-panel-dsh-data`（DSH 数据 `/dsh`，生产改 bind）、`sm75-panel-legacy-workspace`（拆前旧 DSH 工作区兼容位，生产改 bind）、`firecrawl-redis-data`、`firecrawl-rabbitmq-data`、`firecrawl-postgres-data`、`searxng-cache`（3 个 bench 服务无卷/无挂载）。网络：`sm75-net`（bridge，项目私有）＋`bench-net`（external，名 `sm75-bench-verifiers`，可用 `SM75_BENCH_NETWORK` 改；`sm75-panel` 静态 IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}`＋别名 `sm75-panel-v1`，3 个 bench 服务各带同名别名）。
 
-## 生产部署差异（现行生产实例，2026-12-29，面板 v49；全部经 `.env` 覆盖）
+## 生产部署差异（现行生产实例，2026-12-29，面板 v53；全部经 `.env` 覆盖）
 
 本仓 `docker-compose.stack.yml` 已合入生产 compose（`/opt/sm75-stack/docker-compose.stack.prod.yml`，只读对照）相对旧版的全部增补；通用默认保持可配置，生产取值在 `.env` 设置：
 
@@ -69,7 +69,7 @@ docker compose -f docker-compose.stack.yml ps
 | bench 共享网络 | external `sm75-bench-verifiers`（子网 `172.30.4.0/24`）；panel `ipv4_address=${SM75_PANEL_BENCH_IP:-172.30.4.5}`＋别名 `sm75-panel-v1`；bench×3 各带别名 | 同左（旧容器若引用 `sm75-panel-v1` DNS 或 `172.30.4.5`，由 alias＋静态 IP 兼容）；换网络名/子网时同时覆盖 `SM75_BENCH_NETWORK`、`SM75_PANEL_BENCH_IP` |
 | 面板 seccomp | `security_opt: seccomp=unconfined` | 同（v29+ ipsenav-browser 内置 Chromium 需要，2026-12-28 起） |
 
-离线等价镜像：生产面板默认镜像为 `sm75-panel:v49`（独立面板栈现行版本，14 层；compose 与 `.env.stack.example` 默认值同步）；离线等价 `sm75-panel:v49-offline` **尚未构建**（现有离线等价为历史 `sm75-panel:v20-offline`，该离线配方对应早先 v20 源码，见「离线构建」；历史 `sm75-panel:v18-offline` 保留）。其余 4 个搜索栈镜像的离线 tag 与上表相同（SearXNG 离线镜像同样内置三引擎补丁，tag `sm75-searxng:2026.12.26-34c1913-cnfix1`）。BenchLocal 3 个验证器共用 40.9GB 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（image ID `41b9efe59545`），**不在 3.5GB 搜索栈离线包内**，需另行载入（见「BenchLocal 雷达图 3 套验证器」与 `offline/README.md`）。
+离线等价镜像：生产面板默认镜像为 `sm75-panel:v53`（独立面板栈现行版本，14 层；compose 与 `.env.stack.example` 默认值同步）；离线等价 `sm75-panel:v53-offline` **尚未构建**（现有离线等价为历史 `sm75-panel:v20-offline`，该离线配方对应早先 v20 源码，见「离线构建」；历史 `sm75-panel:v18-offline` 保留）。其余 4 个搜索栈镜像的离线 tag 与上表相同（SearXNG 离线镜像同样内置三引擎补丁，tag `sm75-searxng:2026.12.26-34c1913-cnfix1`）。BenchLocal 3 个验证器共用 40.9GB 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（image ID `41b9efe59545`），**不在 3.5GB 搜索栈离线包内**，需另行载入（见「BenchLocal 雷达图 3 套验证器」与 `offline/README.md`）。
 
 健康检查：面板 `GET /`；firecrawl-api `GET /`；firecrawl-playwright `GET /health`；firecrawl-redis `redis-cli ping`；firecrawl-rabbitmq `rabbitmq-diagnostics -q check_running`；firecrawl-postgres `pg_isready`；searxng `GET /healthz`（镜像内 venv python）；sm75-bench-* `GET http://127.0.0.1:4200/health`（镜像内 `curl`）。
 
@@ -170,11 +170,11 @@ docker compose -f docker-compose.stack.yml --env-file .env.test config | grep -E
 
 ## 离线构建
 
-- v49 面板获取两路：Release `panel-v49` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，零构建）或自建（`../scripts/prefetch-panel-assets-v1.sh` + `docker build`，见仓根 README 路线 B2）。
-- 离线面板镜像 `sm75-panel:v20-offline` 为历史 v20 配方离线等价镜像（同一 v20 源码：LO26 26.8.4.1 + `/opt/harness` + `dsh-lo26-1.0.1.tgz` + 插件市场/默认设置 seed + SearXNG 三引擎补丁源码 + `websockets==15.0.1`/构建期 `repairOpenInAppRoutes` 幂等补丁/`PI_AI_ANTHROPIC_STREAM_OK` 断言 + 镜像内 193 项单测），仅把联网层替换为离线件，构建全程 `docker build --network=none`。生产面板当前默认镜像为 `sm75-panel:v49`；离线等价 `sm75-panel:v49-offline` **尚未构建**（现有离线等价仍为历史 v20-offline）。
+- v53 面板获取两路：Release `panel-v53` 分卷 `docker load`（`../scripts/load-panel-image-v1.sh`，零构建）或自建（`../scripts/prefetch-panel-assets-v1.sh` + `docker build`，见仓根 README 路线 B2）。
+- 离线面板镜像 `sm75-panel:v20-offline` 为历史 v20 配方离线等价镜像（同一 v20 源码：LO26 26.8.4.1 + `/opt/harness` + `dsh-lo26-1.0.1.tgz` + 插件市场/默认设置 seed + SearXNG 三引擎补丁源码 + `websockets==15.0.1`/构建期 `repairOpenInAppRoutes` 幂等补丁/`PI_AI_ANTHROPIC_STREAM_OK` 断言 + 镜像内 193 项单测），仅把联网层替换为离线件，构建全程 `docker build --network=none`。生产面板当前默认镜像为 `sm75-panel:v53`；离线等价 `sm75-panel:v53-offline` **尚未构建**（现有离线等价仍为历史 v20-offline）。
 - 离线构建脚本：`scripts/prefetch-offline-v1.sh`（联网预取一次，生成 `offline/SHA256SUMS.txt`；wheelhouse 含 `websockets-15.0.1-py3-none-any.whl`，23 wheels）、`scripts/build-offline-v1.sh`（`docker load` 后 `--network=none` 构建并打 tag；不带参数默认 `all` 构建 5 镜像，`panel` 仅构建 `sm75-panel:v20-offline`；旧 `sm75-panel:v18-offline` 保留；**不含** BenchLocal 3 验证器的 40.9GB 镜像）以及各 `Dockerfile.*.offline`、`offline/` 预取包，详见 `offline/README.md`。
 - 构建机 `$Q90_WORK/src`（历史 v20 离线包路径，口径同 `offline/README.md`）为 `docker/gpustack` 布局：`panel/`（当前 v20 源码，含 `searxng/patches/`）＋`vendor/lo26/`（LO26 离线物料）＋`harness/`（从 `sm75-panel:v16` 镜像暂存的 `/opt/harness`）；构建其余 4 个镜像时同层放置 `firecrawl/`、`searxng/` 源码树（上游 `34c1913`）。SearXNG 构建前脚本把 `src/searxng` 复制为 `src/searxng-patched` 并应用 `panel/searxng/patches/` 三补丁，产出 `sm75-searxng:2026.12.26-34c1913-cnfix1`。
-- `docker-compose.stack.yml` 与 `.env.stack.example` 的默认面板镜像已同步为生产当前 `sm75-panel:v49`；离线等价 `sm75-panel:v49-offline` **尚未构建**（现有离线等价仍为历史 `sm75-panel:v20-offline`）；离线栈用 `SM75_PANEL_IMAGE=sm75-panel:v20-offline` 覆盖。
+- `docker-compose.stack.yml` 与 `.env.stack.example` 的默认面板镜像已同步为生产当前 `sm75-panel:v53`；离线等价 `sm75-panel:v53-offline` **尚未构建**（现有离线等价仍为历史 `sm75-panel:v20-offline`）；离线栈用 `SM75_PANEL_IMAGE=sm75-panel:v20-offline` 覆盖。
 
 ```bash
 # 仅重建离线面板镜像（推荐；其余 4 镜像已在盘）
@@ -191,7 +191,7 @@ DOCKER_BUILDKIT=1 docker build --network=none \
   $Q90_WORK/src
 ```
 
-- 离线运行：`docker load -i offline/<版本>/images/*.tar` 导入基础镜像与依赖镜像，再 `docker compose -f docker-compose.stack.yml up -d --no-build --pull never`；离线面板用 `SM75_PANEL_IMAGE=sm75-panel:v20-offline` 覆盖默认 `sm75-panel:v49`（`sm75-panel:v49-offline` 尚未构建，现有离线等价为历史 v20-offline）。
+- 离线运行：`docker load -i offline/<版本>/images/*.tar` 导入基础镜像与依赖镜像，再 `docker compose -f docker-compose.stack.yml up -d --no-build --pull never`；离线面板用 `SM75_PANEL_IMAGE=sm75-panel:v20-offline` 覆盖默认 `sm75-panel:v53`（`sm75-panel:v53-offline` 尚未构建，现有离线等价为历史 v20-offline）。
 - 离线运行（BenchLocal 3 验证器）：默认 3.5GB 离线包**不含** 40.9GB 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`；需先按「BenchLocal 雷达图 3 套验证器」单独 `docker load` 该镜像（或设 `SM75_BENCH_IMAGE` 指向本地已有等效镜像），全栈 `up -d` 才能起 3 个 `sm75-bench-*` 服务；未载入时先起其余 7 个服务。
 - 运行期不联网下载镜像/依赖/浏览器；SearXNG 查询搜索引擎与 Firecrawl 抓取目标站点属于功能本身的外网流量。
 - `redis:alpine`、`rabbitmq:3-management` 等基础镜像在本文件只写来源标签，实际 digest 在预取阶段锁定并记录在 `SHA256SUMS.txt`。

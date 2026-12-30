@@ -168,11 +168,11 @@ test("I4 侧栏品牌行徽标不再裁切（1920 放得下同行，放不下整
   assert.ok(styleSrc.includes("#consoleSidebar .brand .version-badge {flex:0 1 auto;max-width:100%"), "徽标可收缩不裁切");
 });
 
-test("compose/offline 默认面板镜像口径 v49（离线 v49-offline 未建注记在案）", () => {
-  assert.ok(composeYml.includes("${SM75_PANEL_IMAGE:-sm75-panel:v49}"), "compose 默认 v49");
-  assert.ok(envExample.includes("SM75_PANEL_IMAGE=sm75-panel:v49"), ".env 示例 v49");
+test("compose/offline 默认面板镜像口径 v53（离线 v53-offline 未建注记在案）", () => {
+  assert.ok(composeYml.includes("${SM75_PANEL_IMAGE:-sm75-panel:v53}"), "compose 默认 v53");
+  assert.ok(envExample.includes("SM75_PANEL_IMAGE=sm75-panel:v53"), ".env 示例 v53");
   assert.ok(composeYml.includes("sm75-panel:v21") === false && composeYml.includes("sm75-panel:v" + "26") === false, "compose 不再残留 v21/v26 默认");
   const readme = read("README-stack.md");
-  assert.ok(readme.includes("`sm75-panel:v49` |"), "README 表 v49");
-  assert.ok(readme.includes("v49-offline") && readme.includes("尚未构建"), "离线注记如实（v49-offline 未建）");
+  assert.ok(readme.includes("`sm75-panel:v53` |"), "README 表 v53");
+  assert.ok(readme.includes("v53-offline") && readme.includes("尚未构建"), "离线注记如实（v53-offline 未建）");
 });

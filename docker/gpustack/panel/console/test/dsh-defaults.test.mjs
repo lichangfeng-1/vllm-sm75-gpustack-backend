@@ -444,7 +444,7 @@ test("seedDshPlugins 末尾集成：v18 风格卷首启补默认项并计 seeded
     const profileDir = path.join(home, "profiles", "web");
     const pluginSrc = path.join(seedDir, "plugins");
     const names = ["dsh-firecrawl", "dsh-mineru", "dsh-lo26", "dsh-gsd", "dsh-ppt-master", "dsh-sm75-debug", "dsh-zh-first"]; // Q116：第四枚本地插件；Q88/D5：+三插件（seed 清单 5→8 同步）
-    const versions = { "dsh-firecrawl": "1.3.0", "dsh-mineru": "1.1.0", "dsh-lo26": "1.1.0", "dsh-gsd": "1.0.0", "dsh-ppt-master": "1.4.1-local.2", "dsh-sm75-debug": "1.0.0", "dsh-zh-first": "1.0.0" };
+    const versions = { "dsh-firecrawl": "1.3.0", "dsh-mineru": "1.1.0", "dsh-lo26": "1.1.1", "dsh-gsd": "1.0.0", "dsh-ppt-master": "1.4.1-local.2", "dsh-sm75-debug": "1.0.0", "dsh-zh-first": "1.0.0" };
     const dependencies = {};
     for (const dir of names) {
       fs.mkdirSync(path.join(profileDir, "node_modules", "@local", dir), { recursive: true });
@@ -469,8 +469,9 @@ test("seedDshPlugins 末尾集成：v18 风格卷首启补默认项并计 seeded
     fs.writeFileSync(path.join(profileDir, "pnpm-lock.yaml"), names.map((dir) => `@local/${dir}`).join("\n") + "\ndsh-plugin-ipsenav-browser\n");
     fs.writeFileSync(path.join(profileDir, "cordis.patch.yml"), V18_PATCH);
 
+    // 关闭 PPT Master 默认解释器预置，保持本用例既有 patch/写入计数断言平台一致
     const res1 = seedDshPlugins({
-      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: {},
+      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: { SM75_PPT_MASTER_PYTHON: "off" },
       runPlugin: () => { throw Error("已标准安装，不应触发 dsh plugin add"); },
     });
     assert.deepEqual(res1.installed, []);
@@ -507,7 +508,7 @@ test("seedDshPlugins 末尾集成：v18 风格卷首启补默认项并计 seeded
     const snapMarker = fs.readFileSync(path.join(profileDir, MARKER));
     const writes = [];
     const res2 = seedDshPlugins({
-      home, work, seedRoot, env: {},
+      home, work, seedRoot, env: { SM75_PPT_MASTER_PYTHON: "off" },
       writeFile: (f, c) => { writes.push(f); fs.writeFileSync(f, c); },
       runPlugin: () => { throw Error("不应触发安装"); },
     });

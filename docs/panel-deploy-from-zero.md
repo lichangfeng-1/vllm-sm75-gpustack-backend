@@ -1,6 +1,6 @@
-# 面板独立版本 panel-v49 — 从零开始部署教程（sm75-panel:v49）
+# 面板独立版本 panel-v53 — 从零开始部署教程（sm75-panel:v53）
 
-> 本页是从零开始部署独立面板 `sm75-panel:v49` 的完整教程：**不需要 GPU、不需要先接引擎**——按「TL;DR」跑完即可把面板起起来并在浏览器打开；随后按章节接入引擎、探针与可选增强。
+> 本页是从零开始部署独立面板 `sm75-panel:v53` 的完整教程：**不需要 GPU、不需要先接引擎**——按「TL;DR」跑完即可把面板起起来并在浏览器打开；随后按章节接入引擎、探针与可选增强。
 > 配套：部署手册 [docs/panel-deploy.md](panel-deploy.md) · 独立面板栈 [docker/gpustack/panel/README-stack.md](../docker/gpustack/panel/README-stack.md) · 脚本用法 [docker/gpustack/scripts/README.md](../docker/gpustack/scripts/README.md) · English: [panel-deploy-from-zero.en.md](panel-deploy-from-zero.en.md)
 
 ## TL;DR · 快速开始（最少命令直达起面板）
@@ -10,8 +10,8 @@
 ```bash
 # 1) 下载资产与 sha256 清单到仓根 .panel-assets/（单卷 1.43 GB，共 1 个分卷文件）
 mkdir -p .panel-assets && cd .panel-assets
-curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/ASSETS-SHA256SUMS-v1.txt
-curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/sm75-panel-v49.tar.gz.part-aa
+curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/ASSETS-SHA256SUMS-v1.txt
+curl -fLO https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/sm75-panel-v53.tar.gz.part-aa
 cd ..
 
 # 2) 校验 + docker load + 指纹断言（成功指纹：PANEL_VERIFY_OK / PANEL_LOAD_OK id=… size=…）
@@ -35,14 +35,16 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 浏览器打开 `http://<宿主机>:1615/`，按页面提示完成访问密钥设置并登录。想接入引擎/探针 → §八；想用搜索栈、BenchLocal、自建镜像 → §九。
 
+> **⚠ 非洁净机注意（`-p` 项目名）**：编排文件顶层固定 `name: sm75-stack`；若主机上已有同名 compose 项目（例如另一套面板栈在跑），`up` 会撞项目名/网络/端口。请改用 `-p <自定义项目名>`（如 `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`）或换独立主机；同时确认 1615 端口与 external 网络 `sm75-bench-verifiers`（`172.30.4.0/24`）未被占用，端口被占时改 `.env` 的 `SM75_PANEL_PORT`。若同机旧栈仍在运行：其占用的共享 external 网络 `sm75-bench-verifiers` 与静态 IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` 会与新项目冲突 → 改 `.env` 的 `SM75_PANEL_BENCH_IP`（如 `172.30.4.6`）或改 `SM75_BENCH_NETWORK` 另建网络/停旧栈。
+
 ## 一、本版本是什么 · 部署拓扑
 
-`panel-v49` 是**独立面板版本**的发布包：核心件是 `sm75-panel:v49` 镜像（独立容器，**不随引擎镜像合并**），搭配同仓的编排（`docker/gpustack/panel/docker-compose.stack.yml`）、配置样例（`.env.stack.example`）、脚本（`docker/gpustack/scripts/`）与探针薄层（`docker/gpustack/panel/probe/`）。
+`panel-v53` 是**独立面板版本**的发布包：核心件是 `sm75-panel:v53` 镜像（独立容器，**不随引擎镜像合并**），搭配同仓的编排（`docker/gpustack/panel/docker-compose.stack.yml`）、配置样例（`.env.stack.example`）、脚本（`docker/gpustack/scripts/`）与探针薄层（`docker/gpustack/panel/probe/`）。
 
 部署拓扑（两种组合，先起面板即可）：
 
 ```
-浏览器 ──HTTP──▶  sm75-panel:v49（端口 1615，容器 sm75-panel）
+浏览器 ──HTTP──▶  sm75-panel:v53（端口 1615，容器 sm75-panel）
                         ▲
                         │ 探针帧上报（POST /api/engine/v1/report，Bearer=SM75_PROBE_TOKEN）
                         │
@@ -53,7 +55,7 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 - **接引擎（可选）**：面板展示的 GPU/引擎/主机指标全部经**探针**上报，面板不直连引擎取指标。探针可随引擎镜像内置（我方镜像），或用 `deploy-probe.sh sidecar|overlay` 注入通用 OpenAI 兼容引擎（§八）。
 - **完整栈（可选）**：`docker-compose.stack.yml` 共编排 10 个容器（面板＋搜索栈 5 个 `firecrawl-*`/`searxng`＋BenchLocal 3 个 `sm75-bench-*`）；搜索栈 4 镜像与 BenchLocal 3 验证器镜像（约 40.9 GB）**不在本 Release**（§六、§九）。
 
-本版本发布资产（Release `panel-v49`）：`sm75-panel:v49` 镜像分卷、`vendor/{lo26,ipsenav}` 构建大件（自建路线用）、`harness`（自建路线用）、sha256 清单、本教程的独立 MD 副本。逐件字节与 sha256 见 §十二。
+本版本发布资产（Release `panel-v53`）：`sm75-panel:v53` 镜像分卷、`vendor/{lo26,ipsenav}` 构建大件（自建路线用）、`harness`（自建路线用）、sha256 清单、本教程的独立 MD 副本。逐件字节与 sha256 见 §十二。
 
 ## 二、前置条件
 
@@ -75,20 +77,20 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 # 方式 A：git clone 后切到本发布 tag（推荐；文档与脚本同版本）
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
-git checkout panel-v49
+git checkout panel-v53
 # 方式 B：若只做「零构建 load 起面板」，只需本仓 docker/gpustack/ 目录内容
 ```
 
-**下载资产**（Release `panel-v49`；与 §十二 清单一致）：
+**下载资产**（Release `panel-v53`；与 §十二 清单一致）：
 
 ```bash
 mkdir -p .panel-assets && cd .panel-assets
-BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53
 curl -fLO $BASE/ASSETS-SHA256SUMS-v1.txt
-curl -fLO $BASE/sm75-panel-v49.tar.gz.part-aa     # 面板镜像分卷（单卷 1.43 GB）
+curl -fLO $BASE/sm75-panel-v53.tar.gz.part-aa     # 面板镜像分卷（单卷 1.43 GB）
 # 仅自建路线（B2）需要以下三件；只起面板可跳过：
-curl -fLO $BASE/vendor-lo26-v49.tar.zst
-curl -fLO $BASE/vendor-ipsenav-v49.tar.zst
+curl -fLO $BASE/vendor-lo26-v53.tar.zst
+curl -fLO $BASE/vendor-ipsenav-v53.tar.zst
 curl -fLO $BASE/vendor-harness-0.3.0-rc.4.tar.gz
 cd ..
 ```
@@ -110,18 +112,18 @@ bash docker/gpustack/scripts/load-panel-image-v1.sh
 # 常用选项：--dry-run 先看 URL/目标/期望；--verify-only 只下载+校验；--clean-parts 成功后清分卷缓存
 ```
 
-成功指纹：`PANEL_VERIFY_OK parts=1`、`PANEL_LOAD_OK id=sha256:56c834d2… size=4925394359`；失败时打印 `PANEL_LOAD_FAIL …` 并按原因以退出码 2（缺依赖/条目/下载失败）或 3（sha256 或镜像断言失配）退出。
+成功指纹：`PANEL_VERIFY_OK parts=1`、`PANEL_LOAD_OK id=sha256:187407b8… size=4926331761`；失败时打印 `PANEL_LOAD_FAIL …` 并按原因以退出码 2（缺依赖/条目/下载失败）或 3（sha256 或镜像断言失配）退出。
 
 **手工等价**：
 
 ```bash
 cd .panel-assets
-cat sm75-panel-v49.tar.gz.part-aa | gzip -dc | docker load
-docker image inspect sm75-panel:v49 --format '{{.Id}} {{.Size}}'
-# 期望输出：sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05 4925394359
+cat sm75-panel-v53.tar.gz.part-aa | gzip -dc | docker load
+docker image inspect sm75-panel:v53 --format '{{.Id}} {{.Size}}'
+# 期望输出：sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff 4926331761
 ```
 
-> 镜像指纹（钉定）：`sm75-panel:v49` Id `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`，Size `4,925,394,359` B（14 层）。分卷命名 `sm75-panel-v49.tar.gz.part-*`（`split -b 1900M`；本发布仅 1 卷 `part-aa`），脚本按清单通配匹配，单卷也要完整校验 sha256。
+> 镜像指纹（钉定）：`sm75-panel:v53` Id `sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff`，Size `4,926,331,761` B（14 层）。分卷命名 `sm75-panel-v53.tar.gz.part-*`（`split -b 1900M`；本发布仅 1 卷 `part-aa`），脚本按清单通配匹配，单卷也要完整校验 sha256。
 
 ## 五、创建网络与 `.env`（4 个必填项）
 
@@ -152,11 +154,14 @@ sed -i "s/^SM75_BENCH_VERIFIER_KEY=.*/SM75_BENCH_VERIFIER_KEY=$(openssl rand -he
 | `SM75_PROBE_TOKEN` | `openssl rand -hex 24` | 面板侧探针上报 Bearer token；**须与引擎行 env `SM75_PANEL_TOKEN` 同值** |
 | `SM75_BENCH_VERIFIER_KEY` | `openssl rand -hex 24`（≥32 字符） | 面板与 3 个 `sm75-bench-*` 容器共享的验证器密钥（不是模型 API Key） |
 
-这四项由 compose 以 `${VAR:?...}` 在解析期强制，缺项即报错。常用可选变量（样例中均有注释）：`SM75_PANEL_IMAGE`（默认 `sm75-panel:v49`）、`SM75_PANEL_PORT`（默认 `1615`）、`SM75_EXTENSIONS`（首启扩展，compose 默认 `benchlocal`；可设 `benchlocal,sql,speedtest`）、`SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY`（面板回源引擎默认接入，可留空由行 env 填）、`MINERU_URL`/`MINERU_API_KEY`、`SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`、`FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`、`SM75_PANEL_DATA` 等。
+这四项由 compose 以 `${VAR:?...}` 在解析期强制，缺项即报错。常用可选变量（样例中均有注释）：`SM75_PANEL_IMAGE`（默认 `sm75-panel:v53`）、`SM75_PANEL_PORT`（默认 `1615`）、`SM75_EXTENSIONS`（首启扩展，compose 默认 `benchlocal`；可设 `benchlocal,sql,speedtest`）、`SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY`（面板回源引擎默认接入，可留空由行 env 填）、`MINERU_URL`/`MINERU_API_KEY`、`SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`、`FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`、`SM75_PANEL_DATA` 等。
 
 ## 六、起面板
 
 **仅起面板（推荐起点；`--no-deps` 不拉起搜索栈依赖）**：
+
+> **⚠ 非洁净机（`-p` 项目名）**：`docker-compose.stack.yml` 顶层 `name: sm75-stack` 固定。主机上若已存在同名 compose 项目、或 1615 端口 / `sm75-bench-verifiers` 网络（`172.30.4.0/24`，面板静态 IP `172.30.4.5`）被占用，请加 `-p <自定义项目名>` 或换独立主机后再起：
+> `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`（端口冲突时同时在 `.env` 改 `SM75_PANEL_PORT`）；同机旧栈仍在跑时共享 external 网络 `sm75-bench-verifiers` 的静态 IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` 会冲突 → 改 `.env` 的 `SM75_PANEL_BENCH_IP`（如 `172.30.4.6`）或改 `SM75_BENCH_NETWORK`/停旧栈；external 网络不存在时先按 §五 创建（`--subnet 172.30.4.0/24`）。
 
 ```bash
 cd docker/gpustack/panel
@@ -255,15 +260,15 @@ bash deploy/deploy-probe.sh uninstall --name sm75-probe --clean-workdir --dry-ru
 - **DSH 插件 / 工作台**：面板镜像内置 DSH 运行时与预置插件（`dsh-seed`、`vendor/{python,pnpm,node}` 已随仓/镜像）；「插件」页可查看与开关本地插件。
 - **MinerU 文档解析**：在 `.env` 设 `MINERU_URL` / `MINERU_API_KEY`。
 - **BenchLocal 3 验证器**（约 40.9 GB 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`，可用 `SM75_BENCH_IMAGE` 覆盖）：不在本 Release；`docker pull` 或 `docker save`/`docker load` 后在 `.env` 中匹配镜像名并 `up -d` 三个 `sm75-bench-*`；`/console-api/benchlocal` 对 `bugfind-15`/`cli-40`/`hermesagent-20` 返回 `ready:true`。
-- **自建面板镜像（路线 B2）**：用本 Release 的 `vendor-lo26-v49.tar.zst`、`vendor-ipsenav-v49.tar.zst`、`vendor-harness-0.3.0-rc.4.tar.gz` 备件后构建（需 `zstd`；构建本身仍需外网拉基础镜像/apt/pip/npm）：
+- **自建面板镜像（路线 B2）**：用本 Release 的 `vendor-lo26-v53.tar.zst`、`vendor-ipsenav-v53.tar.zst`、`vendor-harness-0.3.0-rc.4.tar.gz` 备件后构建（需 `zstd`；构建本身仍需外网拉基础镜像/apt/pip/npm）：
 
 ```bash
 bash docker/gpustack/scripts/prefetch-panel-assets-v1.sh     # 下载+校验 lo26/ipsenav/harness，解包到 vendor/ 并组装 .panel-build-ctx/；--dry-run 可预览
 cd docker/gpustack/vendor && sha256sum -c --ignore-missing SHA256SUMS && cd ../../..
-docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v49 .panel-build-ctx
+docker build -f .panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v53 .panel-build-ctx
 ```
 
-  成功指纹（日志尾）：`PANEL_VERSION_OK`、`SHAS_OK`、`NODE_CHECK_OK`、`PLUGIN_VERSION_OK`、`THREE_PLUGIN_SEED_OK`、`PRESET_DRIFT_CHECK_OK`、`VENV_IMPORTS_OK`。`prefetch` 的 harness 取自 Release `panel-v49` 的 `vendor-harness-0.3.0-rc.4.tar.gz`（脚本内钉定 sha256 `0cd7fb6d…`），自动改名放置为 `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `.panel-build-ctx/harness/`。
+  成功指纹（日志尾）：`PANEL_VERSION_OK`、`SHAS_OK`、`NODE_CHECK_OK`、`PLUGIN_VERSION_OK`、`THREE_PLUGIN_SEED_OK`、`PRESET_DRIFT_CHECK_OK`、`VENV_IMPORTS_OK`。`prefetch` 的 harness 取自 Release `panel-v53` 的 `vendor-harness-0.3.0-rc.4.tar.gz`（脚本内钉定 sha256 `0cd7fb6d…`），自动改名放置为 `docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `.panel-build-ctx/harness/`。
 
 ## 十、升级、回退与备份
 
@@ -301,25 +306,26 @@ docker compose -f docker-compose.stack.yml down
 | 面板镜像无法构建（路线 B2） | 缺 `vendor/{lo26,ipsenav}` 或 `harness`：先跑 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh`（`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓）；或改用路线 B1 `load-panel-image-v1.sh` 零构建 |
 | `sha256sum -c` 失败 | 重新下载该资产（对比 §十二 的字节/sha256）；只下部分件时加 `--ignore-missing`；检查是否下载中断 |
 | SearXNG 挂载目录 `Permission denied` | SearXNG entrypoint 会把 `./searxng` chown 到 `977:977`；用 `sudo chown`/`sudo rm` 或改用命名卷 |
-| 分卷只有 `part-aa` 一个文件 | 本发布镜像 gz 后 1,432,153,955 B < 1900M，`split` 只产出 1 卷，属正常；脚本按 `part-*` 通配校验 |
+| 分卷只有 `part-aa` 一个文件 | 本发布镜像 gz 后 1,432,391,204 B < 1900M，`split` 只产出 1 卷，属正常；脚本按 `part-*` 通配校验 |
+| `docker compose up` 报项目名/网络/端口冲突（主机已有 `sm75-stack` 项目或 1615 被占） | 用 `-p <自定义项目名>` 另起项目，或换独立主机；端口冲突改 `.env` 的 `SM75_PANEL_PORT`；`sm75-bench-verifiers` 网络须子网 `172.30.4.0/24`（可删后按子网重建） |
 
 ## 十二、资产清单 / 校验表 / 版本与边界
 
-**Release `panel-v49` 资产**（下载 URL 前缀 `https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v49/`）：
+**Release `panel-v53` 资产**（下载 URL 前缀 `https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v53/`）：
 
 | 资产 | 字节 | sha256 | 用途 |
 |---|---:|---|---|
-| `sm75-panel-v49.tar.gz.part-aa` | 1,432,153,955 | `82634931cb57a45ee7ed6d245e20c5e03148936fb084c2b1bce43dbd0afcc99f` | `sm75-panel:v49` 镜像分卷（`docker save \| gzip -1`，`split -b 1900M`，共 1 卷） |
-| `vendor-lo26-v49.tar.zst` | 284,553,686 | `7e1af34b86b98c47ff1e7a971e564f647bc219153e0cb4579d1814b58fee2314` | 路线 B2 构建件：`vendor/lo26/`（解包后内层 `SHA256SUMS` 自校验） |
-| `vendor-ipsenav-v49.tar.zst` | 252,253,887 | `5ef3314fcddce899e62300e9b6eef1bba949c86054f329c90fc98eec914ae5ba` | 路线 B2 构建件：`vendor/ipsenav/` |
+| `sm75-panel-v53.tar.gz.part-aa` | 1,432,391,204 | `9c6ffda06eab36530fcb8c0287e3e054ce2448b32d34b57c1336337db770fdab` | `sm75-panel:v53` 镜像分卷（`docker save \| gzip -1`，`split -b 1900M`，共 1 卷） |
+| `vendor-lo26-v53.tar.zst` | 284,553,686 | `7e1af34b86b98c47ff1e7a971e564f647bc219153e0cb4579d1814b58fee2314` | 路线 B2 构建件：`vendor/lo26/`（解包后内层 `SHA256SUMS` 自校验） |
+| `vendor-ipsenav-v53.tar.zst` | 252,253,887 | `5ef3314fcddce899e62300e9b6eef1bba949c86054f329c90fc98eec914ae5ba` | 路线 B2 构建件：`vendor/ipsenav/` |
 | `vendor-harness-0.3.0-rc.4.tar.gz` | 234,022,569 | `0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce` | 路线 B2 构建件：harness（放置名 `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`，字节相同） |
-| `ASSETS-SHA256SUMS-v1.txt` | 897 | （清单本身） | 上表 4 项资产的 sha256 清单（`sha256sum -c --ignore-missing`） |
-| `panel-deploy-from-zero-v49.md` | — | — | 本教程的独立 MD 副本 |
+| `ASSETS-SHA256SUMS-v1.txt` | 908 | （清单本身） | 上表 4 项资产的 sha256 清单（`sha256sum -c --ignore-missing`） |
+| `panel-deploy-from-zero-v53.md` | — | — | 本教程的独立 MD 副本 |
 
-- 镜像指纹：`sm75-panel:v49` Id `sha256:56c834d28f21f4269923cec9b0c17a549824f493d3abe784b8489d6decf72f05`，Size `4,925,394,359` B（14 层）。
+- 镜像指纹：`sm75-panel:v53` Id `sha256:187407b889c83d7afa6bb956adde3e098ed04435c4d75d3b117da9761a9cecff`，Size `4,926,331,761` B（14 层）。
 - 校验：`sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing`（本清单为 sha256sum 格式，支持注释行）；`load-panel-image-v1.sh` / `prefetch-panel-assets-v1.sh` 会逐件校验并在失配时 fail-closed（退出码 3）。
 - **版本与边界（如实）**：
-  - 本 Release 含：`sm75-panel:v49` 镜像分卷、路线 B2 构建大件（lo26/ipsenav/harness）、sha256 清单、本教程 MD。
+  - 本 Release 含：`sm75-panel:v53` 镜像分卷、路线 B2 构建大件（lo26/ipsenav/harness）、sha256 清单、本教程 MD。
   - 不含：搜索栈 4 镜像、BenchLocal 3 验证器镜像（约 40.9 GB）、引擎镜像（`vllm-sm75-gpustack:*`、`vllm-sm75-rt:*`）——分别按 §六/§九 与引擎文档获取。
   - 本教程命令与仓内文件（`docker/gpustack/panel/docker-compose.stack.yml`、`.env.stack.example`、`docker/gpustack/scripts/*`、`docker/gpustack/panel/probe/`）逐项对齐；镜像 Id/Size 与资产 sha256 为实测钉定值。
-  - 版本绑定：`panel-v49` Release 的资产与文档按本版本钉定；`sm75-panel:v49` 镜像不与其他版本资产混用。
+  - 版本绑定：`panel-v53` Release 的资产与文档按本版本钉定；`sm75-panel:v53` 镜像不与其他版本资产混用。

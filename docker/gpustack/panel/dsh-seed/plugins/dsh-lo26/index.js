@@ -11,9 +11,9 @@
  * @module @local/dsh-lo26
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { defaultProfileRoot } from './lib/tmpdir.js'
 import { z, defineTool, uv, loggerOf, resolveSkills, probeCaps, resolveWorkspaceRoot } from './lib/compat.js'
 import { createProbe, resolveSofficePath } from './lib/probe.js'
 import { createRunner, validateExportPaths } from './lib/runner.js'
@@ -42,7 +42,7 @@ export const Config = z.object({
   sofficePath: z.string().default('').description('LibreOffice 26 启动器路径；留空回退 env SM75_LO26_SOFFICE，再回退默认独立安装路径').volatile(),
   timeoutMs: z.number().min(1000).max(600000).default(120000).description('单次转换总超时（毫秒，含排队后执行）').volatile(),
   maxConcurrency: z.number().min(1).max(4).default(1).description('并发转换队列上限（1–4，导出与 UNO 共享）').volatile(),
-  profileRoot: z.string().default('').description('临时 profile 根目录；留空使用系统临时目录下的 dsh-lo26').volatile(),
+  profileRoot: z.string().default('').description('临时 profile 根目录；留空默认 <tmp>/dsh-lo26-<uid>（按 uid 隔离；不可写自动回退 ~/.cache/dsh-lo26-<uid> 或系统临时目录）').volatile(),
   maxInputBytes: z.number().default(209715200).description('输入文件大小上限（字节，默认 200MB）').volatile(),
   maxOutputBytes: z.number().default(524288000).description('输出文件大小上限（字节，默认 500MB）').volatile(),
   skillRank: z.number().default(600).description('skill provider 优先级（非 volatile，默认 600 与内置 bundled 同值）'),
@@ -83,7 +83,7 @@ export function resolveSettings(config) {
     sofficePath: resolveSofficePath(uv(source.sofficePath), process.env),
     timeoutMs: boundedNumber(source.timeoutMs, 1000, 600000, DEFAULTS.timeoutMs),
     maxConcurrency: boundedNumber(source.maxConcurrency, 1, 4, DEFAULTS.maxConcurrency),
-    profileRoot: profileRoot !== '' ? path.resolve(profileRoot) : path.join(os.tmpdir(), 'dsh-lo26'),
+    profileRoot: profileRoot !== '' ? path.resolve(profileRoot) : defaultProfileRoot(),
     maxInputBytes: positiveNumber(source.maxInputBytes, DEFAULTS.maxInputBytes),
     maxOutputBytes: positiveNumber(source.maxOutputBytes, DEFAULTS.maxOutputBytes),
     skillRank: positiveNumber(source.skillRank, DEFAULTS.skillRank),

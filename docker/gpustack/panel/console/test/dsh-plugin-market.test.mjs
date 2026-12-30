@@ -244,7 +244,7 @@ test("seedDshPlugins 集成：稳态（全部已装 + plugin-market 已在）二
     const installed = {
       "dsh-firecrawl": { name: "@local/dsh-firecrawl", version: "1.3.0", engines: { dsh: "^0.3.0-rc.4" }, peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4" } },
       "dsh-mineru": { name: "@local/dsh-mineru", version: "1.1.0", peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4" } },
-      "dsh-lo26": { name: "@local/dsh-lo26", version: "1.1.0", engines: { dsh: "^0.3.0-rc.4" }, peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4", "@deepseek-ai/dsh-skill": "0.3.0-rc.4" } },
+      "dsh-lo26": { name: "@local/dsh-lo26", version: "1.1.1", engines: { dsh: "^0.3.0-rc.4" }, peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4", "@deepseek-ai/dsh-skill": "0.3.0-rc.4" } },
       "dsh-gsd": { name: "@local/dsh-gsd", version: "1.0.0", engines: { dsh: "^0.3.0-rc.4" }, peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4", "@deepseek-ai/dsh-skill": "0.3.0-rc.4" } }, // Q116：第四枚本地插件
       "ipsenav-browser": { name: "dsh-plugin-ipsenav-browser", version: "0.13.0", engines: { dsh: "^0.3.0-rc.3" } }, // Q164：第五枚（npm 包名无 @local 前缀）
       "dsh-ppt-master": { name: "@local/dsh-ppt-master", version: "1.4.1-local.2", engines: { dsh: "^0.3.0-rc.4" }, peerDependencies: { "@deepseek-ai/dsh-tools": "0.3.0-rc.4", "@deepseek-ai/schemastery": "~3.20.1" } }, // Q88/D5：第六枚
@@ -263,7 +263,7 @@ test("seedDshPlugins 集成：稳态（全部已装 + plugin-market 已在）二
       dependencies: {
         "@local/dsh-firecrawl": "file:pkg/dsh-firecrawl-1.3.0.tgz",
         "@local/dsh-mineru": "file:pkg/dsh-mineru-1.1.0.tgz",
-        "@local/dsh-lo26": "file:pkg/dsh-lo26-1.1.0.tgz",
+        "@local/dsh-lo26": "file:pkg/dsh-lo26-1.1.1.tgz",
         "@local/dsh-gsd": "file:pkg/dsh-gsd-1.0.0.tgz",
         "@local/dsh-ppt-master": "file:pkg/dsh-ppt-master-1.4.1-local.2.tgz",
         "@local/dsh-sm75-debug": "file:pkg/dsh-sm75-debug-1.0.0.tgz",
@@ -276,8 +276,9 @@ test("seedDshPlugins 集成：稳态（全部已装 + plugin-market 已在）二
     // 首次：patch 只有用户条目（无 plugin-market）→ market 写入，seeded=true
     const original = "- id: web\n  config:\n    searchProvider: firecrawl\n";
     fs.writeFileSync(path.join(profileDir, "cordis.patch.yml"), original);
+    // 关闭 PPT Master 默认解释器预置，隔离本用例 plugin-market 断言
     const res1 = seedDshPlugins({
-      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: {},
+      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: { SM75_PPT_MASTER_PYTHON: "off" },
       runPlugin: () => { throw Error("不应触发安装"); },
     });
     assert.deepEqual(res1.installed, []);
@@ -288,7 +289,7 @@ test("seedDshPlugins 集成：稳态（全部已装 + plugin-market 已在）二
     assert.ok(hasPluginMarketEntry(patch1));
     // 二次：稳态 seeded=false 且文件不动
     const res2 = seedDshPlugins({
-      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: {},
+      home, work, seedRoot, writeFile: (f, c) => fs.writeFileSync(f, c), env: { SM75_PPT_MASTER_PYTHON: "off" },
       runPlugin: () => { throw Error("不应触发安装"); },
     });
     assert.equal(res2.seeded, false);

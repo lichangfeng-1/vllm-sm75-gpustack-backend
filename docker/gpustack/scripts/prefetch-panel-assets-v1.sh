@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prefetch-panel-assets-v1.sh — Route B2 (self-build) asset prefetch for sm75-panel:v49.
+# prefetch-panel-assets-v1.sh — Route B2 (self-build) asset prefetch for sm75-panel:v53.
 #
 # Downloads and verifies the large panel build assets from public GitHub Releases
 # (no credentials required), unpacks them into docker/gpustack/vendor/{lo26,ipsenav},
@@ -8,9 +8,9 @@
 # ($BUILD_CTX/{panel,vendor,harness}).
 #
 # Assets (checked against ASSETS-SHA256SUMS-v1.txt from the Release or --sums-file):
-#   vendor-lo26-v49.tar[.zst]     -> docker/gpustack/vendor/lo26      (inner SHA256SUMS verified)
-#   vendor-ipsenav-v49.tar[.zst]  -> docker/gpustack/vendor/ipsenav   (inner SHA256SUMS verified)
-#   harness: panel-v49 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
+#   vendor-lo26-v53.tar[.zst]     -> docker/gpustack/vendor/lo26      (inner SHA256SUMS verified)
+#   vendor-ipsenav-v53.tar[.zst]  -> docker/gpustack/vendor/ipsenav   (inner SHA256SUMS verified)
+#   harness: panel-v53 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
 #            dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz (renamed, sha 0cd7fb6d...)
 #
 # Usage: docker/gpustack/scripts/prefetch-panel-assets-v1.sh [options]
@@ -27,7 +27,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-panel-v49}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v53}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 BUILD_CTX="${BUILD_CTX:-$ROOT/.panel-build-ctx}"
 SUMS_FILE=""
@@ -35,7 +35,7 @@ ONLY="all"
 KEEP_CACHE=0
 DRY_RUN=0
 
-HARNESS_TAG="panel-v49"
+HARNESS_TAG="panel-v53"
 HARNESS_ASSET="vendor-harness-0.3.0-rc.4.tar.gz"
 HARNESS_SHA="0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce"
 HARNESS_DEST_REL="docker/gpustack/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz"
@@ -217,17 +217,17 @@ lo26_name=""
 ipsenav_name=""
 if [ "$ONLY" = "lo26" ] || [ "$ONLY" = "all" ] || [ "$ONLY" = "ipsenav" ]; then
   if [ -n "$SUMS_FILE" ]; then
-    lo26_name="$(find_asset '^vendor-lo26-v49[.]tar([.]zst)?$')"
-    ipsenav_name="$(find_asset '^vendor-ipsenav-v49[.]tar([.]zst)?$')"
+    lo26_name="$(find_asset '^vendor-lo26-v53[.]tar([.]zst)?$')"
+    ipsenav_name="$(find_asset '^vendor-ipsenav-v53[.]tar([.]zst)?$')"
   fi
 fi
 
 if [ "$ONLY" = "lo26" ] || [ "$ONLY" = "all" ]; then
-  [ -n "$lo26_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-lo26-v49.tar.zst (or .tar) -> docker/gpustack/vendor/lo26" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-lo26-v49"; }
+  [ -n "$lo26_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-lo26-v53.tar.zst (or .tar) -> docker/gpustack/vendor/lo26" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-lo26-v53"; }
   [ -z "$lo26_name" ] || extract_vendor_asset lo26 "$lo26_name"
 fi
 if [ "$ONLY" = "ipsenav" ] || [ "$ONLY" = "all" ]; then
-  [ -n "$ipsenav_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-ipsenav-v49.tar.zst (or .tar) -> docker/gpustack/vendor/ipsenav" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-ipsenav-v49"; }
+  [ -n "$ipsenav_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-ipsenav-v53.tar.zst (or .tar) -> docker/gpustack/vendor/ipsenav" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-ipsenav-v53"; }
   [ -z "$ipsenav_name" ] || extract_vendor_asset ipsenav "$ipsenav_name"
 fi
 if [ "$ONLY" = "harness" ] || [ "$ONLY" = "all" ]; then
@@ -239,9 +239,9 @@ if [ "$ONLY" = "all" ]; then
 fi
 
 if [ "$KEEP_CACHE" = 0 ] && [ "$DRY_RUN" = 0 ] && [ -d "$ASSETS_DIR" ]; then
-  rm -f "$ASSETS_DIR"/vendor-lo26-v49.tar* "$ASSETS_DIR"/vendor-ipsenav-v49.tar* "$ASSETS_DIR/$HARNESS_ASSET"
+  rm -f "$ASSETS_DIR"/vendor-lo26-v53.tar* "$ASSETS_DIR"/vendor-ipsenav-v53.tar* "$ASSETS_DIR/$HARNESS_ASSET"
 fi
 
 echo "PREFETCH_OK only=$ONLY lo26=${lo26_name:-none} ipsenav=${ipsenav_name:-none} harness=$HARNESS_ASSET ctx=$BUILD_CTX"
-echo "NEXT: docker build -f $BUILD_CTX/panel/Dockerfile.sm75-panel -t sm75-panel:v49 $BUILD_CTX"
+echo "NEXT: docker build -f $BUILD_CTX/panel/Dockerfile.sm75-panel -t sm75-panel:v53 $BUILD_CTX"
 echo "NOTE: B2 build still needs network for base image, apt python3/pip, pip installs and npm (see README B2 / docs/panel-deploy.md)."

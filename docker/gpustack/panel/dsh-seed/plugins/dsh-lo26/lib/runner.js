@@ -4,9 +4,9 @@
  * 不覆盖已存在输出、finally 清理临时目录。
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawn as defaultSpawn } from 'node:child_process'
+import { makeTempDir } from './tmpdir.js'
 
 const DEFAULT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 const DEFAULT_KILL_GRACE_MS = 3000
@@ -245,14 +245,8 @@ export function createRunner(options = {}) {
     const started = Date.now()
     let tmpRoot = null
     try {
-      const base = typeof profileRoot === 'string' && profileRoot.trim() !== '' ? profileRoot : os.tmpdir()
-      fs.mkdirSync(base, { recursive: true })
-      tmpRoot = fs.mkdtempSync(path.join(base, 'dsh-lo26-'))
-      try {
-        fs.chmodSync(tmpRoot, 0o700)
-      } catch {
-        // 非 POSIX 平台忽略
-      }
+      const made = makeTempDir({ profileRoot: typeof profileRoot === 'string' ? profileRoot : '', prefix: 'dsh-lo26-' })
+      tmpRoot = made.dir
       const profileDir = path.join(tmpRoot, 'profile')
       const outDir = path.join(tmpRoot, 'out')
       const homeDir = path.join(tmpRoot, 'home')

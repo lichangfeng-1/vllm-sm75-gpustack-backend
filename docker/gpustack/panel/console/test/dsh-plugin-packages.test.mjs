@@ -152,11 +152,11 @@ test("D4 三方对齐：LOCAL_PLUGINS(8) ↔ dsh-seed/plugins/<dir> ↔ plugins-
   for (const old of OLD_TGZ) assert.ok(fs.existsSync(path.join(pkgDir, old)), `旧 tgz 必须保留：${old}`);
 });
 
-test("D4 SHA256SUMS：13 行全量对拍磁盘 tgz（旧 10 行逐字节保留 + 新 3 行），无遗漏无孤儿", () => {
+test("D4 SHA256SUMS：14 行全量对拍磁盘 tgz（旧 13 行逐字节保留 + dsh-lo26-1.1.1 新行），无遗漏无孤儿", () => {
   const text = fs.readFileSync(path.join(pkgDir, "SHA256SUMS"), "utf8");
   assert.equal(text.includes("\r"), false, "SHA256SUMS 必须 LF");
   const lines = text.split("\n").filter((line) => line !== "");
-  assert.equal(lines.length, 13, "SHA256SUMS 应 13 行（旧 10 + 三插件 3 行）");
+  assert.equal(lines.length, 14, "SHA256SUMS 应 14 行（旧 13 行＋dsh-lo26-1.1.1）");
   const recorded = new Map();
   for (const line of lines) {
     const m = /^([0-9a-f]{64})  (\S+)$/.exec(line);
@@ -165,7 +165,7 @@ test("D4 SHA256SUMS：13 行全量对拍磁盘 tgz（旧 10 行逐字节保留 +
     recorded.set(m[2], m[1]);
   }
   const diskTgz = fs.readdirSync(pkgDir).filter((f) => f.endsWith(".tgz")).sort();
-  assert.deepEqual([...recorded.keys()].sort(), diskTgz, "SHA256SUMS 行集合＝磁盘 tgz 集合（13/13）");
+  assert.deepEqual([...recorded.keys()].sort(), diskTgz, "SHA256SUMS 行集合＝磁盘 tgz 集合（14/14）");
   for (const [file, expect] of recorded) {
     const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(pkgDir, file))).digest("hex");
     assert.equal(actual, expect, `${file} sha256 对拍`);
@@ -174,11 +174,12 @@ test("D4 SHA256SUMS：13 行全量对拍磁盘 tgz（旧 10 行逐字节保留 +
   assert.equal(recorded.get("dsh-ppt-master-1.4.1-local.2.tgz"), NEW_PACKAGES[0].tgzSha);
   assert.equal(recorded.get("dsh-sm75-debug-1.0.0.tgz"), NEW_PACKAGES[1].tgzSha);
   assert.equal(recorded.get("dsh-zh-first-1.0.0.tgz"), NEW_PACKAGES[2].tgzSha);
-  assert.deepEqual(lines.slice(-3).map((l) => l.split("  ")[1]), [
+  assert.deepEqual(lines.slice(-4, -1).map((l) => l.split("  ")[1]), [
     "dsh-ppt-master-1.4.1-local.2.tgz",
     "dsh-sm75-debug-1.0.0.tgz",
     "dsh-zh-first-1.0.0.tgz",
   ]);
+  assert.equal(lines.at(-1).split("  ")[1], "dsh-lo26-1.1.1.tgz", "新行追加在末尾");
 });
 
 test("D4 tgz 与源目录一致：sm75-debug/zh-first 全量字节对拍；ppt-master 文件集与关键条目对拍", () => {

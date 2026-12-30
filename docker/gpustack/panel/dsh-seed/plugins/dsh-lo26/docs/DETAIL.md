@@ -22,7 +22,7 @@
 | `sofficePath` | 空 | 空时回退环境变量 `SM75_LO26_SOFFICE`，再回退 `/opt/libreoffice26.8/program/soffice` |
 | `timeoutMs` | 120000 | 单次转换总超时（1000–600000 ms） |
 | `maxConcurrency` | 1 | 并发转换队列上限（1–4） |
-| `profileRoot` | 空 | 空时使用系统临时目录下的 `dsh-lo26` |
+| `profileRoot` | 空 | 空时默认 `<os.tmpdir()>/dsh-lo26-<uid>`（按 uid 隔离）；显式/默认目录不可写自动回退 `<home>/.cache/dsh-lo26-<uid>` → `os.tmpdir()`（直接建临时目录，不建共享子目录） |
 | `maxInputBytes` | 209715200 | 输入文件上限（200MB） |
 | `maxOutputBytes` | 524288000 | 输出文件上限（500MB），超限删除输出并报错 |
 | `skillRank` | 600 | skill provider 优先级（非 volatile） |
@@ -32,6 +32,14 @@
 | `unoMaxOutputBytes` | 1048576 | UNO 脚本 stdout/stderr 单流截断上限（前缀保留＋truncated 标记） |
 | `unoMaxScriptBytes` | 65536 | 内联脚本或 scriptPath 文件大小上限 |
 | `unoEndpointMode` | socket | `socket`（127.0.0.1 随机端口）或 `pipe`（命名管道，无 TCP）；非法值回退 socket |
+
+## 临时目录隔离（1.1.1）
+
+- 默认 `profileRoot = join(os.tmpdir(), 'dsh-lo26-<uid>')`（uid 来自 `process.getuid()`，非 POSIX 为 `user`），不再使用共享固定 `/tmp/dsh-lo26`；避免构建期 root 测试残留的 root:root 0755 目录导致运行期 uid1000 `mkdtemp` EACCES。
+- 统一 helper `lib/tmpdir.js`：`makeTempDir({profileRoot, prefix})` 候选顺序＝显式非空 profileRoot → 默认 `<tmp>/dsh-lo26-<uid>` → `<home>/.cache/dsh-lo26-<uid>` → `os.tmpdir()`；逐级 `mkdirSync(recursive)`＋`accessSync(W_OK|X_OK)`＋`mkdtempSync(prefix)`＋`chmod 0700`，失败记录并自动回退，全失败返回含已尝试路径与末错的中文错误。
+- `lo26_probe`（`dsh-lo26-py-`/`dsh-lo26-probe-`）、`lo26_export` runner（`dsh-lo26-`）、`lo26_uno`/`lo26_doc_info`（`dsh-lo26-uno-`）均走该 helper；`finally` 只删除本次临时 `dir`，不删 base。
+- 镜像构建期 `node --test` 之后清理 `/tmp/dsh-lo26*` 并断言无残留（构建期 Dockerfile）。
+
 
 ## 格式与 PDF 选项
 

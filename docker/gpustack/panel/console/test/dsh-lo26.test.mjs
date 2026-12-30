@@ -1,4 +1,4 @@
-// Q91-D2＋Q94：@local/dsh-lo26@1.1.0 插件包契约、seed/tgz/SHA 四方一致、fake ctx 与 fake spawn 正负控（含 UNO 执行器）。
+// Q91-D2＋Q94：@local/dsh-lo26@1.1.1 插件包契约、seed/tgz/SHA 四方一致、fake ctx 与 fake spawn 正负控（含 UNO 执行器与 tmpdir 回退）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -24,6 +24,7 @@ const probeMod = await import(pathToFileURL(path.join(pluginDir, "lib", "probe.j
 const runnerMod = await import(pathToFileURL(path.join(pluginDir, "lib", "runner.js")).href);
 const compatMod = await import(pathToFileURL(path.join(pluginDir, "lib", "compat.js")).href);
 const unoMod = await import(pathToFileURL(path.join(pluginDir, "lib", "uno.js")).href);
+const tmpdirMod = await import(pathToFileURL(path.join(pluginDir, "lib", "tmpdir.js")).href);
 
 const OLD_SUMS_LINES = [
   "3036782b069b1c9de80a6954b569710e127cff5496fb7f1885eb9b60f1197a4d  dsh-firecrawl-1.3.0.tgz",
@@ -123,9 +124,9 @@ function toolByName(captured, name) {
 
 // ---------------------------------------------------------------- 静态契约
 
-test("package.json 契约：@local/dsh-lo26@1.1.0、零 dependencies、peer 精确 optional、无 client", () => {
+test("package.json 契约：@local/dsh-lo26@1.1.1、零 dependencies、peer 精确 optional、无 client", () => {
   assert.equal(manifest.name, "@local/dsh-lo26");
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.1.1");
   assert.equal(manifest.private, true);
   assert.equal(manifest.type, "module");
   assert.equal(manifest.exports["."], "./index.js");
@@ -150,7 +151,7 @@ test("package.json 契约：@local/dsh-lo26@1.1.0、零 dependencies、peer 精�
   }
   assert.equal(fs.existsSync(path.join(pluginDir, "client.js")), false, "不得有 client.js");
   for (const rel of [
-    "package.json", "cordis.patch.yml", "index.js", "lib/compat.js", "lib/probe.js", "lib/runner.js", "lib/formats.js", "lib/uno.js", "lib/uno/doc_info.py",
+    "package.json", "cordis.patch.yml", "index.js", "lib/compat.js", "lib/probe.js", "lib/runner.js", "lib/formats.js", "lib/uno.js", "lib/tmpdir.js", "lib/uno/doc_info.py",
     "skills/lo26-full/SKILL.md", "locale/zh.json", "locale/en.json", "docs/DETAIL.md", "icon.svg", "README.md", "NOTICE", "LICENSE",
   ]) {
     assert.ok(fs.existsSync(path.join(pluginDir, rel)), `缺件：${rel}`);
@@ -200,16 +201,17 @@ test("四方一致：LOCAL_PLUGINS ↔ seed 目录 ↔ tgz ↔ SHA256SUMS（旧�
   assert.match(seedSrc, /\{\s*name:\s*'@local\/dsh-lo26',\s*dir:\s*'dsh-lo26'\s*\}/, "dsh-seed.mjs 应含 lo26 条目");
   const sumsText = fs.readFileSync(path.join(pkgDir, "SHA256SUMS"), "utf8");
   const lines = sumsText.split("\n").filter((line) => line !== "");
-  assert.equal(lines.length, 13, "SHA256SUMS 应 13 行（旧 10 + Q88 三插件 dsh-ppt-master/dsh-sm75-debug/dsh-zh-first，旧行逐字节保留）"); // Q116 追加 dsh-gsd-1.0.0 行（旧 7 行逐字节保留，见 Q94 注）；Q164 追加两枚
+  assert.equal(lines.length, 14, "SHA256SUMS 应 14 行（旧 13 行逐字节保留＋追加 dsh-lo26-1.1.1 行）");
   assert.deepEqual(lines.slice(0, 4), OLD_SUMS_LINES, "旧 4 行逐字节保留");
   assert.equal(lines[4], "1d6ee237ead34bfa3cd5d6abc4f93751f4c533e4741e1c9f0a051725865d9c8a  dsh-lo26-1.0.0.tgz", "旧 1.0.0 行保留");
   const tgzName = `dsh-lo26-${manifest.version}.tgz`;
-  assert.equal(tgzName, "dsh-lo26-1.1.0.tgz");
+  assert.equal(tgzName, "dsh-lo26-1.1.1.tgz");
   const tgzPath = path.join(pkgDir, tgzName);
   assert.ok(fs.existsSync(tgzPath), `缺 tgz：${tgzName}`);
   const tgzSha = crypto.createHash("sha256").update(fs.readFileSync(tgzPath)).digest("hex");
   assert.equal(lines[5], "1829e3a1f6bf571129f151d6921b6dd8ecb11d31327733e508c6fd0d3d08c176  dsh-lo26-1.0.1.tgz", "旧 1.0.1 行保留");
-  assert.equal(lines[6], `${tgzSha}  ${tgzName}`, "新行追加在末尾且 sha 一致");
+  assert.equal(lines[6], "031bbcc0ab1c4da05d1bc0277901956b24248b2e86f2dea00629f1f1ec650ada  dsh-lo26-1.1.0.tgz", "旧 1.1.0 行保留");
+  assert.equal(lines[lines.length - 1], `${tgzSha}  ${tgzName}`, "新 1.1.1 行追加在末尾且 sha 一致");
   const sums = new Map(lines.map((line) => {
     const m = /^([0-9a-f]{64})  (.+)$/.exec(line);
     assert.ok(m, `SHA256SUMS 行格式：${line}`);
@@ -379,7 +381,8 @@ test("skillRank 配置覆盖（777）与 missing 警告日志；resolveSettings 
   assert.equal(resolved.sofficePath, "/x/soffice");
   assert.equal(resolved.timeoutMs, 60000);
   assert.equal(resolved.maxConcurrency, 1);
-  assert.ok(resolved.profileRoot.endsWith("dsh-lo26"));
+  assert.equal(resolved.profileRoot, tmpdirMod.defaultProfileRoot(), "默认 profileRoot = <tmp>/dsh-lo26-<uid>");
+  assert.match(resolved.profileRoot, /dsh-lo26-(?:\d+|user)$/);
   const bare = pluginMod.resolveSettings(undefined);
   assert.equal(bare.sofficePath, probeMod.resolveSofficePath("", process.env));
   assert.equal(bare.timeoutMs, 120000);
@@ -1151,4 +1154,122 @@ test("lo26_doc_info 工具：路径校验、越界拒绝、maxTextChars 越界�
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------- tmpdir（默认 uid 隔离/回退/坏 profileRoot 仍可工作）
+
+function withTempEnv(fn) {
+  const keys = ["TMPDIR", "TMP", "TEMP", "HOME", "USERPROFILE"];
+  const saved = {};
+  for (const k of keys) saved[k] = process.env[k];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-lo26-tmpenv-"));
+  const fakeTmp = path.join(root, "tmp");
+  const fakeHome = path.join(root, "home");
+  fs.mkdirSync(fakeTmp, { recursive: true });
+  fs.mkdirSync(fakeHome, { recursive: true });
+  for (const k of ["TMPDIR", "TMP", "TEMP"]) process.env[k] = fakeTmp;
+  for (const k of ["HOME", "USERPROFILE"]) process.env[k] = fakeHome;
+  return Promise.resolve()
+    .then(() => fn({ root, fakeTmp, fakeHome }))
+    .finally(() => {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+}
+
+test("默认 profileRoot 按 uid 隔离：<tmp>/dsh-lo26-<uid>（非裸 dsh-lo26）且 resolveSettings/Config 文案同步", () => {
+  const uid = tmpdirMod.currentUid();
+  const def = tmpdirMod.defaultProfileRoot();
+  assert.equal(def, path.join(os.tmpdir(), `dsh-lo26-${uid}`));
+  assert.notEqual(def, path.join(os.tmpdir(), "dsh-lo26"), "不得再使用共享固定裸 dsh-lo26");
+  assert.match(def, new RegExp(`dsh-lo26-(?:${String(uid)}|user)$`));
+  const bare = pluginMod.resolveSettings(undefined);
+  assert.equal(bare.profileRoot, def, "resolveSettings 默认使用 defaultProfileRoot()");
+  assert.equal(pluginMod.Config({}).profileRoot.get(), "", "Config 默认空串（运行时 resolveSettings 落默认 uid 目录）");
+  assert.ok(indexSrc.includes("defaultProfileRoot"), "index.js 接线 defaultProfileRoot");
+  const descLine = indexSrc.split("\n").find((line) => line.includes("profileRoot: z.string()")) || "";
+  assert.ok(descLine.includes("dsh-lo26-<uid>") && descLine.includes("不可写自动回退"), "Config 描述含 uid 隔离默认与回退说明");
+});
+
+test("makeTempDir 候选顺序：显式可写优先；坏显式→默认 uid 目录；默认不可写→~/.cache/dsh-lo26-<uid>；清理后无残留", async () => {
+  await withTempEnv(async ({ root, fakeTmp, fakeHome }) => {
+    const uid = tmpdirMod.currentUid();
+    // 1) 显式可写 profileRoot 仍优先
+    const explicit = path.join(root, "explicit-profiles");
+    const r1 = tmpdirMod.makeTempDir({ profileRoot: explicit, prefix: "dsh-lo26-x-" });
+    assert.equal(r1.base, path.resolve(explicit), "显式可写基目录优先");
+    assert.ok(r1.dir.startsWith(r1.base + path.sep) && path.basename(r1.dir).startsWith("dsh-lo26-x-"));
+    if (process.platform !== "win32") assert.equal(fs.statSync(r1.dir).mode & 0o777, 0o700, "临时目录 0700");
+    fs.rmSync(r1.dir, { recursive: true, force: true });
+    assert.deepEqual(fs.readdirSync(explicit), [], "清理临时目录后显式 base 无残留");
+    // 2) 坏显式（普通文件下路径，ENOTDIR）→ 自动回退默认 <tmp>/dsh-lo26-<uid>
+    const blocker = path.join(root, "blocker-file");
+    fs.writeFileSync(blocker, "x");
+    const badExplicit = path.join(blocker, "profiles");
+    const r2 = tmpdirMod.makeTempDir({ profileRoot: badExplicit, prefix: "dsh-lo26-y-" });
+    const defBase = path.join(fakeTmp, `dsh-lo26-${uid}`);
+    assert.equal(r2.base, defBase, "坏显式回退到默认 uid 目录");
+    assert.equal(fs.existsSync(r2.dir), true);
+    fs.rmSync(r2.dir, { recursive: true, force: true });
+    assert.deepEqual(fs.readdirSync(defBase), [], "回退默认 base 保留且清理后为空");
+    // 3) 默认目录被普通文件占住无法 mkdir → 再回退 <home>/.cache/dsh-lo26-<uid>
+    fs.rmSync(defBase, { recursive: true, force: true });
+    fs.writeFileSync(defBase, "blocked");
+    const r3 = tmpdirMod.makeTempDir({ prefix: "dsh-lo26-z-" });
+    const cacheBase = path.join(fakeHome, ".cache", `dsh-lo26-${uid}`);
+    assert.equal(r3.base, cacheBase, "默认不可用时回退 ~/.cache/dsh-lo26-<uid>");
+    assert.equal(fs.existsSync(r3.dir), true);
+    fs.rmSync(r3.dir, { recursive: true, force: true });
+    assert.deepEqual(fs.readdirSync(cacheBase), [], "回退 cache base 清理后无残留");
+  });
+});
+
+test("runner.convert 在坏 profileRoot（普通文件下路径）下自动回退默认 uid 目录并清理临时目录、base 保留", async () => {
+  await withTempEnv(async ({ root, fakeTmp }) => {
+    const uid = tmpdirMod.currentUid();
+    const blocker = path.join(root, "file-block");
+    fs.writeFileSync(blocker, "x");
+    const badProfileRoot = path.join(blocker, "profiles");
+    const input = path.join(root, "sample.docx");
+    fs.writeFileSync(input, "docx-bytes");
+    const outPath = path.join(root, "sample.html");
+    const spawnSeen = [];
+    const runner = runnerMod.createRunner({
+      spawnImpl: (command, args, options) => {
+        spawnSeen.push({ command, args: [...args], options });
+        const child = makeFakeChild(8100);
+        setImmediate(() => {
+          const outDir = args[args.indexOf("--outdir") + 1];
+          fs.writeFileSync(path.join(outDir, "sample.html"), "<html>fallback-ok</html>");
+          child.emit("close", 0, null);
+        });
+        return child;
+      },
+      killImpl: () => {},
+    });
+    const result = await runner.convert({
+      sofficePath: "/opt/libreoffice26.8/program/soffice",
+      version: "LibreOffice 26.8.4.1 abc",
+      inputPath: input,
+      outputPath: outPath,
+      format: "html",
+      spec: "html",
+      timeoutMs: 5000,
+      maxConcurrency: 1,
+      profileRoot: badProfileRoot,
+      maxOutputBytes: 1024,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(fs.readFileSync(outPath, "utf8"), "<html>fallback-ok</html>");
+    const fallbackBase = path.join(fakeTmp, `dsh-lo26-${uid}`);
+    assert.equal(fs.existsSync(fallbackBase), true, "回退 base 保留");
+    assert.deepEqual(fs.readdirSync(fallbackBase), [], "临时目录已清理且 base 无残留");
+    const env = spawnSeen[0].options.env;
+    assert.equal(env.HOME, env.TMPDIR);
+    assert.ok(env.HOME.startsWith(fallbackBase + path.sep), "HOME/TMPDIR 指向回退后的本次临时目录");
+    assert.equal(fs.existsSync(path.join(blocker, "profiles")), false, "坏显式目录未被误建");
+  });
 });

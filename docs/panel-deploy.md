@@ -8,12 +8,12 @@
 
 | 件 / 物料 | 说明 | 放置/获取 |
 |---|---|---|
-| 面板镜像 `sm75-panel:v49`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v49`（`sha256:56c834d28f21…`，4,925,394,359 B，14 层）；compose 与 `.env.stack.example` 默认值已同步 `v49` | Release `panel-v49` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建，路线 B1）；或按仓根 [README](../README.md) 路线 B2 自建；或本地已有 |
+| 面板镜像 `sm75-panel:v53`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v53`（`sha256:187407b889c8…`，4,926,331,761 B，14 层）；compose 与 `.env.stack.example` 默认值已同步 `v53` | Release `panel-v53` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建，路线 B1）；或按仓根 [README](../README.md) 路线 B2 自建；或本地已有 |
 | 搜索栈 4 镜像 | `sm75-firecrawl:v2.11.987-f9f78be`、`sm75-firecrawl-playwright:2.0-20261225`、`sm75-firecrawl-nuq-postgres:17`、`sm75-searxng:2026.12.26-34c1913-cnfix1`（另需基础镜像 `redis:alpine`、`rabbitmq:3-management`） | 预先 `docker load`；或备齐 `./vendor/{firecrawl,searxng}` 源树 |
 | BenchLocal 3 验证器镜像（约 40.9 GB） | `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench`（可用 `SM75_BENCH_IMAGE` 覆盖），不随搜索栈离线包提供 | `docker pull` 或 `docker save`/`docker load`；未载入时先只起其余 7 个服务 |
 | 探针薄层镜像（RT 线） | `vllm-sm75-rt:v0.2.1-clean-probe-r6c`（`sha256:886a37e466e6…`，约 2.16 GB；探针 `v1.1.0-r6c`） | 从 Release 资产/镜像仓库获取，或按 `probe/deploy/README.md` 叠加探针包 |
-| 面板构建备用件 | `vendor/{lo26,ipsenav}` 与 `harness` 由 Release `panel-v49` 资产经 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 备齐；`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓（见 `docker/gpustack/vendor/README.md` 与 `README-stack.md`） | 构建面板镜像（路线 B2）前执行 prefetch 脚本 |
-| 离线构建件 | `duckdb`/`pnpm`/`node` 已随仓；`harness` 走 `panel-v49` 资产（改名放置，见 `vendor/README.md`） | `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 自动处理，或手工按 `vendor/README.md` 放置并 `sha256sum -c --ignore-missing SHA256SUMS` |
+| 面板构建备用件 | `vendor/{lo26,ipsenav}` 与 `harness` 由 Release `panel-v53` 资产经 `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 备齐；`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓（见 `docker/gpustack/vendor/README.md` 与 `README-stack.md`） | 构建面板镜像（路线 B2）前执行 prefetch 脚本 |
+| 离线构建件 | `duckdb`/`pnpm`/`node` 已随仓；`harness` 走 `panel-v53` 资产（改名放置，见 `vendor/README.md`） | `docker/gpustack/scripts/prefetch-panel-assets-v1.sh` 自动处理，或手工按 `vendor/README.md` 放置并 `sha256sum -c --ignore-missing SHA256SUMS` |
 
 环境要求：Docker 29.x 与 `docker compose` 插件；浏览器可达面板端口（默认 `1615`）；路线 B2 的 prefetch 脚本解包 `.tar.zst` 资产需 `zstd`（缺失时以 `missing=zstd` 退出 2）；宿主驱动与 P8 链配套件版本对齐（见 §七）。
 
@@ -23,7 +23,7 @@
 
 | 服务 | 默认镜像 | 宿主端口 | 角色 |
 |---|---|---|---|
-| `sm75-panel` | `sm75-panel:v49` | `${SM75_PANEL_PORT:-1615}` → 1615 | 面板/工作台（主对外服务；`security_opt: seccomp=unconfined`） |
+| `sm75-panel` | `sm75-panel:v53` | `${SM75_PANEL_PORT:-1615}` → 1615 | 面板/工作台（主对外服务；`security_opt: seccomp=unconfined`） |
 | `firecrawl-api` | `sm75-firecrawl:v2.11.987-f9f78be` | `${FIRECRAWL_HOSTIP:-127.0.0.1}:${FIRECRAWL_HOSTPORT:-3002}`（默认仅回环） | Firecrawl API（搜索/抓取/爬取/映射） |
 | `firecrawl-playwright` | `sm75-firecrawl-playwright:2.0-20261225` | 仅内网 expose 3000 | 浏览器抓取微服务 |
 | `firecrawl-redis` | `redis:alpine` | 仅内网 expose 6379 | 缓存/限速/队列状态 |
@@ -87,7 +87,7 @@ docker compose -f docker-compose.stack.yml --env-file .env.test config --service
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `SM75_PANEL_IMAGE` | `sm75-panel:v49`（样例行） | 面板镜像 tag（默认 `v49`；升级/回退时改此值） |
+| `SM75_PANEL_IMAGE` | `sm75-panel:v53`（样例行） | 面板镜像 tag（默认 `v53`；升级/回退时改此值） |
 | `SM75_PANEL_PORT` | `1615` | 面板宿主端口 → 容器 1615 |
 | `SM75_PANEL_DATA` / `SM75_PANEL_DSH_DATA` / `SM75_PANEL_LEGACY_WORKSPACE` | 项目私有命名卷 | 面板数据、DSH 数据（`/dsh`）、旧 DSH 工作区兼容位；可改宿主 bind 路径 |
 | `SM75_EXTENSIONS` | `benchlocal`（compose） | 首启启用扩展；如 `benchlocal,sql,speedtest` |
@@ -239,14 +239,14 @@ docker compose -f docker-compose.stack.yml ps
 - 探针回退：行镜像 tag 改回旧探针镜像（如 `vllm-sm75-rt:v0.2.1-clean-probe-r6b` 或历史 `v0.2.0.0` 系 tag）并按平台流程重启行；或 `SM75_PROBE_P8_STUB=1` 回退旧桩、`SM75_PSTATE_DISABLE=1` 关 P8。
 - SearXNG：旧 tag `sm75-searxng:2026.12.26-34c1913` 保留作回退面（未打三引擎补丁）。
 - 面板扩展/插件数据在 `SM75_PANEL_DATA` 卷内，升级不删卷；DSH 数据在 `SM75_PANEL_DSH_DATA` 卷。
-- 面板镜像可直接从 Release `panel-v49` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建）；自建见路线 B2（`docker/gpustack/scripts/prefetch-panel-assets-v1.sh` + `docker build`，见 README）。
+- 面板镜像可直接从 Release `panel-v53` 分卷 `docker load`（`docker/gpustack/scripts/load-panel-image-v1.sh`，零构建）；自建见路线 B2（`docker/gpustack/scripts/prefetch-panel-assets-v1.sh` + `docker build`，见 README）。
 
 ## 九、参数对拍表（参数 → 出处文件:行）
 
 | 参数 / 命令 | 出处（仓内相对路径:行） |
 |---|---|
 | 10 容器列表 / 项目名 `sm75-stack` | `docker/gpustack/panel/README-stack.md:40-55`；`docker/gpustack/panel/docker-compose.stack.yml:12` |
-| `SM75_PANEL_IMAGE`（默认 `sm75-panel:v49`） | `docker/gpustack/panel/.env.stack.example:9`；`docker/gpustack/panel/docker-compose.stack.yml:79` |
+| `SM75_PANEL_IMAGE`（默认 `sm75-panel:v53`） | `docker/gpustack/panel/.env.stack.example:9`；`docker/gpustack/panel/docker-compose.stack.yml:79` |
 | `SM75_PANEL_PORT`（默认 1615） | `docker/gpustack/panel/.env.stack.example:10`；`docker/gpustack/panel/docker-compose.stack.yml:85` |
 | `SM75_PANEL_DATA` / `_DSH_DATA` / `_LEGACY_WORKSPACE` | `docker/gpustack/panel/.env.stack.example:12,78-80`；`docker/gpustack/panel/docker-compose.stack.yml:115-119` |
 | `seccomp=unconfined` | `docker/gpustack/panel/docker-compose.stack.yml:82-83`；`README-stack.md:44,70` |

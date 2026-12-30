@@ -76,7 +76,7 @@ x-bench-defaults: &bench-defaults
 
 services:
   sm75-panel:
-    image: ${SM75_PANEL_IMAGE:-sm75-panel:v49}
+    image: ${SM75_PANEL_IMAGE:-sm75-panel:v53}
     restart: unless-stopped
     # v29+：ipsenav-browser 内置 Chromium 需要非默认 seccomp（生产 2026-12-28 起）
     security_opt:

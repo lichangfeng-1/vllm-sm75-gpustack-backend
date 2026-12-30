@@ -5,7 +5,7 @@
 本目录预装的 8 枚本地插件（`dsh-firecrawl`、`dsh-mineru`、`dsh-lo26`、`dsh-gsd`、`dsh-plugin-ipsenav-browser`、`dsh-ppt-master`、`dsh-sm75-debug`、`dsh-zh-first`；`dsh-plugin-ipsenav-browser` 为 npm 包名，无 `@local` 前缀）随 SM75 工作台镜像预装，开箱即用。**镜像内不预置任何实例地址或密钥**——
 每个部署方在 GPUStack 模型实例的环境变量里填自己的后端地址即可。
 
-下表只列需要实例地址/凭据的插件；`dsh-lo26`（LibreOffice 26 本地执行）、`dsh-gsd`（GSD Core 本地引擎）、`dsh-plugin-ipsenav-browser`（镜像内置 Chromium，`IPSENAV_CHROME`）、`dsh-ppt-master`（PPT Master skill；Python 依赖走镜像内 `/opt/sm75-workbench/dsh-runtime/venv`，已前置到工作台 PATH）、`dsh-sm75-debug`（SM75 调试手册 skill，纯文本资产）与 `dsh-zh-first`（中文优先规则 section＋seed 写 `/dsh/home/AGENTS.md`）无需实例地址配置。
+下表只列需要实例地址/凭据的插件；`dsh-lo26`（LibreOffice 26 本地执行）、`dsh-gsd`（GSD Core 本地引擎）、`dsh-plugin-ipsenav-browser`（镜像内置 Chromium，`IPSENAV_CHROME`）、`dsh-ppt-master`（PPT Master skill；Python 依赖走镜像内 `/opt/sm75-workbench/dsh-runtime/venv`，已前置到工作台 PATH；v51/v52 起 seed 默认预置 `ppt-master` 行 `python=/opt/sm75-workbench/dsh-runtime/venv/bin/python3`（缺行追加；既有行 `python` 为空/缺键则块内最小补全、非空用户值不覆盖；可用 env `SM75_PPT_MASTER_PYTHON` 覆盖或 `off` 禁用））、`dsh-sm75-debug`（SM75 调试手册 skill，纯文本资产）与 `dsh-zh-first`（中文优先规则 section＋seed 写 `/dsh/home/AGENTS.md`）无需实例地址配置。
 
 ## 插件与对应环境变量
 

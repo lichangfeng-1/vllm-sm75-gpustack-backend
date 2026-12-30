@@ -2,7 +2,7 @@
 
 本目录（`docker/gpustack/panel/offline/README.md`）说明面板栈离线构建件的布局、用法与「大件不入库」约定。
 离线构建的目标：**联网预取一次 → `docker build --network=none` 构建全部 5 个镜像**（4 个搜索栈镜像＋面板 v20 离线镜像 `sm75-panel:v20-offline`）。
-默认面板镜像口径：`docker-compose.stack.yml`/`.env.stack.example` 默认值已对齐生产 `sm75-panel:v49`；离线等价 `sm75-panel:v49-offline` **尚未构建**，现有离线等价为历史 `sm75-panel:v20-offline`（下文 v20-offline 的构建步骤与断言保持现状）。
+默认面板镜像口径：`docker-compose.stack.yml`/`.env.stack.example` 默认值已对齐生产 `sm75-panel:v53`；离线等价 `sm75-panel:v53-offline` **尚未构建**，现有离线等价为历史 `sm75-panel:v20-offline`（下文 v20-offline 的构建步骤与断言保持现状）。
 `docker-compose.stack.yml` 中 3 个 BenchLocal 验证器服务（`sm75-bench-bugfind`/`sm75-bench-cli`/`sm75-bench-hermes`）引用的 40.9GB 镜像 `vllm-sm75-gpustack:v0.1.7-cn-r33df5-bench` **不在**默认 3.5GB 离线包内（见下文第四节末）。
 
 ## 一、文件清单（源码树内，均 UTF-8/LF）

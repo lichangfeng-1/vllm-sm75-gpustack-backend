@@ -96,7 +96,7 @@ test("seed 联动：LOCAL_PLUGINS 含第四枚；tgz 存在且与 SHA256SUMS 末
   assert.match(seedSrc, /\{\s*name:\s*'@local\/dsh-gsd',\s*dir:\s*'dsh-gsd'\s*\}/, "dsh-seed.mjs 应含 gsd 条目");
   const sumsText = fs.readFileSync(path.join(pkgDir, "SHA256SUMS"), "utf8");
   const lines = sumsText.split("\n").filter((line) => line !== "");
-  assert.equal(lines.length, 13, "SHA256SUMS 应 13 行（旧 10 + Q88 三插件 3 行；前 6 行逐字节保留，lo26-1.1.0 行随重打包原位更新）");
+  assert.equal(lines.length, 14, "SHA256SUMS 应 14 行（旧 13 行逐字节保留＋dsh-lo26-1.1.1 新行）");
   assert.deepEqual(lines.slice(0, 7), OLD_SUMS_LINES, "前 6 行逐字节保留，第 7 行 dsh-lo26-1.1.0.tgz 随重打包原位更新");
   const tgzPath = path.join(pkgDir, "dsh-gsd-1.0.0.tgz");
   assert.ok(fs.existsSync(tgzPath), "缺 dsh-gsd-1.0.0.tgz");
