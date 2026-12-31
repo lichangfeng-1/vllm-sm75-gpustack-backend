@@ -1,0 +1,6 @@
+# 仅插入一行；不覆写任何 shipped row；中文规则经 systemPrompt 唯一名 section（local:zh-first，order 1）生效，
+# AGENTS.template.md 由 seed 写入 $DSH_HOME/AGENTS.md 作第二道保险（D5 汇总窗接线）
+- insert:
+    - id: zh-first
+      name: '@local/dsh-zh-first'
+      config: {}

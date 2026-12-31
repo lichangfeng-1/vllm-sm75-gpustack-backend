@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SM75 调试手册（gpu-debug-playbook）",
+    "description": "Host-only 技能插件：经 skills.registerProvider（rank 600）向所有挂载 tool-skill 的会话投递 gpu-debug-playbook——GPU/vLLM/GPUStack 推理服务调试判据（证据门禁、测速 A/B、补丁搬运、数值对拍、GPUStack 运维、面板/视频门控），随包 references×12＋scripts×4（纯 stdlib）＋assets×3。",
+    "detail": "docs/DETAIL.md"
+  }
+}

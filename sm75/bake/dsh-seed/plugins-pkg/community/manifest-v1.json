@@ -1,0 +1,110 @@
+[
+  {
+    "name": "dsh-notify-me",
+    "version": "1.28.19",
+    "file": "dsh-notify-me-1.28.19.tgz",
+    "sha256": "e6815908906b50c81f2543a219eab3674d808085301558edfbb790a866b3dfb9",
+    "license": "MIT",
+    "description": "离开 DSH 页面也能收到提醒：需要你操作 / 后台回复完成时发系统通知、标题标记与提示音，支持审批快捷裁决与外部推送，Web 版与桌面版均可用。",
+    "homepage": "https://github.com/chromoany/dsh-notify-me#readme",
+    "engines": {
+      "node": ">=18"
+    },
+    "dependencies": {}
+  },
+  {
+    "name": "dsh-manage-session",
+    "version": "2.1.76",
+    "file": "dsh-manage-session-2.1.76.tgz",
+    "sha256": "1c3d061a1338e80ee7105854e880a181831838bcb7b61550ad4cf88ef26ee86d",
+    "license": "MIT",
+    "description": "会话控制台：统一管理活跃与已归档会话 —— 归档（archive）视图、按工作区搜索、恢复、删除进回收站（可还原）、按周期压缩归档、四门会话体检。Session console for active and archived sessions: archive view, workspace search, restore, recycle-bin delete, periodic .tar.zst compaction and a four-gate health check. 侧栏入口优先落在顶部工具槽位（插件行之后），否则回落底栏；首屏零 I/O 标题源 + 分帧流式补齐。（原名 dsh-session-steward）",
+    "engines": {
+      "node": ">=20",
+      "dsh": ">=0.1.0-rc.2 <0.5.0-0"
+    },
+    "dependencies": {}
+  },
+  {
+    "name": "@michengai/dsh-archive-manager",
+    "version": "1.12.2",
+    "file": "dsh-archive-manager-1.12.2.tgz",
+    "sha256": "44add2ad61a7950b434be1ab9015c92954b549f328634af47f00da50344e7662",
+    "license": "Apache-2.0",
+    "description": "归档、恢复、收藏和永久删除会话，并诊断损坏的会话日志。 · Archive, restore, favorite, and permanently delete sessions, and diagnose damaged session logs.",
+    "homepage": "https://github.com/MichengAI/dsh-archive-manager#readme",
+    "engines": {
+      "node": "^22.19.0 || >=24.0.0",
+      "dsh": ">=0.2.2-rc.1 <0.5.0-0"
+    },
+    "dependencies": {}
+  },
+  {
+    "name": "@nanmicoder/dsh-agent-teams",
+    "version": "0.1.34",
+    "file": "dsh-agent-teams-0.1.34.tgz",
+    "sha256": "f10b9c0699249f8c71b840cba4fb0fe4261258fab09b04f6c25a08d568f4ec2c",
+    "license": "MIT",
+    "description": "AgentTeams for DeepSeek Harness: multi-agent team collaboration (captain, members, tasks with dependencies, messaging) driven by natural language, with a tree monitor in the web GUI",
+    "homepage": "https://github.com/NanmiCoder/dsh-agent-teams#readme",
+    "engines": {
+      "node": "^22.19.0 || >=24",
+      "dsh": ">=0.1.2-alpha.2"
+    },
+    "dependencies": {}
+  },
+  {
+    "name": "dsh-thinking-levels",
+    "version": "4.17.27",
+    "file": "dsh-thinking-levels-4.17.27.tgz",
+    "sha256": "350432c6576fb2ef09d61367291c05128fb2827cbe1853b4abcc0c65c89e8f78",
+    "license": "MIT",
+    "description": "DSH host plugin: thinking-level (reasoning_effort) control for dsh — auto-adjust per tool round, with optional manual lock and per-tool timing telemetry. Its opt-in 『Third-party takeover』 drives the dsh-llm-openai-completions transport (three wire protocols: openai-completions / openai-responses / anthropic), declared here as an optional peer on the same LLM-transport tier other plugins rely on; without that transport the custom-gateway compat fixes still ride the official llm-pi-ai compat surface.",
+    "engines": {
+      "node": ">=22.19.0 || >=24.0.0",
+      "dsh": ">=0.1.0-rc.8 <0.5.0-0"
+    },
+    "dependencies": {
+      "@deepseek-ai/schemastery": "^3.18.4",
+      "zod": "^4.4.3"
+    }
+  },
+  {
+    "name": "dsh-context",
+    "version": "0.101.2",
+    "file": "dsh-context-0.101.2.tgz",
+    "sha256": "72ada49dba3a35a9bd05638f4247c5fc65a7b121d81a01ecbac78b61d54efc1b",
+    "license": "Apache-2.0",
+    "description": "A DeepSeek Harness plugin for context insight and management, with context dashboard and context command, for understanding how the context is made of, and how it evolves.",
+    "homepage": "https://github.com/bowenliang123/dsh-context",
+    "engines": {
+      "node": "^22.19.0 || >=24.0.0",
+      "dsh": ">=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1 || >=0.3.0-rc.5 || >=0.4.0-rc.1"
+    },
+    "dependencies": {
+      "zod": "^4.6.6"
+    }
+  },
+  {
+    "name": "dsh-ppt",
+    "version": "1.3.5",
+    "file": "dsh-ppt-1.3.5.tgz",
+    "sha256": "a0a41af3486cd53d0ce511871391b42c60993579794b17835666d586fe6adec5",
+    "license": "MIT",
+    "description": "DeepSeek Harness 演示文稿插件。用 Markdown 大纲、Word、Excel、PDF 或 HTML 文件生成可编辑的 PPTX 和离线放映网页。支持 24 套主题预览、逐页编辑、旧 PPTX 翻新和公司母版复用。",
+    "homepage": "https://github.com/STARDUSTLC666/dsh-ppt#readme",
+    "engines": {
+      "node": "^22.19.0 || >=24.0.0",
+      "dsh": ">=0.2.2-rc.3"
+    },
+    "dependencies": {
+      "@office-kit/pptx": "0.21.0",
+      "@stardustlc/dsh-updates": "0.2.13",
+      "csv-parse": "6.1.0",
+      "fflate": "0.8.3",
+      "jsep": "1.4.0",
+      "latex-utensils": "7.0.0",
+      "zod": "4.6.6"
+    }
+  }
+]

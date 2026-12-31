@@ -26,4 +26,5 @@ README* text eol=lf
 .dockerignore text eol=lf
 
 # Preserve pinned benchmark pack bytes and SHA256 identities.
-docker/gpustack/panel/benchlocal-native/packs/** -text
+panel/benchlocal-native/packs/** -text
+sm75/bake/benchlocal-native/packs/** -text

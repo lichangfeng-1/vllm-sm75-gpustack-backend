@@ -1,0 +1,21 @@
+# sample RT vLLM metrics (fixture, 2026-12-28)
+# 口径：真实形状取自 RT 引擎 /metrics 关键族（脱敏仅指标文本），
+# 数值为构造值（非读数）。含 sm75_ssd_kv_used_bytes / sm75_ssd_kv_quota_bytes（值 0＝SSD 未启用，探针须如实透传 0）。
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 1000
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 200
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 1
+# TYPE vllm:num_requests_waiting gauge
+vllm:num_requests_waiting{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 0
+# TYPE vllm:kv_cache_usage_perc gauge
+vllm:kv_cache_usage_perc{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 0.018779
+# TYPE vllm:prefix_cache_queries_total counter
+vllm:prefix_cache_queries_total{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 34784
+# TYPE vllm:prefix_cache_hits_total counter
+vllm:prefix_cache_hits_total{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 26088
+# TYPE sm75_ssd_kv_used_bytes gauge
+sm75_ssd_kv_used_bytes{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 0
+# TYPE sm75_ssd_kv_quota_bytes gauge
+sm75_ssd_kv_quota_bytes{engine="0",model_name="RT-Qwen4-35B-A3B-FP8-v021-4c-tp4-panel"} 0

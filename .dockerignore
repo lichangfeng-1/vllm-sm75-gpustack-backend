@@ -8,9 +8,16 @@ __pycache__/
 .ruff_cache
 **/node_modules
 
-# Offline build items are placed locally under docker/gpustack/vendor/ and are
+# Offline build items are placed locally under panel/vendor/ and are
 # never part of an image build context assembled by build-gpustack.py.
-docker/gpustack/vendor/harness/*.tar.gz
-docker/gpustack/vendor/python/*.whl
-docker/gpustack/vendor/node/*.tar.xz
-docker/gpustack/vendor/pnpm/*.tgz
+panel/vendor/harness/*.tar.gz
+panel/vendor/python/*.whl
+panel/vendor/node/*.tar.xz
+panel/vendor/pnpm/*.tgz
+
+# Same offline items mirrored in the sm75 bake snapshot (not used by the
+# staged build context assembled by build-gpustack.py).
+sm75/bake/vendor/harness/*.tar.gz
+sm75/bake/vendor/python/*.whl
+sm75/bake/vendor/node/*.tar.xz
+sm75/bake/vendor/pnpm/*.tgz

@@ -1,0 +1,6 @@
+@local/dsh-zh-first NOTICE
+
+本插件为 SM75 面板自研的 DSH Host-only 插件，规则文本沿用项目现有中文规则句，
+不含任何第三方源码或二进制，无外部依赖（schemastery 为安装作用域 peer，动态 import 失败时退化本地最小 schema）。
+
+不修改、不替换任何 shipped preset；不改写 profile 的 cordis.patch.yml；不触碰其他插件行。

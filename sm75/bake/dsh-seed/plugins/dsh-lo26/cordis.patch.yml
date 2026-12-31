@@ -1,0 +1,5 @@
+# 仅插入一行；不覆写任何 shipped row；所有路径默认由代码常量/env 提供，不写死到 patch
+- insert:
+    - id: lo26
+      name: '@local/dsh-lo26'
+      config: {}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MinerU document parsing",
+    "description": "Parse PDFs and documents with a self-hosted MinerU service. Extracts text, tables, formulas and structure as Markdown. Supports local files and URLs, persists images and full results to disk.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Terminal + pulse glyph: custom icon for dsh-sm75-debug -->
+  <rect x="4" y="6" width="28" height="20" rx="3" fill="#0F172A" stroke="#334155" stroke-width="1.4"/>
+  <path d="M8.5 12l3.5 3.5-3.5 3.5" stroke="#38BDF8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14.5 19.5h6" stroke="#38BDF8" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M9 29.5h5l2-4 3 7 2.5-5 1.5 2h4" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

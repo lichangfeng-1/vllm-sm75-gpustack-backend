@@ -1,0 +1,45 @@
+{
+  "name": "@local/dsh-zh-first",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chinese-first language rule for DSH: host-only system prompt section (unique name local:zh-first, order 1) effective across all presets without copying any preset, plus an AGENTS.md template as the second safety net",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "AGENTS.template.md",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

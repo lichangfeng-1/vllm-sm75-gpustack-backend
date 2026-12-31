@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SM75 debug playbook (gpu-debug-playbook)",
+    "description": "Host-only skill plugin: registers a skills provider (rank 600) that delivers gpu-debug-playbook — GPU/vLLM/GPUStack troubleshooting gates (evidence, A/B measurement, patch porting, numeric judging, GPUStack ops, panel/video gates) — with references x12, pure-stdlib scripts x4 and assets x3.",
+    "detail": "docs/DETAIL.md"
+  }
+}

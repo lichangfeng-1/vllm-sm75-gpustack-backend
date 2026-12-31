@@ -9,7 +9,7 @@ metrics
 .env
 .env.*
 !.env.example
-!docker/gpustack/panel/.env.stack.example
+!panel/.env.stack.example
 
 # Byte-compiled / optimized
 __pycache__/
@@ -39,8 +39,8 @@ docs/release/
 *.tar.gz
 !vllm-0.34.0.tar.gz
 
-# 面板 B1/B2 脚本缓存与解包产物（docker/gpustack/scripts 的 load/prefetch 生成，不入库）
+# 面板 B1/B2 脚本缓存与解包产物（panel/scripts 的 load/prefetch 生成，不入库）
 .panel-assets/
 .panel-build-ctx/
-docker/gpustack/vendor/lo26/
-docker/gpustack/vendor/ipsenav/
+panel/vendor/lo26/
+panel/vendor/ipsenav/

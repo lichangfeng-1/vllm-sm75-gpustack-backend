@@ -1,0 +1,5 @@
+# 仅插入一行；不覆写任何 shipped row；引擎路径由 index.js import.meta.url 自定位，不写死到 patch
+- insert:
+    - id: gsd
+      name: '@local/dsh-gsd'
+      config: {}

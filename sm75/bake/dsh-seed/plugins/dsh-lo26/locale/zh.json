@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LibreOffice 26 多格式导出与 UNO 自动化",
+    "description": "调用独立安装的 LibreOffice 26 完整版 CLI 导出 html/epub/rtf/md 等格式与 PDF 滤镜选项（PDF/A、Tagged PDF、书签、嵌入字体、图片压缩），并经 UNO/Python 提供全能力文档自动化（lo26_uno，容器内代码执行面、仅可信脚本、默认 127.0.0.1/pipe 隔离）与只读元数据探测（lo26_doc_info），附 lo26-full skill。",
+    "detail": "docs/DETAIL.md"
+  }
+}

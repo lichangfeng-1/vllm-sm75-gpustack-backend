@@ -1,0 +1,8 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Spec doc + gear: custom icon for dsh-gsd -->
+  <rect x="6" y="4" width="16" height="22" rx="2.5" fill="#ECFDF5" stroke="#047857" stroke-width="1.6"/>
+  <path d="M10 10h8M10 14h8M10 18h5" stroke="#047857" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="25" cy="25" r="6.5" fill="#FDF4FF" stroke="#A21CAF" stroke-width="1.6"/>
+  <circle cx="25" cy="25" r="2.2" fill="none" stroke="#A21CAF" stroke-width="1.4"/>
+  <path d="M25 18.5v2.2M25 29.3v2.2M31.5 25h-2.2M17.7 25h2.2" stroke="#A21CAF" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

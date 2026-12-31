@@ -1,0 +1,9 @@
+@local/dsh-sm75-debug NOTICE
+
+本插件为 SM75 面板自研的 DSH Host-only 插件，打包项目内自研资产：
+skills/gpu-debug-playbook/（GPU 推理服务调试判据手册，v0.1.2，2026-12-26），
+21 个文件逐字节一致（SKILL.md＋CHANGELOG.md＋references×12＋
+scripts×4＋assets×3；已去敏：无内网 IP/凭据/主机名/人员信息（示例路径为通用占位形态））。
+
+不含任何第三方源码或二进制；scripts/ 为纯 Python 标准库脚本（可离线运行，目标地址/模型名等
+一律由调用方参数传入）。本插件不修改、不替换任何 shipped row 或内置技能。

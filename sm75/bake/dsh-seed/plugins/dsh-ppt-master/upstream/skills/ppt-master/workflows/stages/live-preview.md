@@ -1,0 +1,43 @@
+---
+description: Main-pipeline editor stage for starting live preview and applying submitted annotations.
+---
+
+# Live Preview Stage
+
+> (1) Start/reopen the browser SVG editor when none is running; (2) apply submitted annotations or re-export browser direct edits after Step 7. Live preview launches only when requested ([`generate-pptx`](../generate-pptx.md) Step 6) — never re-launch a running service. Details: [`svg_editor.md`](../../scripts/docs/svg_editor.md).
+
+## When to Run
+
+- **Step 1** — no preview service is running and the user wants to inspect or click elements (fresh chat or after **Exit preview**).
+- **Step 2** — Step 7 has exported a PPTX and the user asks (in any language) to re-export saved direct edits or apply staged annotations (e.g. quoting `Changes saved to svg_output...`, `re-export`, or `apply my annotations`).
+
+**When not to run**: already running → give URL; chat edit ("change page 3 title") → [`executor-base.md`](../../references/executor-base.md) §3; full regeneration → main workflow; no export yet → finish main pipeline first.
+
+---
+
+## Step 1: Start / reopen the editor
+
+```bash
+python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --daemon
+```
+
+Plain mode, no `--live` (reserved for Step 6). Launch immediately — the user already asked. Report the actual URL from the launch output or `<project_path>/live_preview/lock.json`, never an inferred `6060`; on a remote host add `--no-browser` and forward the port. Then tell the user, in their language, in one short message:
+
+- the editor URL;
+- **Direct edit** for deterministic tweaks (wording, color, coordinates, attributes): select an element → change the right-panel controls → preview updates immediately and staged edits persist as drafts across page switches until **Apply changes**; `Ctrl+Z` / **Undo** reverts only the latest edit on the current page; re-export stays chat-driven ("re-export" / "重新导出");
+- **Annotate** for changes needing AI judgement or re-layout: select an element → write the instruction (optionally from a quick type such as move / resize / replace image / copy / relayout) → **Add annotation** → **Apply changes** → return to chat and say `apply my annotations`;
+- to skip the editor, describe the change in chat.
+
+---
+
+## Step 2: Apply submitted annotations or re-export direct edits
+
+🚧 **GATE**: `<project_path>/exports/` contains at least one `*.pptx`; otherwise tell the user to finish the main pipeline first.
+
+1. Run `python3 ${SKILL_DIR}/scripts/check_annotations.py <project_path>` (or `--context --json` for target XML, `shared_defs`, siblings, and `animations.json` refs) to list pending annotations:
+   - **Direct-edit re-export** (user asked to re-export saved edits and no annotations are pending): treat edited pages as hand-finished XML per `executor-base.md` §3 and jump to step 3.
+   - **Annotations requested but none pending**: inform the user and stop.
+2. Ensure `live_preview/scope_snapshot.json` is fresh (`check_annotations.py <project_path> --snapshot` if not just written by **Apply changes**). Edit each targeted element in `<project_path>/svg_output/<file>` per `executor-base.md` §3 (clone any `shared_defs` ID rather than mutating it in place), clear `data-edit-target` / `data-edit-annotation`, and append an `annotation_applied` JSONL record (`ts`, `file`, `element_id`, original text) to `<project_path>/live_preview/annotations.jsonl`. Run `check_annotations.py <project_path> --verify` (`--allow-additions` if adding siblings; `--rollback` to restore).
+3. Run `python3 "${SKILL_DIR}/scripts/project_manager.py" quick-verify "<project_path>" [--native-charts-and-tables] [--json]` (fix any blocker in one pass and re-run once), then publish via `python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft`.
+4. Confirm edits/annotations applied, new PPTX published, preview still running (refresh if stale).
+5. More edits → repeat from 1; "done" / "stop preview" → `python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --shutdown`.

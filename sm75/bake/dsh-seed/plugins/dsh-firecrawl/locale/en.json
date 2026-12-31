@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Firecrawl web search & scraping",
+    "description": "Web search, page scraping, and site crawling via a Firecrawl instance. Also provides the firecrawl provider for the built-in web_search tool.",
+    "detail": "docs/DETAIL.md"
+  }
+}

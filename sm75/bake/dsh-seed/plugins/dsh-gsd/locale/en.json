@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GSD Core spec-driven development (engine + 73 skills)",
+    "description": "DSH projection of GSD Core 1.26.0 (MIT): bundled gsd-tools engine invoked via gsd_run (allow-list regex + deny table, timeout/output caps, credential-env isolation), gsd_status returns engine/host fingerprints, and a 73-skill gsd-* provider (modelInvocable core/all/none, default core). Hooks, slash-command registry and named subagent registration are unsupported on DSH and documented in README.",
+    "detail": "docs/DETAIL.md"
+  }
+}

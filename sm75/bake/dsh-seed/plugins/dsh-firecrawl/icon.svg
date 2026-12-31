@@ -1,0 +1,26 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Spider web inspired icon for web scraping -->
+  <!-- Center circle -->
+  <circle cx="18" cy="18" r="3" fill="#4F46E5"/>
+  
+  <!-- Radiating lines (spider web spokes) -->
+  <line x1="18" y1="18" x2="18" y2="6" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="27" y2="9" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="30" y2="18" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="27" y2="27" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="18" y2="30" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="9" y2="27" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="6" y2="18" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="18" x2="9" y2="9" stroke="#4F46E5" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Concentric circles (web rings) -->
+  <circle cx="18" cy="18" r="7" stroke="#6366F1" stroke-width="1.2" fill="none" opacity="0.7"/>
+  <circle cx="18" cy="18" r="11" stroke="#6366F1" stroke-width="1.2" fill="none" opacity="0.5"/>
+  <circle cx="18" cy="18" r="14" stroke="#6366F1" stroke-width="1.2" fill="none" opacity="0.3"/>
+  
+  <!-- Small dots at intersections (dew drops on web) -->
+  <circle cx="18" cy="11" r="1.2" fill="#818CF8"/>
+  <circle cx="25" cy="18" r="1.2" fill="#818CF8"/>
+  <circle cx="18" cy="25" r="1.2" fill="#818CF8"/>
+  <circle cx="11" cy="18" r="1.2" fill="#818CF8"/>
+</svg>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MinerU 文档解析",
+    "description": "使用自建 MinerU 服务解析 PDF 和文档。提取文本、表格、公式和结构为 Markdown。支持本地文件与 URL，图片与完整结果落盘保存。",
+    "detail": "docs/DETAIL.md"
+  }
+}

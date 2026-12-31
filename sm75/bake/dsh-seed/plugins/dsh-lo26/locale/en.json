@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LibreOffice 26 export + UNO automation",
+    "description": "Drives the standalone LibreOffice 26 full CLI for html/epub/rtf/md exports and PDF filter options (PDF/A, Tagged PDF, bookmarks, embedded fonts, image downsampling), plus full UNO/Python document automation (lo26_uno; in-container code execution surface, trusted scripts only, loopback/pipe isolated by default) and read-only metadata probing (lo26_doc_info); ships the lo26-full skill.",
+    "detail": "docs/DETAIL.md"
+  }
+}

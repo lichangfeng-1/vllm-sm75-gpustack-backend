@@ -1,0 +1,51 @@
+{
+  "name": "@local/dsh-lo26",
+  "version": "1.1.1",
+  "private": true,
+  "type": "module",
+  "description": "LibreOffice 26 full CLI + UNO/Python automation for DSH: multi-format export filters, PDF filter options, arbitrary trusted UNO scripts (lo26_uno) and read-only document metadata (lo26_doc_info) beyond the bundled office kit",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "skills/",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "NOTICE",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
