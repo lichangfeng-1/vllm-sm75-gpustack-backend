@@ -5,16 +5,18 @@
 
 ## TL;DR · Quick Start (fewest commands to a running panel)
 
-> Prerequisites: Linux host (tested on Ubuntu 24.04) + Docker 29.x + the `docker compose` plugin; repo cloned (the commands below run from the repo root). Free disk ≥ 8 GB (panel image ~4.6 GB + search-stack bundle ~1.25 GB + part cache 2.7 GB; `--clean-parts` frees the parts afterwards). The panel itself needs no GPU/driver. For weak networks see §3 "Get the materials" (full clone / deploy bundle).
+> Prerequisites: Linux host (tested on Ubuntu 24.04) + Docker 29.x + the `docker compose` plugin; repo cloned (the commands below run from the repo root). Free disk ≥ 8 GB (panel image ~4.6 GB + search-stack bundle ~1.25 GB + part cache 2.7 GB; `--clean-parts` frees the parts afterwards). The panel itself needs no GPU/driver. For weak networks see §3 "Get the materials" (full clone / deploy bundle). **Weak network**: do not use `git clone --sparse` (`panel/` is ~15,029 files / ~284 MB; a weak-link test did not finish in 600 s); prefer the Release deploy bundle `panel-v54-deploy-bundle.tar.gz` (1.4 MB, 58 files) — see §3.
 
 ```bash
-# 1) Download assets + sha256 manifest into panel/.panel-assets/ (panel image 1 part 1.43 GB + search stack 1 part 1.25 GB)
+# 1) Download assets + sha256 manifest into panel/.panel-assets/ (panel image 1 part 1.43 GB + search stack 1 part 1.25 GB; -C - resumes)
 mkdir -p panel/.panel-assets && cd panel/.panel-assets
 BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
 curl -fLO $BASE/ASSETS-SHA256SUMS-v1.txt
-curl -fLO $BASE/sm75-panel-v54.tar.gz.part-aa
-curl -fLO $BASE/sm75-search-stack-v54.tar.gz.part-aa
+curl -fLO -C - $BASE/sm75-panel-v54.tar.gz.part-aa
+curl -fLO -C - $BASE/sm75-search-stack-v54.tar.gz.part-aa
 cd ../..
+# 1b) Verify what you downloaded (--ignore-missing; here 2 items (panel/search part) = 2/2 OK = 2 of 8 manifest lines; sums itself is not checked; min/full table in §3)
+(cd panel/.panel-assets && sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing)
 
 # 2) Verify + docker load + assertions (success: PANEL_VERIFY_OK / PANEL_LOAD_OK id=…; SEARCH_LOAD_OK images=6)
 bash panel/scripts/load-panel-image-v1.sh
@@ -72,43 +74,81 @@ Release `panel-v54` assets: the `sm75-panel:v54` image part, `vendor/{lo26,ipsen
 
 ## 3. Get the materials (release assets / source)
 
-**Get the repository** (pick one):
+**Get the repository** (pick one of three; option C — deploy bundle — is the weak-network choice):
 
 ```bash
-# Option A: clone and check out this release tag (recommended; docs and scripts match the release)
+# Option A: clone and check out this release tag (recommended on good networks; full repo ~568 MB)
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 git checkout panel-v54
-# Option B (weak network / panel only): the repo root has three self-contained folders panel/ rt/ sm75/;
-# for panel-only deployment you can fetch just panel/
+
+# Option B: sparse-checkout for panel/ only (good networks only)
+#   Note: panel/ is ~15,029 files / ~284 MB; on a weak link (~35 KB/s) a test did not finish in 600 s — use option C there.
 git clone --filter=blob:none --sparse https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend && git sparse-checkout set panel && git checkout panel-v54
-# Or: download the deploy bundle panel-v54-deploy-bundle.tar.gz from the Release (panel/ deploy essentials only:
-#     docker-compose.stack.yml, .env.stack.example, scripts/, searxng/ config, docs/, probe/, README)
+
+# Option C (weak network preferred): deploy bundle panel-v54-deploy-bundle.tar.gz (1.4 MB, 58 files; unpacks to panel/; no git needed)
+#   Contains panel/ deploy essentials: docker-compose.stack.yml, .env.stack.example, scripts/, searxng/ config,
+#   docs/, probe/, README*.md, assets/panel-*.png, vendor/README.md, offline/README.md
+mkdir -p panel/.panel-assets && cd panel/.panel-assets
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
+curl -fLO $BASE/ASSETS-SHA256SUMS-v1.txt
+curl -fLO -C - $BASE/panel-v54-deploy-bundle.tar.gz
+curl -fLO $BASE/panel-deploy-from-zero-v54.md
+curl -fLO $BASE/agent-deploy-prompt-v54.md
+sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing   # 3 files downloaded -> 3/3 OK (3 of 8 manifest lines)
+cd ../.. && tar -xzf panel/.panel-assets/panel-v54-deploy-bundle.tar.gz   # unpacks panel/ into the current directory
 ```
 
-**Download the assets** (Release `panel-v54`; matches the §12 table):
+> Option C ships only the `panel/` deploy essentials (no `sm75/` / `rt/` source folders, no image parts); image assets are still downloaded from the Release as below (or automatically by the §4 load scripts).
+
+**Download the image assets** (Release `panel-v54`; matches the §12 table; `-C -` resumes interrupted downloads):
 
 ```bash
 mkdir -p panel/.panel-assets && cd panel/.panel-assets
 BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
 curl -fLO $BASE/ASSETS-SHA256SUMS-v1.txt
-curl -fLO $BASE/sm75-panel-v54.tar.gz.part-aa         # panel image part (single part, 1.43 GB)
-curl -fLO $BASE/sm75-search-stack-v54.tar.gz.part-aa  # search-stack 6-image bundle (single part, 1.25 GB; skip for panel only)
-# Route B2 (self-build) needs the following three; skip for zero-build load:
-curl -fLO $BASE/vendor-lo26-v54.tar.zst
-curl -fLO $BASE/vendor-ipsenav-v54.tar.zst
-curl -fLO $BASE/vendor-harness-0.3.0-rc.4.tar.gz
+curl -fLO -C - $BASE/sm75-panel-v54.tar.gz.part-aa         # 1,432,088,895 B (~1.43 GB)
+curl -fLO -C - $BASE/sm75-search-stack-v54.tar.gz.part-aa  # 1,250,177,809 B (~1.25 GB; skip for panel only)
+# Route B2 (self-build) needs the following three (~771 MB total); skip for zero-build load:
+curl -fLO -C - $BASE/vendor-lo26-v54.tar.zst               # 284,553,686 B
+curl -fLO -C - $BASE/vendor-ipsenav-v54.tar.zst            # 252,253,887 B
+curl -fLO -C - $BASE/vendor-harness-0.3.0-rc.4.tar.gz      # 234,022,569 B
 cd ../..
 ```
 
-**Verify** (sha256sum compatible; `--ignore-missing` lets you verify only what you downloaded):
+**Verify** (sha256sum compatible; `--ignore-missing` verifies only what you downloaded — without it, missing entries FAIL):
 
 ```bash
 cd panel/.panel-assets && sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing && cd ../..
 ```
 
-> You can skip the manual download: `load-panel-image-v1.sh` / `load-search-stack-v1.sh` in §4 download `ASSETS-SHA256SUMS-v1.txt` and the matching parts into `panel/.panel-assets/` automatically. For weak networks prefer a full clone or `panel-v54-deploy-bundle.tar.gz` (sparse-checkout is a hint only, not recommended there).
+**Minimum set / full set check table** (the manifest has 8 entries; use `--ignore-missing` for partial downloads):
+
+| Scenario | Assets you need at minimum | `--ignore-missing` result |
+|---|---|---|
+| Panel only (`--panel-only`) | `ASSETS-SHA256SUMS-v1.txt` + `sm75-panel-v54.tar.gz.part-aa` | 1/1 OK (1 of 8 manifest lines) |
+| Panel + search stack (default) | + `sm75-search-stack-v54.tar.gz.part-aa` | 2/2 OK (2 of 8) |
+| + docs (guide / agent / deploy bundle) | + `panel-deploy-from-zero-v54.md`, `agent-deploy-prompt-v54.md`, `panel-v54-deploy-bundle.tar.gz` | 5/5 OK (5 of 8) |
+| Everything (all 8, incl. 3 vendor assets for Route B2) | all 8 files | 8/8 OK (8 of 8) |
+
+> The TL;DR downloads only 3 files (sums + panel part + search part) → **2/2 OK (2 of 8 manifest lines)**; `8/8` holds only when all 8 files are downloaded (including the 3 vendor assets). The 3 vendor assets are only needed for Route B2 self-build, not for zero-build load.
+
+**Weak-network downloading** (large parts on a slow link):
+
+- Observed single-connection throughput (external weak link) ~40–300 KB/s, 8 parallel ~640 KB/s; the two big parts (2.68 GB) may take 1–2 hours — use `-C -` resume: rerun the **same command** after an interruption and it continues; you can spread it over sessions.
+- You may download the two large parts in parallel (each with `-C -`):
+
+```bash
+mkdir -p panel/.panel-assets && cd panel/.panel-assets
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
+curl -fL --retry 3 --retry-delay 5 -C - -O $BASE/sm75-panel-v54.tar.gz.part-aa &
+curl -fL --retry 3 --retry-delay 5 -C - -O $BASE/sm75-search-stack-v54.tar.gz.part-aa &
+wait
+cd ../.. && (cd panel/.panel-assets && sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing)
+```
+
+> You can skip the manual download: `load-panel-image-v1.sh` / `load-search-stack-v1.sh` in §4 download `ASSETS-SHA256SUMS-v1.txt` and the matching parts into `panel/.panel-assets/` automatically.
 
 ## 4. Load the image and assert the fingerprint
 
@@ -122,6 +162,8 @@ bash panel/scripts/load-search-stack-v1.sh     # search-stack 6-image bundle: as
 
 Success markers: `PANEL_VERIFY_OK parts=1`, `PANEL_LOAD_OK id=sha256:e574058b… size=…`, `SEARCH_LOAD_OK images=6`; on failure the scripts print `PANEL_LOAD_FAIL …` / `SEARCH_LOAD_FAIL …` and exit 2 (missing dependency/entry/download) or 3 (sha256 or image assertion mismatch).
 
+> **Search-stack generic tag note (`redis:alpine` / `rabbitmq:3-management`)**: the search bundle ships these two generic tags. If the host already has same-name tags with different IDs, `load-search-stack-v1.sh` prints `SEARCH_PRE_TAG` before load and `WARN_SEARCH_TAG_CONFLICT` plus a restore command (`docker tag <old-id> redis:alpine`) after load; running containers are bound by Image Id and unaffected, and old images are not deleted.
+
 **Manual equivalent**:
 
 ```bash
@@ -134,7 +176,7 @@ for t in sm75-firecrawl:v2.11.987-f9f78be sm75-firecrawl-playwright:2.0-20261225
 cd ../..
 ```
 
-> Image fingerprint (pinned): `sm75-panel:v54` Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`, reference Size `4,925,378,413` B (14 layers); **the scripts assert the Image Id only** (Docker 29 with the containerd image store may report a compressed Size, so Size is informational). Part naming: `sm75-panel-v54.tar.gz.part-*`, `sm75-search-stack-v54.tar.gz.part-*` (`split -b 1900M`; one part `part-aa` each in this release); scripts match parts from the manifest and always verify sha256 even for a single part. The search-stack bundle carries the 6 service images (plus extra build-base layers); only the 6 tags above are asserted after load.
+> Image fingerprint (pinned): `sm75-panel:v54` Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`, reference Size `4,925,378,413` B (14 layers; Docker 29 containerd may report `4,925,357,933` — informational, Image Id is authoritative); **the scripts assert the Image Id only** (Docker 29 with the containerd image store may report a compressed Size, so Size is informational). Part naming: `sm75-panel-v54.tar.gz.part-*`, `sm75-search-stack-v54.tar.gz.part-*` (`split -b 1900M`; one part `part-aa` each in this release); scripts match parts from the manifest and always verify sha256 even for a single part. The search-stack bundle carries the 6 service images (plus extra build-base layers); only the 6 tags above are asserted after load.
 
 ## 5. Create the network and `.env` (4 required items)
 
@@ -199,6 +241,8 @@ docker compose -f docker-compose.stack.yml up -d --no-build --pull never
 docker compose -f docker-compose.stack.yml ps
 ```
 
+> **Use images only (`--no-build --pull never`)**: the deploy bundle / this Release does not ship `vendor/` source build trees (`firecrawl`, `searxng` sources live only in the full repo); do not drop `--no-build --pull never` from a manual `docker compose up` (otherwise it may fail with a missing build context). The deploy script always passes both flags.
+
 > **⚠ Non-clean host (`-p` project name)**: the compose file pins `name: sm75-stack`. If a compose project with that name exists, or port 1615 / the `sm75-bench-verifiers` network (`172.30.4.0/24`, panel static IP `172.30.4.5`) is taken, use `-p <name>` or a dedicated host: `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel` (also change `SM75_PANEL_PORT` in `.env` on port conflicts). If an old stack is still running on the same host, the shared external network `sm75-bench-verifiers` and its static IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` conflict → change `SM75_PANEL_BENCH_IP` (e.g. `172.30.4.6`) or `SM75_BENCH_NETWORK`, or stop the old stack; create the external network first if missing (§5, `--subnet 172.30.4.0/24`).
 
 **Zero-side-effect config check** (starts nothing):
@@ -225,6 +269,23 @@ Panel URL: `http://<host>:${SM75_PANEL_PORT:-1615}/` (default 1615). `sm75-panel
 1. **Container & health**: `docker compose -f docker-compose.stack.yml ps` → `sm75-panel` is `healthy` (health check `GET /`, `interval 15s`, `start_period 10s`).
 2. **HTTP reachable**: `curl -fsS http://127.0.0.1:1615/` returns the page HTML.
 3. **Browser login**: open `http://<host>:1615/`, follow the prompt to set the access key and sign in; refreshing keeps the session.
+
+3b. **Headless verification (HTTP level)** (no desktop/remote box; never print the key value): anonymous `GET /console-api/session` returns the shape fields (200); `/console-api/harness/start` requires a login cookie. Read the in-container access key file (default `/var/lib/gpustack/panel/key`, 43 chars), POST `/console-api/login` to get a cookie and verify (key goes to a temp file only and is removed afterwards):
+
+```bash
+C=$(docker compose -f panel/docker-compose.stack.yml ps -q sm75-panel)
+PORT=${SM75_PANEL_PORT:-1615}
+umask 077   # temp files are created 0600 (key/cookie)
+docker exec "$C" cat /var/lib/gpustack/panel/key > /tmp/.sm75_key && chmod 600 /tmp/.sm75_key
+python3 -c 'import json,sys; print(json.dumps({"token": open(sys.argv[1]).read().strip()}))' /tmp/.sm75_key > /tmp/.sm75_login.json && chmod 600 /tmp/.sm75_login.json
+curl -sS -c /tmp/.sm75_cookie -H 'Content-Type: application/json' --data-binary @/tmp/.sm75_login.json \
+  -o /dev/null -w 'login_http=%{http_code}\n' "http://127.0.0.1:${PORT}/console-api/login"
+curl -sS -b /tmp/.sm75_cookie -o /dev/null -w 'session_http=%{http_code}\n' "http://127.0.0.1:${PORT}/console-api/session"
+curl -sS -b /tmp/.sm75_cookie -X POST -H 'Content-Type: application/json' --data '{}' \
+  -o /dev/null -w 'harness_start_http=%{http_code}\n' "http://127.0.0.1:${PORT}/console-api/harness/start"
+rm -f /tmp/.sm75_key /tmp/.sm75_login.json /tmp/.sm75_cookie
+# expect: login_http=200, session_http=200, harness_start_http=200
+```
 4. **Probe frames (after connecting an engine)**: the monitoring page's top KPI strip shows host metrics (CPU model/freq/usage, load, memory, swap, uptime, temperature, hostname, network rate, disk list — 17 keys) and GPU/engine metrics; GPU live status polls every 0.5 s.
 5. **Probe self-check (optional, after connecting)**: `bash deploy/deploy-probe.sh check --container <probe-container>` and `bash deploy/deploy-probe.sh check --bundle .` (run under `panel/probe/`).
 6. **Workbench**: the panel's "workbench" page loads the built-in DSH runtime; search and document parsing depend on the Firecrawl plugin and `MINERU_URL` respectively.
@@ -329,6 +390,8 @@ docker compose -f docker-compose.stack.yml down
 |---|---|
 | Panel container exits immediately / browser plugin misbehaves | compose sets `security_opt: seccomp=unconfined` (bundled Chromium needs it); make sure it is not overridden |
 | Deploy script reports missing search images | Run `bash panel/scripts/load-search-stack-v1.sh` first, or use `--panel-only` (no-deps, no search stack) |
+| Host port 3002 is already in use (e.g. an existing ai-search/firecrawl) | The deploy script runs a port pre-check before starting and prints `WARN_PORT_BUSY port=3002 key=FIRECRAWL_HOSTPORT`; set `FIRECRAWL_HOSTPORT=23002` (or any free port) in `.env` and rerun; for the panel port set `SM75_PANEL_PORT`. Firecrawl publishes only on loopback `127.0.0.1:3002` by default |
+| `load-search-stack-v1.sh` prints `WARN_SEARCH_TAG_CONFLICT tag=redis:alpine …` | The search bundle ships the generic tags `redis:alpine`/`rabbitmq:3-management`; when an existing tag gets re-pointed, a restore command `docker tag <old-id> redis:alpine` is printed (running containers are bound by Image Id and unaffected; old images stay on disk) — see §4 |
 | Non-interactive deploy fails with empty `SEARXNG_CONTACT_URL` | Set `SEARXNG_CONTACT_URL=mailto:you@example.com` in `.env` or pass `--skip-contact-url` (wikipedia/wikidata/openstreetmap engines will not register); not required for panel-only |
 | `sm75-bench-*` not ready | The BenchLocal verifier image `sm75-bench:20261228-v1` (~4.1 GB, not on a public registry) is not loaded: obtain the offline tar and `docker load` it, or point `SM75_BENCH_IMAGE` to a local equivalent; skip the `bench` component if not needed |
 | BenchLocal page missing | Default `SM75_EXTENSIONS=sql,speedtest`; set `sql,speedtest,benchlocal` in `.env` and recreate the panel; ensure the 3 bench containers are running |
@@ -359,11 +422,11 @@ docker compose -f docker-compose.stack.yml down
 | `vendor-ipsenav-v54.tar.zst` | 252,253,887 | `5ef3314fcddce899e62300e9b6eef1bba949c86054f329c90fc98eec914ae5ba` | route B2 build asset: `vendor/ipsenav/` |
 | `vendor-harness-0.3.0-rc.4.tar.gz` | 234,022,569 | `0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce` | route B2 build asset: harness (placed as `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`, identical bytes) |
 | `panel-v54-deploy-bundle.tar.gz` | — | — | deploy essentials bundle (compose/.env template/scripts/searxng config/docs/probe/README, `vendor/README.md`, `offline/README.md`; no source or dsh-seed). This guide is inside the bundle, so to avoid a self-reference the bundle's own bytes/sha are in `ASSETS-SHA256SUMS-v1.txt` and the Release notes |
-| `panel-deploy-from-zero-v54.md` | — | — | standalone MD copy of this guide |
-| `agent-deploy-prompt-v54.md` | 6,151 | `a7cf4ed364ca10610577dfe1078ffdf9abb7c32273bd802cd9e2032044270b40` | AI-agent deployment prompt (single copyable file) |
+| `panel-deploy-from-zero-v54.md` | — | — | standalone MD copy of this guide (generated mechanically from `panel/docs/panel-deploy-from-zero.md` in the repo: only relative links are rewritten to absolute GitHub links, hence the byte/hash difference) |
+| `agent-deploy-prompt-v54.md` | 7,408 | `f12ede356dc5986af9cdcb2d4995a0ba18366861b2365001da79c2a146116eba` | AI-agent deployment prompt (single copyable file; generated mechanically from `panel/docs/agent-deploy-prompt.md`, only relative links rewritten to absolute GitHub links) |
 | `ASSETS-SHA256SUMS-v1.txt` | — | (the manifest itself) | sha256 manifest of the assets above (`sha256sum -c --ignore-missing`) |
 
-- Image fingerprint: `sm75-panel:v54` Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`, reference Size `4,925,378,413` B (14 layers); scripts assert the Id only.
+- Image fingerprint: `sm75-panel:v54` Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`, reference Size `4,925,378,413` B (14 layers; Docker 29 containerd may report `4,925,357,933` — informational, Image Id is authoritative); scripts assert the Id only.
 - Verification: `sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing` (sha256sum format, comment lines allowed); `load-panel-image-v1.sh` / `load-search-stack-v1.sh` / `prefetch-panel-assets-v1.sh` verify per file and fail closed on mismatch (exit 3).
 - **Public pull list** (optional; the default deployment needs zero public pulls):
   - **panel default deploy (panel+search, shipped in this Release) → 0 public pulls**: panel image part + search-stack 6-image bundle.

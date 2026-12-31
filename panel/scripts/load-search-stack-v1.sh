@@ -171,6 +171,13 @@ done
 if [ "$DRY_RUN" = 1 ]; then
   echo "LOAD cat ${#parts[@]} parts | $([ "$FORMAT" = gz ] && echo 'gzip -dc | ')docker load"
   echo "ASSERT tags: ${EXPECTED_TAGS[*]}"
+  # 预检：列出已存在的同名 tag（尤其通用 tag redis:alpine / rabbitmq:3-management）
+  if command -v docker >/dev/null 2>&1; then
+    for tag in "${EXPECTED_TAGS[@]}"; do
+      _cid="$(docker image inspect "$tag" --format '{{.Id}}' 2>/dev/null || true)"
+      [ -n "$_cid" ] && echo "SEARCH_EXISTING_TAG tag=$tag id=$_cid (加载后若 Id 变化会提示恢复命令)"
+    done
+  fi
   echo "SEARCH_LOAD_DRY_RUN_OK format=$FORMAT parts=${#parts[@]}"
   rm -f "$filtered_sums.tmp"
   exit 0
@@ -183,6 +190,16 @@ if [ "$VERIFY_ONLY" = 1 ]; then
   echo "SEARCH_LOAD_VERIFY_ONLY parts=${#parts[@]}"
   exit 0
 fi
+
+# —— 通用 tag 冲突预检（F5）：加载前记录已存在的同名 tag（如 redis:alpine / rabbitmq:3-management）——
+declare -A PRE_TAG_ID=()
+for tag in "${EXPECTED_TAGS[@]}"; do
+  _pid="$(docker image inspect "$tag" --format '{{.Id}}' 2>/dev/null || true)"
+  if [ -n "$_pid" ]; then
+    PRE_TAG_ID["$tag"]="$_pid"
+    echo "SEARCH_PRE_TAG tag=$tag current_id=$_pid"
+  fi
+done
 
 part_paths=()
 for name in "${parts[@]}"; do part_paths+=("$ASSETS_DIR/$name"); done
@@ -205,6 +222,21 @@ if [ "${#missing[@]}" -gt 0 ]; then
   fail 3 "search_tags_missing=${missing[*]}"
 fi
 echo "SEARCH_LOAD_OK images=${#EXPECTED_TAGS[@]}"
+
+# —— 若既有 tag 被包内同 tag 改指（典型：通用 tag redis:alpine / rabbitmq:3-management），给出恢复命令 ——
+_conflicts=0
+for tag in "${EXPECTED_TAGS[@]}"; do
+  _old="${PRE_TAG_ID[$tag]:-}"
+  [ -n "$_old" ] || continue
+  _new="$(docker image inspect "$tag" --format '{{.Id}}' 2>/dev/null || true)"
+  if [ -n "$_new" ] && [ "$_new" != "$_old" ]; then
+    _conflicts=$((_conflicts + 1))
+    echo "WARN_SEARCH_TAG_CONFLICT tag=$tag old_id=$_old new_id=$_new"
+    echo "  ↳ tag $tag 原指向 $_old，加载后被包内镜像改指为 $_new（运行中容器按 Image Id 绑定不受影响；旧镜像仍在盘上）"
+    echo "  ↳ 恢复命令: docker tag $_old $tag"
+  fi
+done
+[ "$_conflicts" -eq 0 ] && echo "SEARCH_TAG_CONFLICT none"
 
 if [ "$CLEAN_PARTS" = 1 ]; then
   for name in "${parts[@]}"; do rm -f "$ASSETS_DIR/$name"; done

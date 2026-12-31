@@ -28,14 +28,20 @@
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend && git checkout panel-v54
 
-# 只要某几个目录（sparse-checkout；弱网不推荐，弱网请用整仓或面板部署包）
+# 只要某几个目录（sparse-checkout；仅建议网络良好时使用）
+#   旁注：panel/ 约 15,029 个文件 / 约 284 MB；弱网（约 35 KB/s）实测 600 s 仍未完成 —— 弱网请直接用下方「部署包」
 git clone --filter=blob:none --sparse https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 git sparse-checkout set panel rt     # 或 "panel"、"panel sm75"
 git checkout panel-v54
+
+# 弱网/无 git：直接下部署包（panel-v54-deploy-bundle.tar.gz，1.4 MB，58 文件，解包得 panel/）
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
+curl -fLO $BASE/panel-v54-deploy-bundle.tar.gz && tar -xzf panel-v54-deploy-bundle.tar.gz
+# 大件（镜像分卷）下载/断点续传/最少件校验对照见 panel/docs/panel-deploy-from-zero.md §三
 ```
 
-- 面板部署另有 **部署包资产** `panel-v54-deploy-bundle.tar.gz`（`panel/` 部署必需件＋`panel/vendor/README.md`、`panel/offline/README.md`）与 Release `panel-v54` 的其它资产，见 [panel/README.md](panel/README.md) 与 [从零教程 §十二](panel/docs/panel-deploy-from-zero.md)。
+- 面板部署另有 **部署包资产** `panel-v54-deploy-bundle.tar.gz`（`panel/` 部署必需件＋`panel/vendor/README.md`、`panel/offline/README.md`；**弱网首选**，1.4 MB）与 Release `panel-v54` 的其它资产，见 [panel/README.md](panel/README.md) 与 [从零教程 §三/§十二](panel/docs/panel-deploy-from-zero.md)（含弱网下载/断点续传/最少件校验对照）。
 - 引擎发布说明：SM75 线 [sm75/releases/](sm75/releases/) · RT 线 [rt/releases/](rt/releases/)。
 - **公开拉取镜像清单**：见各目录 README —— [panel](panel/README.md) · [rt](rt/README.md) · [sm75](sm75/README.md)。默认面板部署（panel+search）**0 公开拉取**；RT 用已构好的探针薄层镜像时 **0 公开拉取**；SM75 自建需公开基座 `vllm/vllm-openai:v0.35.0`（约 36.4 GB）与 node 镜像。
 
@@ -43,7 +49,7 @@ git checkout panel-v54
 
 | 面 | 读数（均值，tok/s） | 配置 / 日期 | 详见 |
 |---|---|---|---|
-| 面板独立版 | `sm75-panel:v54`（`sha256:e574058b…`，14 层，4,925,378,413 B） | 2026-12-31 | [panel/README.md](panel/README.md) |
+| 面板独立版 | `sm75-panel:v54`（`sha256:e574058b…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准） | 2026-12-31 | [panel/README.md](panel/README.md) |
 | SM75 vLLM 主线 预填 | 1c 6322.55 / 4c 6935.18；131072 档 1c 6499.65 / 4c 6564.16 | DF2 生产档；llm_speedtest v3.5，output 1024，8×T10 | [sm75/docs/perf.md](sm75/docs/perf.md) |
 | RT 线（历史读数） | 1c 均预填 6,916.28 / 输出 97.97 | v0.2.0.0 链，8×T10，面板九档，512→131072；v0.2.1 未复测 | [rt/README.md](rt/README.md) §四 |
 

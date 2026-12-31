@@ -39,6 +39,8 @@ bash panel/scripts/deploy-panel-stack-v1.sh --help
 - **默认组件**：交互终端未给组件参数 → 菜单（默认推荐 `panel+search`；搜索镜像未就绪时推荐 `panel`）；非交互未给参数 → `panel+search`（缺搜索镜像则失败并指引 `--panel-only` 或先 load 搜索包）。
 - **密钥**：自动生成 4 项必填随机值写入 `.env`（600 权限，不回显）；`SEARXNG_CONTACT_URL` 仅在选中 `search` 时要求/提示（`--skip-contact-url` 可跳过；仅 `panel` 时不要求）。
 - **网络**：确保 bench external 网络存在（默认 `sm75-bench-verifiers`，子网随 `SM75_PANEL_BENCH_IP` 推导，默认 `172.30.4.0/24`）。
+- **端口预检**：起服前检查宿主 `SM75_PANEL_PORT`（默认 1615）与（含 `search` 时）`FIRECRAWL_HOSTPORT`（默认 3002）是否被占用，冲突时打印 `WARN_PORT_BUSY port=… key=…` 并提示改 `.env`（不阻塞：同项目既有容器占用属正常；其它服务占用请改端口后重跑）。
+- **只用镜像**：脚本固定 `--no-build --pull never`，不触发构建（部署包不含 `vendor/{firecrawl,searxng}` 源码树）；手动 `docker compose up` 同样应带这两个参数。
 - **启动**：**未选 `search`**（`--panel-only` 或 `--components panel,bench` 等）→ `up -d --no-deps --no-build --pull never <选中服务列表>`（`--no-deps` 避免 compose 的 `depends_on` 把搜索栈连带拉起）；**含 `search`** → `up -d --no-build --pull never <选中服务列表>`（显式服务列表）。
 - **健康等待**：面板 ≤120 s；含 `search` 等 `searxng`/`firecrawl-api` healthy（≤180 s）；含 `bench` 等 3 个 `sm75-bench-*` healthy（start_period 20 s，≤180 s）；超时打印 `docker compose ps` 并退出 3。
 - **输出**：`DEPLOY_OK components=… url=http://127.0.0.1:<端口>/`；不打印任何密钥值。
@@ -50,7 +52,7 @@ bash panel/scripts/deploy-panel-stack-v1.sh --help
 从 Release `panel-v54` 下载 `sm75-panel:v54` 镜像分卷（`sm75-panel-v54.tar.gz.part-*`），校验后 `docker load` 并断言：
 
 - 镜像 Id = `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`
-- 参考 Size = `4,925,378,413` B（14 层）——**只打印参考，不作失败判据**（Docker 29 的 containerd 镜像存储可能报压缩后的 Size；以 Image Id 为准）
+- 参考 Size = `4,925,378,413` B（14 层）——**只打印参考，不作失败判据**（Docker 29 的 containerd 镜像存储可能报压缩后的 Size——实测 `4,925,357,933`，差 20,480 B；以 Image Id 为准）
 
 ```bash
 bash panel/scripts/load-panel-image-v1.sh --dry-run     # 先看 URL/目标/期望
@@ -81,6 +83,8 @@ bash panel/scripts/load-search-stack-v1.sh --clean-parts
 ```
 
 成功指纹：`SEARCH_VERIFY_OK parts=…`、`SEARCH_TAG_OK <tag> id=…`、`SEARCH_LOAD_OK images=6`。选项同 `load-panel-image-v1.sh`（`--format`/`--sums-file`/`--assets-dir`/`--part-glob`）。
+
+**通用 tag 冲突提示（`redis:alpine` / `rabbitmq:3-management`）**：搜索包含这两个通用 tag。加载前脚本记录已存在同名 tag（打印 `SEARCH_PRE_TAG tag=… current_id=…`）；加载后若某既有 tag 的 Image Id 被改指，打印 `WARN_SEARCH_TAG_CONFLICT tag=… old_id=… new_id=…` 与恢复命令 `docker tag <old_id> <tag>`（旧镜像仍在盘上，运行中容器按 Image Id 绑定不受影响）；无冲突打印 `SEARCH_TAG_CONFLICT none`。`--dry-run` 下若本机有 docker，会列出 `SEARCH_EXISTING_TAG` 供预判。
 
 ## `prefetch-panel-assets-v1.sh` — 路线 B2：自建前备件
 

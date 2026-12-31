@@ -28,14 +28,20 @@ An 8×Tesla T10 (SM75) inference stack plus a standalone panel. The repository r
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend && git checkout panel-v54
 
-# Only some folders (sparse-checkout; not recommended on weak networks — use a full clone or the panel deploy bundle there)
+# Only some folders (sparse-checkout; good networks only)
+#   Note: panel/ is ~15,029 files / ~284 MB; on a weak link (~35 KB/s) a test did not finish in 600 s — use the deploy bundle below there.
 git clone --filter=blob:none --sparse https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 git sparse-checkout set panel rt     # or "panel", "panel sm75"
 git checkout panel-v54
+
+# Weak network / no git: grab the deploy bundle (panel-v54-deploy-bundle.tar.gz, 1.4 MB, 58 files, unpacks to panel/)
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
+curl -fLO $BASE/panel-v54-deploy-bundle.tar.gz && tar -xzf panel-v54-deploy-bundle.tar.gz
+# Large parts download/resume and the minimum/full verification table: see panel/docs/panel-deploy-from-zero.en.md §3
 ```
 
-- Panel deployment also ships a **deploy bundle asset** `panel-v54-deploy-bundle.tar.gz` (panel/ deploy essentials plus `panel/vendor/README.md` and `panel/offline/README.md`) and other Release `panel-v54` assets — see [panel/README.md](panel/README.md) and [from-zero guide §12](panel/docs/panel-deploy-from-zero.en.md).
+- Panel deployment also ships a **deploy bundle asset** `panel-v54-deploy-bundle.tar.gz` (panel/ deploy essentials plus `panel/vendor/README.md` and `panel/offline/README.md`; **weak-network choice**, 1.4 MB) and other Release `panel-v54` assets — see [panel/README.md](panel/README.md) and [from-zero guide §3/§12](panel/docs/panel-deploy-from-zero.en.md) (weak-network downloads, resume and minimum/full check table).
 - Engine release notes: SM75 line [sm75/releases/](sm75/releases/) · RT line [rt/releases/](rt/releases/).
 - **Public pull lists**: see each folder README — [panel](panel/README.md) · [rt](rt/README.md) · [sm75](sm75/README.md). Default panel deployment (panel+search) needs **0 public pulls**; RT with the prebuilt probe thin-layer image needs **0 public pulls**; SM75 self-build needs the public base `vllm/vllm-openai:v0.35.0` (~36.4 GB) and a node image.
 
@@ -43,7 +49,7 @@ git checkout panel-v54
 
 | Area | Readings (mean, tok/s) | Config / date | Details |
 |---|---|---|---|
-| Standalone panel | `sm75-panel:v54` (`sha256:e574058b…`, 14 layers, 4,925,378,413 B) | 2026-12-31 | [panel/README.md](panel/README.md) |
+| Standalone panel | `sm75-panel:v54` (`sha256:e574058b…`, 14 layers; reference Size 4,925,378,413 B, Docker 29 containerd may report 4,925,357,933 — Image Id is authoritative) | 2026-12-31 | [panel/README.md](panel/README.md) |
 | SM75 vLLM mainline prefill | 1c 6322.55 / 4c 6935.18; 131072 tier 1c 6499.65 / 4c 6564.16 | DF2 production profile; llm_speedtest v3.5, output 1024, 8×T10 | [sm75/docs/perf.md](sm75/docs/perf.md) |
 | RT line (historical) | 1c mean prefill 6,916.28 / output 97.97 | v0.2.0.0 chain, 8×T10, panel 9 tiers, 512→131072; v0.2.1 not re-measured | [rt/README.md](rt/README.md) §4 |
 

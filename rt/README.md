@@ -11,7 +11,7 @@ Pure-RT 引擎线（现役上游 **v0.2.1**）与独立面板栈接入形态。�
 | 探针源码 | `probe/`（`probe_core.py`、`sm75_engine_probe.py`、`deploy/deploy-probe.sh`；P8 件在 `probe/p8/`）；字段与部署见 probe/README.md |
 | 推荐硬件 | 8×Tesla T10 16 GiB（TP8＋EP4＋DCP4 部署形态；历史实测记录见 §四） |
 | 后端注册 | 字段形态见 gpustack/backend-version-card-v1.md（版本名带 `-custom`，镜像名写完整 tag，入口由后端版本键显式给出） |
-| 面板 | 独立面板容器 `sm75-panel:v54`（`sha256:e574058b36db…`，4,925,378,413 B，14 层），与引擎分离部署；默认端口 1615（取 env）；面板栈为独立组件（可选；整仓 `panel/` 目录，见其 README） |
+| 面板 | 独立面板容器 `sm75-panel:v54`（`sha256:e574058b36db…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准），与引擎分离部署；默认端口 1615（取 env）；面板栈为独立组件（可选；整仓 `panel/` 目录，见其 README） |
 
 ## 二、关键环境变量（面板栈与探针）
 

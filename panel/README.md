@@ -2,10 +2,10 @@
 
 SM75 面板独立版：**部署不依赖本仓其它目录的代码/脚本**（只拉 `panel/` 即可部署；文档中提及其它引擎目录处为可选纯文本提示，整仓克隆时可见）。面板是独立容器（不随引擎镜像合并），不接引擎也能用（工作台/设置/监控；无引擎时如实显示"无引擎上报"）。
 
-- 版本：`sm75-panel:v54` — Image Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`，参考 Size `4,925,378,413` B（14 层）
+- 版本：`sm75-panel:v54` — Image Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`，参考 Size `4,925,378,413` B（14 层；Docker 29 containerd 实测可能 `4,925,357,933`，仅参考，以 Image Id 为准）
 - Release：`panel-v54`（资产清单见 `docs/panel-deploy-from-zero.md` §十二）
 
-> 部署包（Release 资产 `panel-v54-deploy-bundle.tar.gz`）：含本目录部署必需件（`docker-compose.stack.yml`、`.env.stack.example`、`scripts/`、`searxng/` 配置、`docs/`、`probe/`、`README*.md`、`assets/panel-*.png`、`vendor/README.md`、`offline/README.md`）；包内指向仓库根 `README.md`/`NOTICE.md` 或 `sm75/`、`rt/` 的链接指向整仓（部署包不含根文件与其它目录），属预期。
+> 部署包（Release 资产 `panel-v54-deploy-bundle.tar.gz`，1.4 MB，弱网首选）：含本目录部署必需件（`docker-compose.stack.yml`、`.env.stack.example`、`scripts/`、`searxng/` 配置、`docs/`、`probe/`、`README*.md`、`assets/panel-*.png`、`vendor/README.md`、`offline/README.md`）；包内指向仓库根 `README.md`/`NOTICE.md` 或 `sm75/`、`rt/` 的链接指向整仓（部署包不含根文件与其它目录），属预期。**部署包不含 `vendor/` 源码构建树**（`firecrawl`、`searxng` 源树仅整仓有）：compose 一律用镜像（`--no-build --pull never`），勿触发 build。弱网下载/断点续传/最少件校验对照见 `docs/panel-deploy-from-zero.md` §三。
 
 ## 快速开始（3 步）
 
@@ -70,7 +70,7 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 ## 版本与指纹（摘要）
 
-- `sm75-panel:v54`：Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`，参考 Size `4,925,378,413` B，14 层。
+- `sm75-panel:v54`：Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`；参考 Size `4,925,378,413` B（Docker 29 containerd 实测可能 `4,925,357,933`；仅参考），14 层。
 - 加载脚本只断言 Image Id（Docker 29 的 containerd 镜像存储可能报压缩后的 Size，仅打印参考）。
 - 离线等价 `sm75-panel:v54-offline` **尚未构建**（历史 `sm75-panel:v20-offline` 保留，见 `offline/README.md`）。
 - 自建（路线 B2）：`bash panel/scripts/prefetch-panel-assets-v1.sh` → `docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v54 panel/.panel-build-ctx`。

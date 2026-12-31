@@ -12,7 +12,7 @@ SM75（Turing）定制 vLLM 链：官方 `vllm/vllm-openai:v0.35.0` 基座 ＋ �
 | 推荐硬件 | 8×Tesla T10 16 GiB（TP8＋EP8＋DCP4 终态）；4×T10 兼容路径见 [docs/tp4-4card.md](docs/tp4-4card.md) |
 | 主机内存 | `--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门 |
 | 粘贴块 | args `sm75/gpustack/args-paste-v1.txt`（30 行）· env `sm75/gpustack/env-paste-v1.txt`（70 行）· 护栏 `bash sm75/gpustack/lint-paste-v1.sh` |
-| 面板栈 | 独立面板镜像 `sm75-panel:v54`（`sha256:e574058b36db…`，4,925,378,413 B，14 层），为独立组件（可选；整仓 `panel/` 目录）；本目录 `bake/` 保存其构建期输入快照（v54，见 §八） |
+| 面板栈 | 独立面板镜像 `sm75-panel:v54`（`sha256:e574058b36db…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准），为独立组件（可选；整仓 `panel/` 目录）；本目录 `bake/` 保存其构建期输入快照（v54，见 §八） |
 | 探针 | 统一探针薄层 `vllm-sm75-rt:v0.2.1-clean-probe-r6c`（`sha256:886a37e466e6…`，约 2.16 GB；帧顶层 `host` 17 键、`engine.startup` 白名单；间隔钳制 [0.5,4] s；P8 监督器 metrics 读取兼容无 curl 容器；探针源码副本在整仓 `rt/` 目录的 `probe/`（可选），字段见其 `probe/README.md`） |
 
 ## 二、启动参数逐项（`args-paste-v1.txt`）

@@ -8,7 +8,7 @@
 
 | 件 / 物料 | 说明 | 放置/获取 |
 |---|---|---|
-| 面板镜像 `sm75-panel:v54`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v54`（`sha256:e574058b36db…`，4,925,378,413 B，14 层）；compose 与 `.env.stack.example` 默认值已同步 `v54` | Release `panel-v54` 分卷 `docker load`（`panel/scripts/load-panel-image-v1.sh`，零构建，路线 B1）；或按仓根 [README](../../README.md) 路线 B2 自建；或本地已有 |
+| 面板镜像 `sm75-panel:v54`（compose 默认 tag） | 现行面板镜像 `sm75-panel:v54`（`sha256:e574058b36db…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准）；compose 与 `.env.stack.example` 默认值已同步 `v54` | Release `panel-v54` 分卷 `docker load`（`panel/scripts/load-panel-image-v1.sh`，零构建，路线 B1）；或按仓根 [README](../../README.md) 路线 B2 自建；或本地已有 |
 | 搜索栈 6 镜像（搜索包） | 4 个自建镜像 `sm75-firecrawl:v2.11.987-f9f78be`、`sm75-firecrawl-playwright:2.0-20261225`、`sm75-firecrawl-nuq-postgres:17`、`sm75-searxng:2026.12.26-34c1913-cnfix1` ＋基础镜像 `redis:alpine`、`rabbitmq:3-management`（合称搜索栈 6 镜像） | Release `panel-v54` 搜索包 `sm75-search-stack-v54.tar.gz.part-aa` 经 `panel/scripts/load-search-stack-v1.sh` 一键载入；或预先 `docker load`；或备齐 `./vendor/{firecrawl,searxng}` 源树 |
 | BenchLocal 3 验证器镜像（约 4.1 GB） | `sm75-bench:20261228-v1`（可用 `SM75_BENCH_IMAGE` 覆盖），非公开 registry，不随 Release 提供 | `docker pull` 或 `docker save`/`docker load`；未载入时先只起其余 7 个服务 |
 | 探针薄层镜像（RT 线） | `vllm-sm75-rt:v0.2.1-clean-probe-r6c`（`sha256:886a37e466e6…`，约 2.16 GB；探针 `v1.1.0-r6c`） | 从 Release 资产/镜像仓库获取，或按 `probe/deploy/README.md` 叠加探针包 |
@@ -61,7 +61,7 @@ docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null ||
 cp .env.stack.example .env
 
 # 3) 面板镜像：已用 ../scripts/load-panel-image-v1.sh 从 Release 分卷零构建 load（或按仓根 README 路线 B2 自建/本地已有）
-#    搜索栈 4 镜像须先 docker load（或备齐 ./vendor/{firecrawl,searxng} 源树并去掉 --no-build）
+#    搜索栈 6 镜像（搜索包：4 个自建镜像＋redis:alpine/rabbitmq:3-management 基础镜像）须先 docker load（或备齐 ./vendor/{firecrawl,searxng} 源树并去掉 --no-build）
 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
 # 或仅起面板（--no-deps：不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）：
 docker compose -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel
@@ -228,7 +228,9 @@ bash deploy/deploy-probe.sh uninstall --remove-image vllm-v035-probe-1.1.0
 | 探针上报 401/被拒 | 行 env `SM75_PANEL_TOKEN` 与面板 `.env` 的 `SM75_PROBE_TOKEN` 不一致；改后重启对应容器 |
 | P8 不生效或与宿主冲突 | 容器内 supervisor 与宿主 `pstate-host` 类服务同写 P-state，二选一（停宿主 unit 或 `SM75_PSTATE_DISABLE=1`）；`libnvidia-api.so.1` 须与宿主驱动版本对齐；`probe/p8/NOTICE` 为 GPL-3.0 声明 |
 | 面板容器启动即退/浏览器插件功能异常 | compose 已设 `security_opt: seccomp=unconfined`（内置 Chromium 需要）；确认未被覆盖 |
-| `docker compose up` 报 4 镜像缺失 | 4 个搜索栈镜像不在仓：先 `docker load`（或备齐 `./vendor/{firecrawl,searxng}` 源树并去掉 `--no-build`） |
+| `docker compose up` 报搜索栈镜像缺失 | 搜索栈 6 镜像（搜索包：4 个自建镜像＋`redis:alpine`/`rabbitmq:3-management`）未载入：先 `bash panel/scripts/load-search-stack-v1.sh`（或备齐 `./vendor/{firecrawl,searxng}` 源树并去掉 `--no-build`） |
+| 宿主机 3002 端口被占用（如已有 ai-search/firecrawl） | 部署脚本起服前会做端口占用预检并打印 `WARN_PORT_BUSY port=3002 key=FIRECRAWL_HOSTPORT`；改 `.env` 的 `FIRECRAWL_HOSTPORT=23002`（或其它空闲端口）后重跑；面板端口冲突改 `SM75_PANEL_PORT`。Firecrawl 默认仅回环发布 `127.0.0.1:3002` |
+| `load-search-stack-v1.sh` 打印 `WARN_SEARCH_TAG_CONFLICT tag=redis:alpine …` | 搜索包含通用 tag `redis:alpine`/`rabbitmq:3-management`；加载后若既有 tag 被改指会打印恢复命令 `docker tag <原Id> redis:alpine`（运行中容器按 Image Id 绑定不受影响；旧镜像仍在盘上）。详见 `docs/panel-deploy-from-zero.md` §四 |
 | bench 服务未就绪 | 4.1 GB bench 镜像未载入：先只起 7 个服务，载入后再 `up -d` 三个 `sm75-bench-*`；或 `SM75_BENCH_IMAGE` 指到本地等效镜像 |
 | 面板镜像无法构建 | 路线 B2 缺 `vendor/{lo26,ipsenav}` 或 `harness`：先跑 `panel/scripts/prefetch-panel-assets-v1.sh`（`dsh-seed` 与 `vendor/{python,pnpm,node}` 已随仓）；或改用路线 B1 `panel/scripts/load-panel-image-v1.sh` 零构建 |
 | SearXNG 挂载目录 `Permission denied` | SearXNG entrypoint 会把挂载的 `./searxng` chown 到 977:977；用 `sudo chown`/`sudo rm` 或改命名卷 |
@@ -259,24 +261,24 @@ docker compose -f docker-compose.stack.yml ps
 | 10 容器列表 / 项目名 `sm75-stack` | `panel/README-stack.md:79-94`；`panel/docker-compose.stack.yml:14` |
 | `SM75_PANEL_IMAGE`（默认 `sm75-panel:v54`） | `panel/.env.stack.example:9`；`panel/docker-compose.stack.yml:81` |
 | `SM75_PANEL_PORT`（默认 1615） | `panel/.env.stack.example:10`；`panel/docker-compose.stack.yml:87`；`panel/README-stack.md:76,83,179` |
-| `SM75_PANEL_DATA` / `_DSH_DATA` / `_LEGACY_WORKSPACE` | `panel/.env.stack.example:16`；`panel/docker-compose.stack.yml:120`；`panel/docker-compose.stack.yml:122`；`panel/docker-compose.stack.yml:124` |
+| `SM75_PANEL_DATA` / `_DSH_DATA` / `_LEGACY_WORKSPACE` | `panel/.env.stack.example:17`；`panel/docker-compose.stack.yml:120`；`panel/docker-compose.stack.yml:122`；`panel/docker-compose.stack.yml:124` |
 | `seccomp=unconfined` | `panel/docker-compose.stack.yml:85`；`panel/README-stack.md:83,109` |
 | 面板健康检查 `curl -fsS http://127.0.0.1:1615/` | `panel/docker-compose.stack.yml:129`；`panel/README-stack.md:113` |
 | external 网络 `sm75-bench-verifiers`（`172.30.4.0/24`）、静态 IP `172.30.4.5`、别名 `sm75-panel-v1` | `panel/docker-compose.stack.yml:326`；`panel/docker-compose.stack.yml:138`；`panel/docker-compose.stack.yml:140`；`panel/README-stack.md:79-94`；`panel/README-stack.md:54,61,94` |
-| `SM75_PANEL_BENCH_IP` / `SM75_BENCH_NETWORK` | `panel/.env.stack.example:97`；`panel/.env.stack.example:96`；`panel/docker-compose.stack.yml:138`；`panel/docker-compose.stack.yml:326` |
-| `FIRECRAWL_POSTGRES_PASSWORD`（必填） | `panel/.env.stack.example:30`；`panel/docker-compose.stack.yml:29,250` |
-| `SEARXNG_SECRET`（必填） | `panel/.env.stack.example:31`；`panel/docker-compose.stack.yml:272` |
-| `SEARXNG_CONTACT_URL`（强烈建议；留空可启动但三引擎不可用） | `panel/.env.stack.example:46`；`panel/docker-compose.stack.yml:273`；`panel/scripts/deploy-panel-stack-v1.sh:20` |
-| `SM75_PROBE_TOKEN`（必填） | `panel/.env.stack.example:32`；`panel/docker-compose.stack.yml:92` |
-| `SM75_BENCH_VERIFIER_KEY`（必填，≥32 字符） | `panel/.env.stack.example:33`；`panel/docker-compose.stack.yml:58,116`；`panel/README-stack.md:52,67,130` |
-| `SM75_BENCH_IMAGE`（默认 4.1 GB 验证器镜像） | `panel/.env.stack.example:20`；`panel/docker-compose.stack.yml:63` |
-| `SM75_EXTENSIONS`（compose 默认 `sql,speedtest`） | `panel/.env.stack.example:26`；`panel/docker-compose.stack.yml:115`；`panel/README-stack.md:143` |
+| `SM75_PANEL_BENCH_IP` / `SM75_BENCH_NETWORK` | `panel/.env.stack.example:99`；`panel/.env.stack.example:100`；`panel/docker-compose.stack.yml:138`；`panel/docker-compose.stack.yml:326` |
+| `FIRECRAWL_POSTGRES_PASSWORD`（必填） | `panel/.env.stack.example:31`；`panel/docker-compose.stack.yml:29,250` |
+| `SEARXNG_SECRET`（必填） | `panel/.env.stack.example:32`；`panel/docker-compose.stack.yml:272` |
+| `SEARXNG_CONTACT_URL`（强烈建议；留空可启动但三引擎不可用） | `panel/.env.stack.example:51`；`panel/docker-compose.stack.yml:273`；`panel/scripts/deploy-panel-stack-v1.sh:20` |
+| `SM75_PROBE_TOKEN`（必填） | `panel/.env.stack.example:33`；`panel/docker-compose.stack.yml:92` |
+| `SM75_BENCH_VERIFIER_KEY`（必填，≥32 字符） | `panel/.env.stack.example:34`；`panel/docker-compose.stack.yml:58,116`；`panel/README-stack.md:52,67,130` |
+| `SM75_BENCH_IMAGE`（默认 4.1 GB 验证器镜像） | `panel/.env.stack.example:21`；`panel/docker-compose.stack.yml:63` |
+| `SM75_EXTENSIONS`（compose 默认 `sql,speedtest`） | `panel/.env.stack.example:27`；`panel/docker-compose.stack.yml:115`；`panel/README-stack.md:143` |
 | `SM75_BENCH_VERIFIERS` / `SM75_BENCH_PROXY_BASE` | `panel/docker-compose.stack.yml:117`；`panel/docker-compose.stack.yml:118`；`panel/README-stack.md:130` |
-| `SM75_SINGLE_CONTAINER` / `SM75_PANEL_VERSION` / `SM75_DISABLE_BROWSER`（compose 默认 0 / v54 / 空） | `panel/.env.stack.example:14`；`panel/.env.stack.example:12`；`panel/.env.stack.example:104`；`panel/docker-compose.stack.yml:103`；`panel/docker-compose.stack.yml:105`；`panel/docker-compose.stack.yml:107` |
-| `FIRECRAWL_HOSTIP` / `FIRECRAWL_HOSTPORT` | `panel/.env.stack.example:91`；`panel/.env.stack.example:92`；`panel/docker-compose.stack.yml:156` |
-| `FIRECRAWL_URL` / `SEARXNG_ENDPOINT` | `panel/.env.stack.example:75,76`；`panel/.env.stack.example:78`；`panel/docker-compose.stack.yml:109`；`panel/docker-compose.stack.yml:34` |
-| `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` | `panel/.env.stack.example:51`；`panel/.env.stack.example:53`；`panel/docker-compose.stack.yml:93`；`panel/docker-compose.stack.yml:95`；`panel/docker-compose.stack.yml:96`；`panel/docker-compose.stack.yml:97` |
-| `MINERU_URL` / `MINERU_API_KEY` | `panel/.env.stack.example:49`；`panel/.env.stack.example:50`；`panel/docker-compose.stack.yml:111`；`panel/docker-compose.stack.yml:112` |
+| `SM75_SINGLE_CONTAINER` / `SM75_PANEL_VERSION` / `SM75_DISABLE_BROWSER`（compose 默认 0 / v54 / 空） | `panel/.env.stack.example:15`；`panel/.env.stack.example:13`；`panel/.env.stack.example:107`；`panel/docker-compose.stack.yml:103`；`panel/docker-compose.stack.yml:105`；`panel/docker-compose.stack.yml:107` |
+| `FIRECRAWL_HOSTIP` / `FIRECRAWL_HOSTPORT` | `panel/.env.stack.example:41`；`panel/.env.stack.example:42`；`panel/docker-compose.stack.yml:156` |
+| `FIRECRAWL_URL` / `SEARXNG_ENDPOINT` | `panel/.env.stack.example:81`；`panel/.env.stack.example:83`；`panel/docker-compose.stack.yml:109`；`panel/docker-compose.stack.yml:34` |
+| `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` | `panel/.env.stack.example:56`；`panel/.env.stack.example:58`；`panel/docker-compose.stack.yml:93`；`panel/docker-compose.stack.yml:95`；`panel/docker-compose.stack.yml:96`；`panel/docker-compose.stack.yml:97` |
+| `MINERU_URL` / `MINERU_API_KEY` | `panel/.env.stack.example:54`；`panel/.env.stack.example:55`；`panel/docker-compose.stack.yml:111`；`panel/docker-compose.stack.yml:112` |
 | 搜索栈镜像默认 tag（Firecrawl/Playwright/nuq/SearXNG/redis/rabbitmq） | `panel/docker-compose.stack.yml:148`；`panel/docker-compose.stack.yml:184`；`panel/docker-compose.stack.yml:246`；`panel/docker-compose.stack.yml:269`；`panel/docker-compose.stack.yml:212`；`panel/docker-compose.stack.yml:227`；`panel/README-stack.md:253-258` |
 | 启动命令 / 仅起面板 / `--no-build --pull never` / 未选 search 时 `--no-deps` | `panel/README-stack.md:21-27`；`panel/scripts/README.md:27`；`panel/scripts/deploy-panel-stack-v1.sh:13` |
 | 配置校验 `config --services` 期望 10 行 | `panel/README-stack.md:199` |

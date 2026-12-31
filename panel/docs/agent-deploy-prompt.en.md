@@ -50,6 +50,16 @@ All entries must be OK; on any FAIL or missing file, stop and report (do not ski
 - docker compose -f panel/docker-compose.stack.yml ps: sm75-panel must be healthy; if search selected, searxng and firecrawl-api must be healthy; if bench selected, all 3 sm75-bench-* must be healthy
 - curl -fsS http://127.0.0.1:<port>/ must return page HTML (non-empty)
 - Never print values from .env
+- Headless verification (HTTP level; works without a desktop; never print/repeat the key value — the key goes to a temp file only and is removed afterwards; replace <port> with the real port, default 1615):
+  C=$(docker compose -f panel/docker-compose.stack.yml ps -q sm75-panel)
+  umask 077   # temp files are created 0600 (key/cookie)
+  docker exec "$C" cat /var/lib/gpustack/panel/key > /tmp/.sm75_key && chmod 600 /tmp/.sm75_key
+  python3 -c 'import json,sys; print(json.dumps({"token": open("/tmp/.sm75_key").read().strip()}))' > /tmp/.sm75_login.json && chmod 600 /tmp/.sm75_login.json
+  curl -sS -c /tmp/.sm75_cookie -H 'Content-Type: application/json' --data-binary @/tmp/.sm75_login.json -o /dev/null -w 'login_http=%{http_code}\n' http://127.0.0.1:<port>/console-api/login
+  curl -sS -b /tmp/.sm75_cookie -o /dev/null -w 'session_http=%{http_code}\n' http://127.0.0.1:<port>/console-api/session
+  curl -sS -b /tmp/.sm75_cookie -X POST -H 'Content-Type: application/json' --data '{}' -o /dev/null -w 'harness_start_http=%{http_code}\n' http://127.0.0.1:<port>/console-api/harness/start
+  rm -f /tmp/.sm75_key /tmp/.sm75_login.json /tmp/.sm75_cookie
+  Expect login_http=200, session_http=200, harness_start_http=200 (anonymous GET /console-api/session also returns 200).
 
 [Step 7 · Report to the user]
 - Panel URL: http://<host>:<port>/

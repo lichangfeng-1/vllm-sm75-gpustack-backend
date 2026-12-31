@@ -316,6 +316,47 @@ if [[ "$DRY_RUN" == false ]] && [[ "$NO_UP" == false ]]; then
   fi
 fi
 
+# —— 宿主端口占用预检（F4；提前提示冲突，不阻塞：同项目既有容器占用属正常，重新 up 会复用）——
+echo ""
+echo "[STEP 0/4] 端口占用预检..."
+port_in_use() { # $1=port
+  local port="$1"
+  case "$port" in ''|*[!0-9]*) return 1 ;; esac   # 非数字端口不进入正则
+  if command -v ss >/dev/null 2>&1; then
+    ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$" && return 0 || return 1
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -an 2>/dev/null | grep -Eq "[:.]${port}[[:space:]].*LISTENING" && return 0 || return 1
+  fi
+  return 1
+}
+port_holder() { # $1=port -> 容器名（best effort）
+  command -v docker >/dev/null 2>&1 || return 0
+  docker ps --format '{{.Names}}|{{.Ports}}' 2>/dev/null | awk -F'|' -v p=":${1}->" 'index($2,p){print $1; exit}'
+}
+check_host_port() { # $1=label $2=port $3=env_key
+  local label="$1" port="$2" key="$3" holder=""
+  if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
+    echo "  [WARN] 端口配置值非法（${label}）：'${port}' 不是 1-65535 的整数（请检查 .env 中 ${key}）"
+    echo "         WARN_PORT_INVALID key=${key}"
+    return 0
+  fi
+  if port_in_use "$port"; then
+    holder="$(port_holder "$port" || true)"
+    if [[ -n "$holder" ]]; then
+      echo "  [WARN] 宿主机端口 ${port}（${label}）已被占用（容器 ${holder}）：若为本项目既有容器则无碍（重建会自动释放）；若为其它服务，请改 .env 中 ${key}=<空闲端口> 或停用占用服务。"
+    else
+      echo "  [WARN] 宿主机端口 ${port}（${label}）已被占用：请改 .env 中 ${key}=<空闲端口>，或停用占用该端口的服务。"
+    fi
+    echo "         WARN_PORT_BUSY port=${port} key=${key}"
+  else
+    echo "  [OK] 端口 ${port}（${label}）空闲"
+  fi
+}
+check_host_port "面板 SM75_PANEL_PORT" "$(env_or_default "SM75_PANEL_PORT" "1615")" "SM75_PANEL_PORT"
+if [[ "$WANT_SEARCH" == true ]]; then
+  check_host_port "Firecrawl FIRECRAWL_HOSTPORT" "$(env_or_default "FIRECRAWL_HOSTPORT" "3002")" "FIRECRAWL_HOSTPORT"
+fi
+
 # —— 处理 .env 文件 ——
 BACKUP_FILE=""
 if [[ -f "$ENV_FILE" ]]; then

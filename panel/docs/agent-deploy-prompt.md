@@ -50,6 +50,16 @@
 - docker compose -f panel/docker-compose.stack.yml ps：sm75-panel 必须 healthy；若选了 search，searxng 与 firecrawl-api 必须 healthy；若选了 bench，3 个 sm75-bench-* 必须 healthy
 - curl -fsS http://127.0.0.1:<端口>/ 应返回页面 HTML（非空）
 - 不要打开或打印 .env 里的密钥值
+- 无浏览器验收（HTTP 级；无桌面环境也适用；不得打印/复述密钥值，密钥只写临时文件并用完即删；替换 <端口> 为实际端口，默认 1615）：
+  C=$(docker compose -f panel/docker-compose.stack.yml ps -q sm75-panel)
+  umask 077   # 临时文件创建即 600（key/cookie）
+  docker exec "$C" cat /var/lib/gpustack/panel/key > /tmp/.sm75_key && chmod 600 /tmp/.sm75_key
+  python3 -c 'import json,sys; print(json.dumps({"token": open("/tmp/.sm75_key").read().strip()}))' > /tmp/.sm75_login.json && chmod 600 /tmp/.sm75_login.json
+  curl -sS -c /tmp/.sm75_cookie -H 'Content-Type: application/json' --data-binary @/tmp/.sm75_login.json -o /dev/null -w 'login_http=%{http_code}\n' http://127.0.0.1:<端口>/console-api/login
+  curl -sS -b /tmp/.sm75_cookie -o /dev/null -w 'session_http=%{http_code}\n' http://127.0.0.1:<端口>/console-api/session
+  curl -sS -b /tmp/.sm75_cookie -X POST -H 'Content-Type: application/json' --data '{}' -o /dev/null -w 'harness_start_http=%{http_code}\n' http://127.0.0.1:<端口>/console-api/harness/start
+  rm -f /tmp/.sm75_key /tmp/.sm75_login.json /tmp/.sm75_cookie
+  期望 login_http=200、session_http=200、harness_start_http=200（匿名 GET /console-api/session 亦 200）
 
 【第 7 步 · 汇报给用户】
 - 面板 URL：http://<本机地址>:<端口>/
