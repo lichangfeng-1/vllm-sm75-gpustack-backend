@@ -3,10 +3,10 @@
 # public GitHub Release, verify sha256, docker load and assert the expected image tags.
 # No build needed, no credentials needed.
 #
-# Release assets (default tag panel-v54):
+# Release assets (default tag panel-v58):
 #   ASSETS-SHA256SUMS-v1.txt
-#   sm75-search-stack-v54.tar.gz.part-aa|ab|... (default --format gz; split -b 1900M)
-#   sm75-search-stack-v54.tar.part-aa|...       (only if --format raw)
+#   sm75-search-stack-v58.tar.gz.part-aa|ab|... (default --format gz; split -b 1900M)
+#   sm75-search-stack-v58.tar.part-aa|...       (only if --format raw)
 #
 # Usage: panel/scripts/load-search-stack-v1.sh [options]
 #   --dry-run         print URLs/targets/expected tags only; download nothing
@@ -31,7 +31,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-panel-v54}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v58}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 SUMS_FILE=""
 FORMAT="gz"
@@ -119,11 +119,11 @@ if [ -n "$PART_GLOB" ]; then
   done < <(cd "$ASSETS_DIR" 2>/dev/null && ls -1 $PART_GLOB 2>/dev/null | sort || true)
 elif [ -n "$SUMS_FILE" ]; then
   if [ "$FORMAT" = "gz" ]; then
-    re='^sm75-search-stack-v54[.]tar[.]gz[.]part-'
-    single_re='^sm75-search-stack-v54[.]tar[.]gz$'
+    re='^sm75-search-stack-v58[.]tar[.]gz[.]part-'
+    single_re='^sm75-search-stack-v58[.]tar[.]gz$'
   else
-    re='^sm75-search-stack-v54[.]tar[.]part-'
-    single_re='^sm75-search-stack-v54[.]tar$'
+    re='^sm75-search-stack-v58[.]tar[.]part-'
+    single_re='^sm75-search-stack-v58[.]tar$'
   fi
   while IFS= read -r f; do
     [ -n "$f" ] && parts+=("$f")
@@ -137,17 +137,17 @@ fi
 
 if [ "${#parts[@]}" -eq 0 ]; then
   if [ "$DRY_RUN" = 1 ]; then
-    echo "GET $RELEASE_URL/sm75-search-stack-v54.tar.gz.part-* -> $ASSETS_DIR/"
+    echo "GET $RELEASE_URL/sm75-search-stack-v58.tar.gz.part-* -> $ASSETS_DIR/"
     echo "LOAD cat parts | $([ "$FORMAT" = gz ] && echo 'gzip -dc | ')docker load"
     echo "ASSERT tags: ${EXPECTED_TAGS[*]}"
     echo "SEARCH_LOAD_DRY_RUN_OK format=$FORMAT"
     exit 0
   fi
   [ -n "$SUMS_FILE" ] || fail 2 "sums_file_missing"
-  fail 2 "no_search_parts_in_sums (looked for sm75-search-stack-v54.tar part entries)"
+  fail 2 "no_search_parts_in_sums (looked for sm75-search-stack-v58.tar part entries)"
 fi
 
-filtered_sums="$ASSETS_DIR/.sm75-search-stack-v54.sha256"
+filtered_sums="$ASSETS_DIR/.sm75-search-stack-v58.sha256"
 mkdir -p "$ASSETS_DIR"
 : > "$filtered_sums.tmp"
 for name in "${parts[@]}"; do
@@ -183,7 +183,7 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 mv "$filtered_sums.tmp" "$filtered_sums"
-( cd "$ASSETS_DIR" && sha256sum -c .sm75-search-stack-v54.sha256 >/dev/null ) || fail 3 "search_parts_sha_mismatch"
+( cd "$ASSETS_DIR" && sha256sum -c .sm75-search-stack-v58.sha256 >/dev/null ) || fail 3 "search_parts_sha_mismatch"
 echo "SEARCH_VERIFY_OK parts=${#parts[@]}"
 
 if [ "$VERIFY_ONLY" = 1 ]; then

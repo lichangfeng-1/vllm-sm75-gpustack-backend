@@ -6,7 +6,7 @@ An 8×Tesla T10 (SM75) inference stack plus a standalone panel. The repository r
 
 | Folder | What it is | When to fetch it | Entry docs |
 |---|---|---|---|
-| [`panel/`](panel/README.md) | Standalone panel (`sm75-panel:v54`): console/workbench/monitoring/plugins, search-stack orchestration (Firecrawl + SearXNG), BenchLocal verifiers, probe source, build/deploy scripts | Deploy the panel; connect engine monitoring; need probe/deploy scripts | [panel/README.md](panel/README.md) · [From-zero guide](panel/docs/panel-deploy-from-zero.en.md) · [中文](panel/docs/panel-deploy-from-zero.md) · [agent prompt](panel/docs/agent-deploy-prompt.en.md) |
+| [`panel/`](panel/README.md) | Standalone panel (`sm75-panel:v58`): console/workbench/monitoring/plugins, search-stack orchestration (Firecrawl + SearXNG), BenchLocal verifiers, probe source, build/deploy scripts | Deploy the panel; connect engine monitoring; need probe/deploy scripts | [panel/README.md](panel/README.md) · [From-zero guide](panel/docs/panel-deploy-from-zero.en.md) · [中文](panel/docs/panel-deploy-from-zero.md) · [agent prompt](panel/docs/agent-deploy-prompt.en.md) |
 | [`rt/`](rt/README.md) | Pure-RT engine line (upstream fishensw/VLLM-SM75 v0.2.1): probe thin-layer image `vllm-sm75-rt:v0.2.1-clean-probe-r6c`, probe source copy, backend card copy, row env summary, historical release notes | Use the Pure-RT engine (TP8 + EP4 + DCP4) + probe | [rt/README.md](rt/README.md) |
 | [`sm75/`](sm75/README.md) | SM75 vLLM mainline (0.35 base chain): whitelist builder `build-gpustack.py` + build inputs + `bake/` panel-input snapshot, row args/env paste blocks and guard | Build or use the SM75 vLLM merged image (`vllm-sm75-gpustack:*`); rebuild the panel layer | [sm75/README.md](sm75/README.md) |
 
@@ -14,8 +14,8 @@ An 8×Tesla T10 (SM75) inference stack plus a standalone panel. The repository r
 
 | Goal | Folders | Notes |
 |---|---|---|
-| Panel only (1 container) | `panel/` | Release `panel-v54` panel image part; `--panel-only` |
-| Panel + search stack (7 containers, recommended default) | `panel/` | Release `panel-v54` panel part + search-stack 6-image bundle (**0 public pulls**) |
+| Panel only (1 container) | `panel/` | Release `panel-v58` panel image part; `--panel-only` |
+| Panel + search stack (7 containers, recommended default) | `panel/` | Release `panel-v58` panel part + search-stack 6-image bundle (**0 public pulls**) |
 | Panel + search + BenchLocal (10 containers) | `panel/` | Also needs the BenchLocal verifier image `sm75-bench:20261228-v1` (~4.1 GB, not on a public registry) |
 | RT engine + panel | `panel/` + `rt/` | Probe thin-layer image drives the engine row; panel shows monitoring |
 | SM75 mainline engine + panel | `panel/` + `sm75/` | The SM75 merged image carries a panel layer entry; standalone panel runs separately |
@@ -24,24 +24,24 @@ An 8×Tesla T10 (SM75) inference stack plus a standalone panel. The repository r
 ## Get the code
 
 ```bash
-# Full repo (all three folders); release tag is panel-v54
+# Full repo (all three folders); release tag is panel-v58
 git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
-cd vllm-sm75-gpustack-backend && git checkout panel-v54
+cd vllm-sm75-gpustack-backend && git checkout panel-v58
 
 # Only some folders (sparse-checkout; good networks only)
 #   Note: panel/ is ~15,029 files / ~284 MB; on a weak link (~35 KB/s) a test did not finish in 600 s — use the deploy bundle below there.
 git clone --filter=blob:none --sparse https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git
 cd vllm-sm75-gpustack-backend
 git sparse-checkout set panel rt     # or "panel", "panel sm75"
-git checkout panel-v54
+git checkout panel-v58
 
-# Weak network / no git: grab the deploy bundle (panel-v54-deploy-bundle.tar.gz, 1.4 MB, 58 files, unpacks to panel/)
-BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54
-curl -fLO $BASE/panel-v54-deploy-bundle.tar.gz && tar -xzf panel-v54-deploy-bundle.tar.gz
+# Weak network / no git: grab the deploy bundle (panel-v58-deploy-bundle.tar.gz, 1.4 MB, 58 files, unpacks to panel/)
+BASE=https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v58
+curl -fLO $BASE/panel-v58-deploy-bundle.tar.gz && tar -xzf panel-v58-deploy-bundle.tar.gz
 # Large parts download/resume and the minimum/full verification table: see panel/docs/panel-deploy-from-zero.en.md §3
 ```
 
-- Panel deployment also ships a **deploy bundle asset** `panel-v54-deploy-bundle.tar.gz` (panel/ deploy essentials plus `panel/vendor/README.md` and `panel/offline/README.md`; **weak-network choice**, 1.4 MB) and other Release `panel-v54` assets — see [panel/README.md](panel/README.md) and [from-zero guide §3/§12](panel/docs/panel-deploy-from-zero.en.md) (weak-network downloads, resume and minimum/full check table).
+- Panel deployment also ships a **deploy bundle asset** `panel-v58-deploy-bundle.tar.gz` (panel/ deploy essentials plus `panel/vendor/README.md` and `panel/offline/README.md`; **weak-network choice**, 1.4 MB) and other Release `panel-v58` assets — see [panel/README.md](panel/README.md) and [from-zero guide §3/§12](panel/docs/panel-deploy-from-zero.en.md) (weak-network downloads, resume and minimum/full check table).
 - Engine release notes: SM75 line [sm75/releases/](sm75/releases/) · RT line [rt/releases/](rt/releases/).
 - **Public pull lists**: see each folder README — [panel](panel/README.md) · [rt](rt/README.md) · [sm75](sm75/README.md). Default panel deployment (panel+search) needs **0 public pulls**; RT with the prebuilt probe thin-layer image needs **0 public pulls**; SM75 self-build needs the public base `vllm/vllm-openai:v0.35.0` (~36.4 GB) and a node image.
 
@@ -49,7 +49,7 @@ curl -fLO $BASE/panel-v54-deploy-bundle.tar.gz && tar -xzf panel-v54-deploy-bund
 
 | Area | Readings (mean, tok/s) | Config / date | Details |
 |---|---|---|---|
-| Standalone panel | `sm75-panel:v54` (`sha256:e574058b…`, 14 layers; reference Size 4,925,378,413 B, Docker 29 containerd may report 4,925,357,933 — Image Id is authoritative) | 2026-12-31 | [panel/README.md](panel/README.md) |
+| Standalone panel | `sm75-panel:v58` (`sha256:00c5d753…`, 14 layers; reference Size 4,992,705,471 B, Docker 29's containerd store may report a compressed Size — Image Id is authoritative) | 2026-12-31 | [panel/README.md](panel/README.md) |
 | SM75 vLLM mainline prefill | 1c 6322.55 / 4c 6935.18; 131072 tier 1c 6499.65 / 4c 6564.16 | DF2 production profile; llm_speedtest v3.5, output 1024, 8×T10 | [sm75/docs/perf.md](sm75/docs/perf.md) |
 | RT line (historical) | 1c mean prefill 6,916.28 / output 97.97 | v0.2.0.0 chain, 8×T10, panel 9 tiers, 512→131072; v0.2.1 not re-measured | [rt/README.md](rt/README.md) §4 |
 
@@ -57,7 +57,7 @@ curl -fLO $BASE/panel-v54-deploy-bundle.tar.gz && tar -xzf panel-v54-deploy-bund
 
 ## Highlights
 
-- **Standalone panel (panel/)**: decoupled from engines (`sm75-panel:v54` container); works without an engine (workbench/settings/monitoring; honest empty-state copy); component-based one-shot deploy (panel/search/bench); optional `SM75_DISABLE_BROWSER`; search-stack and BenchLocal verifier orchestration; probe source and deploy scripts in-folder; from-zero guide + AI-agent deployment prompt.
+- **Standalone panel (panel/)**: decoupled from engines (`sm75-panel:v58` container); works without an engine (workbench/settings/monitoring; honest empty-state copy); component-based one-shot deploy (panel/search/bench); optional `SM75_DISABLE_BROWSER`; search-stack and BenchLocal verifier orchestration; probe source and deploy scripts in-folder; from-zero guide + AI-agent deployment prompt.
 - **Probe thin layer (image described in rt/)**: 17 host keys in frames, `engine.startup` whitelist, interval clamp [0.5, 4] s, P8 throttle chain (`nvidia-pstated`), works without curl in the engine container.
 - **SM75 vLLM mainline (sm75/)**: 0.35 base-chain whitelist build (`build-gpustack.py`), in-image gate (`gate-post-build.py`), engine patch chain and gated package in-folder; `bake/` is the panel-input snapshot (v54).
 - **Reproducible**: image Ids and Release asset sha256 are all pinned; scripts fail closed.

@@ -1,17 +1,17 @@
-# AI Agent Deployment Prompt · Standalone Panel panel-v54
+# AI Agent Deployment Prompt · Standalone Panel panel-v58
 
 > **How to use**: copy the whole "Copyable prompt" block below into your AI agent (it needs terminal access). The agent checks the environment read-only first, confirms key choices with you, then downloads/verifies assets, loads images, deploys and verifies health — and never prints any secret value.
-> A single-file copy is also attached to the Release as `agent-deploy-prompt-v54.md`. Chinese original: [agent-deploy-prompt.md](agent-deploy-prompt.md).
+> A single-file copy is also attached to the Release as `agent-deploy-prompt-v58.md`. Chinese original: [agent-deploy-prompt.md](agent-deploy-prompt.md).
 
 ## Copyable prompt
 
 ```text
-You are a deployment engineer. Deploy the SM75 standalone panel release panel-v54 (image sm75-panel:v54) on this Linux host, using the scripts in this repo's panel/ folder and the GitHub Release "panel-v54" assets. Follow the steps below strictly; stop and report honestly on any failure. Never skip verification and never substitute unapproved images or workarounds.
+You are a deployment engineer. Deploy the SM75 standalone panel release panel-v58 (image sm75-panel:v58) on this Linux host, using the scripts in this repo's panel/ folder and the GitHub Release "panel-v58" assets. Follow the steps below strictly; stop and report honestly on any failure. Never skip verification and never substitute unapproved images or workarounds.
 
 [Step 0 · Read-only environment check (do this first, change nothing)]
 - Confirm architecture/OS: uname -m (must be x86_64), uname -a
 - Confirm Docker and Compose: docker version, docker compose version (Docker 29.x + docker compose plugin required)
-- Confirm disk space: df -h (recommend >= 8 GB free: parts ~2.7 GB + images ~4.6 GB)
+- Confirm disk space: df -h (recommend >= 9 GB free: parts ~2.7 GB + images ~4.65 GB)
 - Confirm port/project conflicts: ss -ltn for port 1615 (or your chosen port); docker compose ls for an existing project named sm75-stack; docker network ls | grep sm75-bench-verifiers for the external network
 - Summarize the findings in a few lines; if there are conflicts, do not act yet — confirm with the user in Step 1
 
@@ -23,19 +23,19 @@ You are a deployment engineer. Deploy the SM75 standalone panel release panel-v5
 - On name/port conflicts: whether to use a custom compose project name -p <name> (never overwrite an existing project)
 
 [Step 2 · Get the files]
-- If the repo is not cloned yet: git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git && cd vllm-sm75-gpustack-backend && git checkout panel-v54
-- Deploy bundle only: download panel-v54-deploy-bundle.tar.gz and ASSETS-SHA256SUMS-v1.txt from Release panel-v54, verify, and unpack into the target directory (it contains panel/)
+- If the repo is not cloned yet: git -c core.autocrlf=false clone https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend.git && cd vllm-sm75-gpustack-backend && git checkout panel-v58
+- Deploy bundle only: download panel-v58-deploy-bundle.tar.gz and ASSETS-SHA256SUMS-v1.txt from Release panel-v58, verify, and unpack into the target directory (it contains panel/)
 
 [Step 3 · Download and verify assets (mandatory, fail closed)]
-Into <repo>/panel/.panel-assets/ (URL prefix https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54/):
+Into <repo>/panel/.panel-assets/ (URL prefix https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v58/):
 - ASSETS-SHA256SUMS-v1.txt
-- sm75-panel-v54.tar.gz.part-aa (panel image part, 1.43 GB)
-- If search is selected: sm75-search-stack-v54.tar.gz.part-aa (search-stack 6-image bundle, 1.25 GB)
+- sm75-panel-v58.tar.gz.part-aa (panel image part, 1.46 GB)
+- If search is selected: sm75-search-stack-v58.tar.gz.part-aa (search-stack 6-image bundle, 1.25 GB)
 Then run: cd panel/.panel-assets && sha256sum -c ASSETS-SHA256SUMS-v1.txt --ignore-missing
 All entries must be OK; on any FAIL or missing file, stop and report (do not skip, do not switch mirrors silently).
 
 [Step 4 · Load images]
-- bash panel/scripts/load-panel-image-v1.sh      -> expect PANEL_VERIFY_OK and PANEL_LOAD_OK id=sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97
+- bash panel/scripts/load-panel-image-v1.sh      -> expect PANEL_VERIFY_OK and PANEL_LOAD_OK id=sha256:00c5d75364e4e2c22242d64ea394d4088614fe6029551407b0a7d36922b2f29b
 - If search selected: bash panel/scripts/load-search-stack-v1.sh -> expect SEARCH_VERIFY_OK and SEARCH_LOAD_OK images=6
 - If bench selected: make sure the image sm75-bench:20261228-v1 (~4.1 GB, not on a public registry) exists locally; if not, stop and tell the user to obtain the offline tar and docker load it, or drop bench
 

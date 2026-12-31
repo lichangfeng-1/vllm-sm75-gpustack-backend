@@ -11,7 +11,7 @@ Pure-RT 引擎线（现役上游 **v0.2.1**）与独立面板栈接入形态。�
 | 探针源码 | `probe/`（`probe_core.py`、`sm75_engine_probe.py`、`deploy/deploy-probe.sh`；P8 件在 `probe/p8/`）；字段与部署见 probe/README.md |
 | 推荐硬件 | 8×Tesla T10 16 GiB（TP8＋EP4＋DCP4 部署形态；历史实测记录见 §四） |
 | 后端注册 | 字段形态见 gpustack/backend-version-card-v1.md（版本名带 `-custom`，镜像名写完整 tag，入口由后端版本键显式给出） |
-| 面板 | 独立面板容器 `sm75-panel:v54`（`sha256:e574058b36db…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准），与引擎分离部署；默认端口 1615（取 env）；面板栈为独立组件（可选；整仓 `panel/` 目录，见其 README） |
+| 面板 | 独立面板容器 `sm75-panel:v58`（`sha256:00c5d75364e4…`，14 层；参考 Size 4,992,705,471 B，Docker 29 的 containerd 镜像存储可能报压缩后的 Size，以 Id 为准），与引擎分离部署；默认端口 1615（取 env）；面板栈为独立组件（可选；整仓 `panel/` 目录，见其 README） |
 
 ## 二、关键环境变量（面板栈与探针）
 
@@ -69,7 +69,7 @@ Pure-RT 引擎线（现役上游 **v0.2.1**）与独立面板栈接入形态。�
 | 探针薄层镜像（已构好，推荐直接用） | `vllm-sm75-rt:v0.2.1-clean-probe-r6c` | 约 2.16 GB | 部署 RT 模型行（主路径） | 本仓 Release 引擎包资产（不公开 registry）；用已构好的镜像时 **0 公开拉取** |
 | 上游引擎基础镜像（仅自建探针薄层时） | `vllm-sm75:v0.1.8`（上游 `rt/docker/Dockerfile.rt-standard` 的 `AOT_BASE_IMAGE`） | 上游发布体积 | 按上游配方自建 RT 标准镜像时 | 上游 `fishensw/VLLM-SM75` 发布/构建产物（按上游 README） |
 | 自建基座（按上游配方） | `rust:1.87-slim-bookworm`、`ubuntu:24.04` | 数百 MB | 自建 RT 标准镜像时 | 公开 Docker Hub；另需 GitHub release 资产 `nvidia-pstated v1.0.9` 二进制 |
-| 面板栈（可选） | `sm75-panel:v54` ＋搜索栈 6 镜像 | 见整仓 `panel/README.md` | 接面板监控/工作台时 | 仓库 `panel/` 的 Release `panel-v54` 资产（自带，0 公开拉取）；仅拉 rt/ 时无需 |
+| 面板栈（可选） | `sm75-panel:v58` ＋搜索栈 6 镜像 | 见整仓 `panel/README.md` | 接面板监控/工作台时 | 仓库 `panel/` 的 Release `panel-v58` 资产（自带，0 公开拉取）；仅拉 rt/ 时无需 |
 | 探针 overlay 目标镜像 | 任意可叠加的引擎镜像 | — | 仅探针 overlay 模式 | 目标引擎镜像本身（公共或自有） |
 
 > 上表"上游自建基座"按上游 `fishensw/VLLM-SM75` v0.2.1 README 的 `Dockerfile.rt-standard` 默认值解读；实际以你所 pin 的上游 commit 的 Dockerfile 为准。用已构好的薄层镜像 `vllm-sm75-rt:v0.2.1-clean-probe-r6c` 时不需要拉取上述任何公开基座。

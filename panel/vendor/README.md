@@ -10,18 +10,18 @@
 
 | 件（放置路径） | 字节 | sha256 | 来源 | 获取 |
 |---|---:|---|---|---|
-| `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` | 234,022,569 | `0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce` | **Release 资产**（`panel-v54`） | 见下方「harness 资产（改名）」。或按 `harness/package.json`＋`harness/package-lock.json` 在 `node:24-bookworm-slim` 内 `npm ci --omit=dev` 后按 `harness/REBUILD.md` 打包 |
+| `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` | 234,022,569 | `0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce` | **Release 资产**（`panel-v58`） | 见下方「harness 资产（改名）」。或按 `harness/package.json`＋`harness/package-lock.json` 在 `node:24-bookworm-slim` 内 `npm ci --omit=dev` 后按 `harness/REBUILD.md` 打包 |
 | `python/duckdb-1.5.6-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl` | 21,575,132 | `19c5e485e59613b8878d1670bcaa7a010f53c5a4da5ae8e08863e5e529ca6182` | **随仓**（附外部源重建） | 已在本仓；自行重建/校验参考见下方「duckdb 轮子」 |
 
 `harness/package.json` 与 `harness/package-lock.json` 随仓提供（依赖树定义，738 条 resolved）。
 
 ### harness 资产（改名）
 
-Release `panel-v54` 的资产名是 `vendor-harness-0.3.0-rc.4.tar.gz`，放置名是 `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`（**字节相同 234,022,569 B，sha `0cd7fb6d…`**）。手工获取：
+Release `panel-v58` 的资产名是 `vendor-harness-0.3.0-rc.4.tar.gz`，放置名是 `harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz`（**字节相同 234,022,569 B，sha `0cd7fb6d…`**）。手工获取：
 
 ```sh
 curl -fL -o panel/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz \
-  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v54/vendor-harness-0.3.0-rc.4.tar.gz
+  https://github.com/lichangfeng-1/vllm-sm75-gpustack-backend/releases/download/panel-v58/vendor-harness-0.3.0-rc.4.tar.gz
 ```
 
 `panel/scripts/prefetch-panel-assets-v1.sh` 已自动完成上述下载、改名、sha 校验与解包到构建上下文 `harness/`。

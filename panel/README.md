@@ -1,16 +1,16 @@
-# panel/ — 独立面板（sm75-panel:v54 · 自包含目录）
+# panel/ — 独立面板（sm75-panel:v58 · 自包含目录）
 
 SM75 面板独立版：**部署不依赖本仓其它目录的代码/脚本**（只拉 `panel/` 即可部署；文档中提及其它引擎目录处为可选纯文本提示，整仓克隆时可见）。面板是独立容器（不随引擎镜像合并），不接引擎也能用（工作台/设置/监控；无引擎时如实显示"无引擎上报"）。
 
-- 版本：`sm75-panel:v54` — Image Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`，参考 Size `4,925,378,413` B（14 层；Docker 29 containerd 实测可能 `4,925,357,933`，仅参考，以 Image Id 为准）
-- Release：`panel-v54`（资产清单见 `docs/panel-deploy-from-zero.md` §十二）
+- 版本：`sm75-panel:v58` — Image Id `sha256:00c5d75364e4e2c22242d64ea394d4088614fe6029551407b0a7d36922b2f29b`，参考 Size `4,992,705,471` B（14 层；Docker 29 的 containerd 镜像存储可能报压缩后的 Size，仅参考，以 Image Id 为准）
+- Release：`panel-v58`（资产清单见 `docs/panel-deploy-from-zero.md` §十二）
 
-> 部署包（Release 资产 `panel-v54-deploy-bundle.tar.gz`，1.4 MB，弱网首选）：含本目录部署必需件（`docker-compose.stack.yml`、`.env.stack.example`、`scripts/`、`searxng/` 配置、`docs/`、`probe/`、`README*.md`、`assets/panel-*.png`、`vendor/README.md`、`offline/README.md`）；包内指向仓库根 `README.md`/`NOTICE.md` 或 `sm75/`、`rt/` 的链接指向整仓（部署包不含根文件与其它目录），属预期。**部署包不含 `vendor/` 源码构建树**（`firecrawl`、`searxng` 源树仅整仓有）：compose 一律用镜像（`--no-build --pull never`），勿触发 build。弱网下载/断点续传/最少件校验对照见 `docs/panel-deploy-from-zero.md` §三。
+> 部署包（Release 资产 `panel-v58-deploy-bundle.tar.gz`，1.4 MB，弱网首选）：含本目录部署必需件（`docker-compose.stack.yml`、`.env.stack.example`、`scripts/`、`searxng/` 配置、`docs/`、`probe/`、`README*.md`、`assets/panel-*.png`、`vendor/README.md`、`offline/README.md`）；包内指向仓库根 `README.md`/`NOTICE.md` 或 `sm75/`、`rt/` 的链接指向整仓（部署包不含根文件与其它目录），属预期。**部署包不含 `vendor/` 源码构建树**（`firecrawl`、`searxng` 源树仅整仓有）：compose 一律用镜像（`--no-build --pull never`），勿触发 build。弱网下载/断点续传/最少件校验对照见 `docs/panel-deploy-from-zero.md` §三。
 
 ## 快速开始（3 步）
 
 ```bash
-# 1) 载入镜像（自动下载 Release panel-v54 资产 → sha256 校验 → docker load → 断言）
+# 1) 载入镜像（自动下载 Release panel-v58 资产 → sha256 校验 → docker load → 断言）
 bash panel/scripts/load-panel-image-v1.sh      # 面板镜像（Id 断言）
 bash panel/scripts/load-search-stack-v1.sh     # 搜索栈 6 镜像（只起面板可跳过）
 
@@ -48,7 +48,7 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 | 组件 | 服务（容器数） | 所需镜像 |
 |---|---|---|
-| `panel` | `sm75-panel`（1） | `sm75-panel:v54` |
+| `panel` | `sm75-panel`（1） | `sm75-panel:v58` |
 | `search` | `firecrawl-api` `firecrawl-playwright` `firecrawl-redis` `firecrawl-rabbitmq` `firecrawl-postgres` `searxng`（6） | 搜索栈 6 镜像 |
 | `bench` | `sm75-bench-bugfind` `sm75-bench-cli` `sm75-bench-hermes`（3） | `sm75-bench:20261228-v1` |
 
@@ -57,23 +57,24 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 ## 公开拉取镜像清单
 
-| 镜像 / 物料 | tag / 版本 | 大小 | 何时需要 | Release `panel-v54` 是否自带 | 公开来源 / 替代 |
+| 镜像 / 物料 | tag / 版本 | 大小 | 何时需要 | Release `panel-v58` 是否自带 | 公开来源 / 替代 |
 |---|---|---|---|---|---|
-| 面板镜像分卷 | `sm75-panel:v54` | 1.43 GB（解压约 4.6 GB） | 默认部署（panel 组件） | 是（`sm75-panel-v54.tar.gz.part-aa`） | —（Release 自带） |
-| 搜索栈 6 镜像包 | firecrawl / playwright / nuq-postgres / searxng / redis:alpine / rabbitmq:3-management | 1.25 GB | 需搜索栈（默认 panel+search） | 是（`sm75-search-stack-v54.tar.gz.part-aa`） | —（Release 自带） |
+| 面板镜像分卷 | `sm75-panel:v58` | 1.46 GB（解压约 4.65 GB） | 默认部署（panel 组件） | 是（`sm75-panel-v58.tar.gz.part-aa`） | —（Release 自带） |
+| 搜索栈 6 镜像包 | firecrawl / playwright / nuq-postgres / searxng / redis:alpine / rabbitmq:3-management | 1.25 GB | 需搜索栈（默认 panel+search） | 是（`sm75-search-stack-v58.tar.gz.part-aa`） | —（Release 自带） |
 | BenchLocal 验证器镜像 | `sm75-bench:20261228-v1` | 约 4.1 GB | 可选（`bench` 组件；需 `SM75_EXTENSIONS` 加 `benchlocal`） | 否 | **非公开 registry**：向提供方获取离线 tar 后 `docker load`，或 `SM75_BENCH_IMAGE` 指向本地等效镜像 |
 | 自建面板基础镜像（路线 B2） | `docker.m.daocloud.io/library/node:24-bookworm-slim`（或 `node:24-bookworm-slim`） | ~200 MB | 自建面板镜像时 | 否 | Docker Hub / daocloud 镜像源；另需 apt/pip/npm 外网 |
-| 自建面板构建件（路线 B2） | `vendor-lo26-v54.tar.zst`、`vendor-ipsenav-v54.tar.zst`、`vendor-harness-0.3.0-rc.4.tar.gz` | 284 MB / 252 MB / 234 MB | 自建面板镜像时 | 是（Release 资产） | —（Release 自带） |
+| 自建面板构建件（路线 B2） | `vendor-lo26-v58.tar.zst`、`vendor-ipsenav-v58.tar.zst`、`vendor-harness-0.3.0-rc.4.tar.gz` | 284 MB / 252 MB / 234 MB | 自建面板镜像时 | 是（Release 资产） | —（Release 自带） |
 | 探针 overlay 目标引擎基础镜像 | 例 `vllm/vllm-openai:v0.35.0` | 约 36.4 GB | 可选（探针 overlay 构建时） | 否 | 公开 Docker Hub；只做 sidecar / 接已有引擎则无需拉取 |
 
 > 默认部署（panel+search）**0 公开拉取**（本 Release 资产即可离线起栈）。
 
 ## 版本与指纹（摘要）
 
-- `sm75-panel:v54`：Id `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`；参考 Size `4,925,378,413` B（Docker 29 containerd 实测可能 `4,925,357,933`；仅参考），14 层。
+- `sm75-panel:v58`：Id `sha256:00c5d75364e4e2c22242d64ea394d4088614fe6029551407b0a7d36922b2f29b`；参考 Size `4,992,705,471` B（Docker 29 的 containerd 镜像存储可能报压缩后的 Size；仅参考），14 层。
 - 加载脚本只断言 Image Id（Docker 29 的 containerd 镜像存储可能报压缩后的 Size，仅打印参考）。
-- 离线等价 `sm75-panel:v54-offline` **尚未构建**（历史 `sm75-panel:v20-offline` 保留，见 `offline/README.md`）。
-- 自建（路线 B2）：`bash panel/scripts/prefetch-panel-assets-v1.sh` → `docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v54 panel/.panel-build-ctx`。
+- 离线等价 `sm75-panel:v58-offline` **尚未构建**（历史 `sm75-panel:v20-offline` 保留，见 `offline/README.md`）。
+- 自建（路线 B2，产物本地标签 `sm75-panel:v54-src`，**勿占用 `sm75-panel:v58`**）：`bash panel/scripts/prefetch-panel-assets-v1.sh` → `docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v54-src panel/.panel-build-ctx`（要用自建镜像部署，在 `.env` 设 `SM75_PANEL_IMAGE=sm75-panel:v54-src`）。
+- 源树基线：本 Release 预构建镜像 `sm75-panel:v58` 由项目方构建并钉定 Image Id；本仓 `panel/` 源树为公开基线（`Dockerfile.sm75-panel` 头注 `sm75-panel:v54`）——路线 B2 按该源树构建的镜像（本地标签 `sm75-panel:v54-src`，勿占用 `sm75-panel:v58`）与 `sm75-panel:v58` 不等价（需要 v58 请走路线 B1：载入本 Release 镜像分卷）。
 - 升级/回退：改 `.env` 的 `SM75_PANEL_IMAGE`（旧 tag 保留不删）后 `docker compose -f panel/docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`。
 
 ## 文档索引

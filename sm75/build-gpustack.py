@@ -36,7 +36,7 @@ BAKE = HERE / "bake"
 # them as DEFERRED; a real build refuses to continue without them.
 EXTERNAL_RELEASE_ASSETS = {
     "vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz":
-        "Release panel-v54 asset vendor-harness-0.3.0-rc.4.tar.gz (sha256 0cd7fb6d…); "
+        "Release panel-v58 asset vendor-harness-0.3.0-rc.4.tar.gz (sha256 0cd7fb6d…); "
         "place it as sm75/bake/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz "
         "(see sm75/bake/vendor/README.md; same file also bundled by the panel deploy scripts)",
 }

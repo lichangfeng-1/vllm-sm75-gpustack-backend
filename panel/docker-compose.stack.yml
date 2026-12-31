@@ -7,8 +7,8 @@
 #   - 凭据一律 ${VAR:?...} 强制从 .env 注入
 # 离线构建：build.context 指向 ./vendor/...（由离线预取流程提供源码树）；
 #   基础镜像 digest 由预取阶段锁定并写入 SHA256SUMS.txt，本文件只写来源标签。
-# 搜索栈 6 镜像（firecrawl-api/playwright/redis/rabbitmq/postgres/searxng）由 Release panel-v54 的搜索包
-#   sm75-search-stack-v54.tar.gz.part-* 经 scripts/load-search-stack-v1.sh 载入（也可备 ./vendor/{firecrawl,searxng} 自建）。
+# 搜索栈 6 镜像（firecrawl-api/playwright/redis/rabbitmq/postgres/searxng）由 Release panel-v58 的搜索包
+#   sm75-search-stack-v58.tar.gz.part-* 经 scripts/load-search-stack-v1.sh 载入（也可备 ./vendor/{firecrawl,searxng} 自建）。
 # BenchLocal 验证器×3 共用镜像 sm75-bench:20261228-v1（约 4.1 GB；非公开 registry，获取方式见 README-stack.md）；
 #   仅内网 expose，不发布宿主端口；不需要 BenchLocal 时可不选 bench 组件（deploy 脚本默认 panel+search）。
 name: sm75-stack
@@ -78,7 +78,7 @@ x-bench-defaults: &bench-defaults
 
 services:
   sm75-panel:
-    image: ${SM75_PANEL_IMAGE:-sm75-panel:v54}
+    image: ${SM75_PANEL_IMAGE:-sm75-panel:v58}
     restart: unless-stopped
     # v29+：ipsenav-browser 内置 Chromium 需要非默认 seccomp（生产 2026-12-28 起）
     security_opt:
@@ -102,7 +102,7 @@ services:
       # 独立面板默认 0/空（推荐）；1 = 旧单容器形态（兼容旧部署）
       SM75_SINGLE_CONTAINER: ${SM75_SINGLE_CONTAINER:-0}
       SM75_TRUSTED_PROXIES: ${SM75_TRUSTED_PROXIES:-}
-      SM75_PANEL_VERSION: ${SM75_PANEL_VERSION:-v54}
+      SM75_PANEL_VERSION: ${SM75_PANEL_VERSION:-v58}
       # 可选：=1 时不安装 ipsenav-browser（其余 7 枚插件照旧；已安装 profile 幂等写禁用 patch）
       SM75_DISABLE_BROWSER: ${SM75_DISABLE_BROWSER:-}
       # —— 搜索/文档默认接线（服务名；DSH 插件配置页 row config 仍可覆盖）——

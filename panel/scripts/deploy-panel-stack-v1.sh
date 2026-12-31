@@ -73,7 +73,7 @@ SERVICES_BENCH="sm75-bench-bugfind sm75-bench-cli sm75-bench-hermes"
 if [[ "$LIST_COMPONENTS" == true ]]; then
   cat <<'EOF'
 组件       服务数  服务                                                                              默认镜像
-panel      1       sm75-panel                                                                         sm75-panel:v54
+panel      1       sm75-panel                                                                         sm75-panel:v58
 search     6       firecrawl-api firecrawl-playwright firecrawl-redis firecrawl-rabbitmq firecrawl-postgres searxng
                     sm75-firecrawl:v2.11.987-f9f78be / sm75-firecrawl-playwright:2.0-20261225 /
                     sm75-firecrawl-nuq-postgres:17 / sm75-searxng:2026.12.26-34c1913-cnfix1 /
@@ -155,7 +155,7 @@ env_or_default() {
   if [[ -z "$v" ]]; then printf '%s' "$2"; else printf '%s' "$v"; fi
 }
 
-image_of_panel() { env_or_default "SM75_PANEL_IMAGE" "sm75-panel:v54"; }
+image_of_panel() { env_or_default "SM75_PANEL_IMAGE" "sm75-panel:v58"; }
 image_of_bench() { env_or_default "SM75_BENCH_IMAGE" "sm75-bench:20261228-v1"; }
 search_images() {
   env_or_default "SM75_FIRECRAWL_IMAGE" "sm75-firecrawl:v2.11.987-f9f78be"
@@ -278,11 +278,11 @@ else
   fi
   missing=()
   pimg="$(image_of_panel)"
-  docker image inspect "$pimg" &>/dev/null || missing+=("panel|$pimg|bash panel/scripts/load-panel-image-v1.sh（Release panel-v54 资产 sm75-panel-v54.tar.gz.part-*）")
+  docker image inspect "$pimg" &>/dev/null || missing+=("panel|$pimg|bash panel/scripts/load-panel-image-v1.sh（Release panel-v58 资产 sm75-panel-v58.tar.gz.part-*）；或路线 B2 自建镜像（本地标签 sm75-panel:v54-src，勿占用 sm75-panel:v58）并在 .env 设 SM75_PANEL_IMAGE=sm75-panel:v54-src")
   if [[ "$WANT_SEARCH" == true ]]; then
     while IFS= read -r img; do
       [[ -n "$img" ]] || continue
-      docker image inspect "$img" &>/dev/null || missing+=("search|$img|bash panel/scripts/load-search-stack-v1.sh（Release panel-v54 资产 sm75-search-stack-v54.tar.gz.part-*）；或备齐 panel/vendor/{firecrawl,searxng} 源树自建")
+      docker image inspect "$img" &>/dev/null || missing+=("search|$img|bash panel/scripts/load-search-stack-v1.sh（Release panel-v58 资产 sm75-search-stack-v58.tar.gz.part-*）；或备齐 panel/vendor/{firecrawl,searxng} 源树自建")
     done < <(search_images)
   fi
   if [[ "$WANT_BENCH" == true ]]; then

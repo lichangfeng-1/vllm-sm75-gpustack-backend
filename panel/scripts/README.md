@@ -5,8 +5,8 @@
 | 脚本 | 用途 |
 |---|---|
 | `deploy-panel-stack-v1.sh` | 组件化一键部署（`panel` / `search` / `bench`；推荐起步） |
-| `load-panel-image-v1.sh` | 路线 B1：从 Release `panel-v54` 下载 `sm75-panel:v54` 镜像分卷 → 校验 → `docker load` → 断言 Image Id（零构建） |
-| `load-search-stack-v1.sh` | 从 Release `panel-v54` 下载搜索栈 6 镜像包 → 校验 → `docker load` → 断言 6 个镜像 tag |
+| `load-panel-image-v1.sh` | 路线 B1：从 Release `panel-v58` 下载 `sm75-panel:v58` 镜像分卷 → 校验 → `docker load` → 断言 Image Id（零构建） |
+| `load-search-stack-v1.sh` | 从 Release `panel-v58` 下载搜索栈 6 镜像包 → 校验 → `docker load` → 断言 6 个镜像 tag |
 | `prefetch-panel-assets-v1.sh` | 路线 B2：自建面板镜像前预取 `vendor/{lo26,ipsenav}` 与 `harness`，组装构建上下文 |
 
 另：`scripts/build-offline-v1.sh`、`scripts/prefetch-offline-v1.sh`（离线构建，见 `offline/README.md`）；`scripts/pack-dsh-seed-plugins.py`（dsh-seed 确定性打包工具）。
@@ -17,8 +17,8 @@
 
 | 组件 | 服务（容器数） | 所需镜像 |
 |---|---|---|
-| `panel` | `sm75-panel`（1） | `sm75-panel:v54`（Release `panel-v54` 面板分卷） |
-| `search` | `firecrawl-api` `firecrawl-playwright` `firecrawl-redis` `firecrawl-rabbitmq` `firecrawl-postgres` `searxng`（6） | 搜索栈 6 镜像（Release `panel-v54` 搜索包） |
+| `panel` | `sm75-panel`（1） | `sm75-panel:v58`（Release `panel-v58` 面板分卷） |
+| `search` | `firecrawl-api` `firecrawl-playwright` `firecrawl-redis` `firecrawl-rabbitmq` `firecrawl-postgres` `searxng`（6） | 搜索栈 6 镜像（Release `panel-v58` 搜索包） |
 | `bench` | `sm75-bench-bugfind` `sm75-bench-cli` `sm75-bench-hermes`（3） | `sm75-bench:20261228-v1`（约 4.1 GB，非公开 registry） |
 
 ```bash
@@ -39,7 +39,7 @@ bash panel/scripts/deploy-panel-stack-v1.sh --help
 - **默认组件**：交互终端未给组件参数 → 菜单（默认推荐 `panel+search`；搜索镜像未就绪时推荐 `panel`）；非交互未给参数 → `panel+search`（缺搜索镜像则失败并指引 `--panel-only` 或先 load 搜索包）。
 - **密钥**：自动生成 4 项必填随机值写入 `.env`（600 权限，不回显）；`SEARXNG_CONTACT_URL` 仅在选中 `search` 时要求/提示（`--skip-contact-url` 可跳过；仅 `panel` 时不要求）。
 - **网络**：确保 bench external 网络存在（默认 `sm75-bench-verifiers`，子网随 `SM75_PANEL_BENCH_IP` 推导，默认 `172.30.4.0/24`）。
-- **端口预检**：起服前检查宿主 `SM75_PANEL_PORT`（默认 1615）与（含 `search` 时）`FIRECRAWL_HOSTPORT`（默认 3002）是否被占用，冲突时打印 `WARN_PORT_BUSY port=… key=…` 并提示改 `.env`（不阻塞：同项目既有容器占用属正常；其它服务占用请改端口后重跑）。
+- **端口预检**：起服前检查宿主 `SM75_PANEL_PORT`（默认 1615）与（含 `search` 时）`FIRECRAWL_HOSTPORT`（默认 3002）是否被占用，冲突时打印 `WARN_PORT_BUSY port=… key=…` 并提示改 `.env`（不阻塞：同项目既有容器占用属正常；其它服务占用请改端口后重跑）；端口值非法（非 1–65535）时打印 `WARN_PORT_INVALID key=…` 并跳过该端口预检。
 - **只用镜像**：脚本固定 `--no-build --pull never`，不触发构建（部署包不含 `vendor/{firecrawl,searxng}` 源码树）；手动 `docker compose up` 同样应带这两个参数。
 - **启动**：**未选 `search`**（`--panel-only` 或 `--components panel,bench` 等）→ `up -d --no-deps --no-build --pull never <选中服务列表>`（`--no-deps` 避免 compose 的 `depends_on` 把搜索栈连带拉起）；**含 `search`** → `up -d --no-build --pull never <选中服务列表>`（显式服务列表）。
 - **健康等待**：面板 ≤120 s；含 `search` 等 `searxng`/`firecrawl-api` healthy（≤180 s）；含 `bench` 等 3 个 `sm75-bench-*` healthy（start_period 20 s，≤180 s）；超时打印 `docker compose ps` 并退出 3。
@@ -49,10 +49,10 @@ bash panel/scripts/deploy-panel-stack-v1.sh --help
 
 ## `load-panel-image-v1.sh` — 路线 B1：零构建起面板（推荐）
 
-从 Release `panel-v54` 下载 `sm75-panel:v54` 镜像分卷（`sm75-panel-v54.tar.gz.part-*`），校验后 `docker load` 并断言：
+从 Release `panel-v58` 下载 `sm75-panel:v58` 镜像分卷（`sm75-panel-v58.tar.gz.part-*`），校验后 `docker load` 并断言：
 
-- 镜像 Id = `sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97`
-- 参考 Size = `4,925,378,413` B（14 层）——**只打印参考，不作失败判据**（Docker 29 的 containerd 镜像存储可能报压缩后的 Size——实测 `4,925,357,933`，差 20,480 B；以 Image Id 为准）
+- 镜像 Id = `sha256:00c5d75364e4e2c22242d64ea394d4088614fe6029551407b0a7d36922b2f29b`
+- 参考 Size = `4,992,705,471` B（14 层）——**只打印参考，不作失败判据**（Docker 29 的 containerd 镜像存储可能报压缩后的 Size；仅打印参考，以 Image Id 为准）
 
 ```bash
 bash panel/scripts/load-panel-image-v1.sh --dry-run     # 先看 URL/目标/期望
@@ -66,7 +66,7 @@ bash panel/scripts/load-panel-image-v1.sh --clean-parts # 成功后清掉分卷�
 
 ## `load-search-stack-v1.sh` — 搜索栈 6 镜像包加载
 
-从 Release `panel-v54` 下载搜索栈镜像包（`sm75-search-stack-v54.tar.gz.part-*`），校验后 `docker load`，并断言以下 6 个 tag 存在：
+从 Release `panel-v58` 下载搜索栈镜像包（`sm75-search-stack-v58.tar.gz.part-*`），校验后 `docker load`，并断言以下 6 个 tag 存在：
 
 - `sm75-firecrawl:v2.11.987-f9f78be`
 - `sm75-firecrawl-playwright:2.0-20261225`
@@ -88,7 +88,7 @@ bash panel/scripts/load-search-stack-v1.sh --clean-parts
 
 ## `prefetch-panel-assets-v1.sh` — 路线 B2：自建前备件
 
-下载并校验 `vendor-lo26-v54.tar[.zst]`、`vendor-ipsenav-v54.tar[.zst]`（解包到 `panel/vendor/{lo26,ipsenav}` 并校验内层 `SHA256SUMS`）与 `harness`（Release `panel-v54` 的 `vendor-harness-0.3.0-rc.4.tar.gz`，改名放到 `panel/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `panel/.panel-build-ctx/harness/`），然后组装 `panel/.panel-build-ctx/{panel,vendor,harness}`。
+下载并校验 `vendor-lo26-v58.tar[.zst]`、`vendor-ipsenav-v58.tar[.zst]`（解包到 `panel/vendor/{lo26,ipsenav}` 并校验内层 `SHA256SUMS`）与 `harness`（Release `panel-v58` 的 `vendor-harness-0.3.0-rc.4.tar.gz`，改名放到 `panel/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `panel/.panel-build-ctx/harness/`），然后组装 `panel/.panel-build-ctx/{panel,vendor,harness}`。
 
 ```bash
 bash panel/scripts/prefetch-panel-assets-v1.sh --dry-run
@@ -102,8 +102,10 @@ bash panel/scripts/prefetch-panel-assets-v1.sh --keep-cache
 随后：
 
 ```bash
-docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v54 panel/.panel-build-ctx
+docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel:v54-src panel/.panel-build-ctx
 ```
+
+产物为**本地源码基线镜像**，标签固定 `sm75-panel:v54-src`（**勿占用 `sm75-panel:v58`**——该 tag 仅属 Release 预构建镜像，需要 v58 请走路线 B1 `load-panel-image-v1.sh`）；要用自建镜像部署，在 `.env` 设 `SM75_PANEL_IMAGE=sm75-panel:v54-src`（compose 默认仍为 `sm75-panel:v58`）。
 
 构建仍需外网：基础镜像 `docker.m.daocloud.io/library/node:24-bookworm-slim`、apt `python3`/`pip`、两处 pip 安装与 `npm install`（详见 `docs/panel-deploy.md`）；只起面板可改用路线 B1 `load-panel-image-v1.sh`。
 

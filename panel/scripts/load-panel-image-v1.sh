@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# load-panel-image-v1.sh — Route B1: download the sm75-panel:v54 image parts from a
+# load-panel-image-v1.sh — Route B1: download the sm75-panel:v58 image parts from a
 # public GitHub Release, verify sha256, docker load and assert the image Id.
 # No build needed, no credentials needed.
 #
-# Release assets (default tag panel-v54):
+# Release assets (default tag panel-v58):
 #   ASSETS-SHA256SUMS-v1.txt             (sha256sum format; commented lines allowed)
-#   sm75-panel-v54.tar.gz.part-aa|ab|... (default --format gz; split -b 1900M)
-#   sm75-panel-v54.tar.part-aa|...       (only if --format raw)
+#   sm75-panel-v58.tar.gz.part-aa|ab|... (default --format gz; split -b 1900M)
+#   sm75-panel-v58.tar.part-aa|...       (only if --format raw)
 #
 # Usage: panel/scripts/load-panel-image-v1.sh [options]
 #   --dry-run         print URLs/targets/expected Id only; download nothing
@@ -23,7 +23,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-panel-v54}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v58}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 SUMS_FILE=""
 FORMAT="gz"
@@ -32,9 +32,9 @@ VERIFY_ONLY=0
 CLEAN_PARTS=0
 PART_GLOB=""
 
-PANEL_TAG="sm75-panel:v54"
-EXPECT_ID="sha256:e574058b36dbac3ea485cd06ad72054e9c000fa81175822fe3f4f2f9fb12de97"
-SIZE_REF="4925378413"
+PANEL_TAG="sm75-panel:v58"
+EXPECT_ID="sha256:00c5d75364e4e2c22242d64ea394d4088614fe6029551407b0a7d36922b2f29b"
+SIZE_REF="4992705471"
 RELEASE_URL="https://github.com/$GH_REPO/releases/download/$ASSETS_TAG"
 
 usage() {
@@ -108,11 +108,11 @@ if [ -n "$PART_GLOB" ]; then
   done < <(cd "$ASSETS_DIR" 2>/dev/null && ls -1 $PART_GLOB 2>/dev/null | sort || true)
 elif [ -n "$SUMS_FILE" ]; then
   if [ "$FORMAT" = "gz" ]; then
-    re='^sm75-panel-v54[.]tar[.]gz[.]part-'
-    single_re='^sm75-panel-v54[.]tar[.]gz$'
+    re='^sm75-panel-v58[.]tar[.]gz[.]part-'
+    single_re='^sm75-panel-v58[.]tar[.]gz$'
   else
-    re='^sm75-panel-v54[.]tar[.]part-'
-    single_re='^sm75-panel-v54[.]tar$'
+    re='^sm75-panel-v58[.]tar[.]part-'
+    single_re='^sm75-panel-v58[.]tar$'
   fi
   while IFS= read -r f; do
     [ -n "$f" ] && parts+=("$f")
@@ -127,9 +127,9 @@ fi
 if [ "${#parts[@]}" -eq 0 ]; then
   if [ "$DRY_RUN" = 1 ]; then
     if [ "$FORMAT" = "gz" ]; then
-      echo "GET $RELEASE_URL/sm75-panel-v54.tar.gz.part-* -> $ASSETS_DIR/"
+      echo "GET $RELEASE_URL/sm75-panel-v58.tar.gz.part-* -> $ASSETS_DIR/"
     else
-      echo "GET $RELEASE_URL/sm75-panel-v54.tar.part-* -> $ASSETS_DIR/"
+      echo "GET $RELEASE_URL/sm75-panel-v58.tar.part-* -> $ASSETS_DIR/"
     fi
     echo "LOAD cat parts | $([ "$FORMAT" = gz ] && echo 'gzip -dc | ')docker load"
     echo "ASSERT $PANEL_TAG == $EXPECT_ID (size reference $SIZE_REF; Id is authoritative)"
@@ -137,11 +137,11 @@ if [ "${#parts[@]}" -eq 0 ]; then
     exit 0
   fi
   [ -n "$SUMS_FILE" ] || fail 2 "sums_file_missing"
-  fail 2 "no_panel_parts_in_sums (looked for sm75-panel-v54.tar part entries)"
+  fail 2 "no_panel_parts_in_sums (looked for sm75-panel-v58.tar part entries)"
 fi
 
 # Verify every part has a sums entry (fail-closed) and download/verify each.
-filtered_sums="$ASSETS_DIR/.sm75-panel-v54.sha256"
+filtered_sums="$ASSETS_DIR/.sm75-panel-v58.sha256"
 mkdir -p "$ASSETS_DIR"
 : > "$filtered_sums.tmp"
 for name in "${parts[@]}"; do
@@ -170,7 +170,7 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 mv "$filtered_sums.tmp" "$filtered_sums"
-( cd "$ASSETS_DIR" && sha256sum -c .sm75-panel-v54.sha256 >/dev/null ) || fail 3 "panel_parts_sha_mismatch"
+( cd "$ASSETS_DIR" && sha256sum -c .sm75-panel-v58.sha256 >/dev/null ) || fail 3 "panel_parts_sha_mismatch"
 echo "PANEL_VERIFY_OK parts=${#parts[@]}"
 
 if [ "$VERIFY_ONLY" = 1 ]; then

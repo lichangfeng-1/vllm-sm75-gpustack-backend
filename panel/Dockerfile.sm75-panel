@@ -649,7 +649,7 @@ RUN set -eux; \
  && test "$(sha256sum /opt/sm75-workbench/console/test/chat-media.test.mjs | cut -d' ' -f1)" = "bd4a3d62a8da086f5b5d84239f299fa8225181dfbad9ecf971d6a677ff12e231" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/header-layout.test.mjs | cut -d' ' -f1)" = "3f46185322bca6da7cfcf1db709a256e776e0e6210dd0d77aaeef83e892838f2" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/multi-engine.test.mjs | cut -d' ' -f1)" = "f08c7f20105eafeb95b6211692fe4d1e3a465f685bd63ab73a18263e6e24ac3e" \
- && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v27.test.mjs | cut -d' ' -f1)" = "2f16c0cb9cef7cefc04ade75d76b901d65a325a011c0dad2bef86201ccca7335" \
+ && test "$(sha256sum /opt/sm75-workbench/console/test/panel-v27.test.mjs | cut -d' ' -f1)" = "75f483d0bd8f354f3b5e15bdc23fd6734391614c6f32287ddbc505d950410179" \
  && test "$(sha256sum /opt/sm75-workbench/console/test/p8-ui.test.mjs | cut -d' ' -f1)" = "48ff513836b9bf8d169018955b213e590d7dd3f9566210da96a0bd192cda5518" \
  && test "$(sha256sum /opt/sm75-workbench/console/model-cards.mjs | cut -d' ' -f1)" = "eb8d18feafac7a143e64ec9245e9850fef7f896b1297e06511728bb6899dd23b" \
  && test "$(sha256sum /opt/sm75-workbench/console/engine-discovery.mjs | cut -d' ' -f1)" = "e9aaf6538985e6160ceb29ec92766414e4392d8d83f1731f45ba40d704838943" \

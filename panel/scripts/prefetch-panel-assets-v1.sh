@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# prefetch-panel-assets-v1.sh — Route B2 (self-build) asset prefetch for sm75-panel:v54.
+# prefetch-panel-assets-v1.sh — Route B2 (self-build) asset prefetch for the local source-baseline build
+# (tag the built image sm75-panel:v54-src; do NOT occupy sm75-panel:v58 — that tag belongs to the prebuilt Release image).
 #
 # Downloads and verifies the large panel build assets from public GitHub Releases
 # (no credentials required), unpacks them into vendor/{lo26,ipsenav} (under the
@@ -8,9 +9,9 @@
 # context ($BUILD_CTX/{panel,vendor,harness}).
 #
 # Assets (checked against ASSETS-SHA256SUMS-v1.txt from the Release or --sums-file):
-#   vendor-lo26-v54.tar[.zst]     -> vendor/lo26      (inner SHA256SUMS verified)
-#   vendor-ipsenav-v54.tar[.zst]  -> vendor/ipsenav   (inner SHA256SUMS verified)
-#   harness: panel-v54 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
+#   vendor-lo26-v58.tar[.zst]     -> vendor/lo26      (inner SHA256SUMS verified)
+#   vendor-ipsenav-v58.tar[.zst]  -> vendor/ipsenav   (inner SHA256SUMS verified)
+#   harness: panel-v58 vendor-harness-0.3.0-rc.4.tar.gz -> vendor/harness/
 #            dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz (renamed, sha 0cd7fb6d...)
 #
 # Usage: panel/scripts/prefetch-panel-assets-v1.sh [options]
@@ -26,7 +27,7 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GH_REPO="${GH_REPO:-lichangfeng-1/vllm-sm75-gpustack-backend}"
-ASSETS_TAG="${ASSETS_TAG:-panel-v54}"
+ASSETS_TAG="${ASSETS_TAG:-panel-v58}"
 ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 BUILD_CTX="${BUILD_CTX:-$ROOT/.panel-build-ctx}"
 SUMS_FILE=""
@@ -34,7 +35,7 @@ ONLY="all"
 KEEP_CACHE=0
 DRY_RUN=0
 
-HARNESS_TAG="panel-v54"
+HARNESS_TAG="panel-v58"
 HARNESS_ASSET="vendor-harness-0.3.0-rc.4.tar.gz"
 HARNESS_SHA="0cd7fb6dfb4bd822220b4bfba54234991dab2c08a8fda1b53a8d6583cfb552ce"
 HARNESS_DEST_REL="vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz"
@@ -216,17 +217,17 @@ lo26_name=""
 ipsenav_name=""
 if [ "$ONLY" = "lo26" ] || [ "$ONLY" = "all" ] || [ "$ONLY" = "ipsenav" ]; then
   if [ -n "$SUMS_FILE" ]; then
-    lo26_name="$(find_asset '^vendor-lo26-v54[.]tar([.]zst)?$')"
-    ipsenav_name="$(find_asset '^vendor-ipsenav-v54[.]tar([.]zst)?$')"
+    lo26_name="$(find_asset '^vendor-lo26-v58[.]tar([.]zst)?$')"
+    ipsenav_name="$(find_asset '^vendor-ipsenav-v58[.]tar([.]zst)?$')"
   fi
 fi
 
 if [ "$ONLY" = "lo26" ] || [ "$ONLY" = "all" ]; then
-  [ -n "$lo26_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-lo26-v54.tar.zst (or .tar) -> vendor/lo26" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-lo26-v54"; }
+  [ -n "$lo26_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-lo26-v58.tar.zst (or .tar) -> vendor/lo26" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-lo26-v58"; }
   [ -z "$lo26_name" ] || extract_vendor_asset lo26 "$lo26_name"
 fi
 if [ "$ONLY" = "ipsenav" ] || [ "$ONLY" = "all" ]; then
-  [ -n "$ipsenav_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-ipsenav-v54.tar.zst (or .tar) -> vendor/ipsenav" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-ipsenav-v54"; }
+  [ -n "$ipsenav_name" ] || { [ "$DRY_RUN" = 1 ] && echo "GET $RELEASE_URL/vendor-ipsenav-v58.tar.zst (or .tar) -> vendor/ipsenav" ; [ "$DRY_RUN" = 1 ] || fail 2 "sums_entry_missing=vendor-ipsenav-v58"; }
   [ -z "$ipsenav_name" ] || extract_vendor_asset ipsenav "$ipsenav_name"
 fi
 if [ "$ONLY" = "harness" ] || [ "$ONLY" = "all" ]; then
@@ -238,9 +239,10 @@ if [ "$ONLY" = "all" ]; then
 fi
 
 if [ "$KEEP_CACHE" = 0 ] && [ "$DRY_RUN" = 0 ] && [ -d "$ASSETS_DIR" ]; then
-  rm -f "$ASSETS_DIR"/vendor-lo26-v54.tar* "$ASSETS_DIR"/vendor-ipsenav-v54.tar* "$ASSETS_DIR/$HARNESS_ASSET"
+  rm -f "$ASSETS_DIR"/vendor-lo26-v58.tar* "$ASSETS_DIR"/vendor-ipsenav-v58.tar* "$ASSETS_DIR/$HARNESS_ASSET"
 fi
 
 echo "PREFETCH_OK only=$ONLY lo26=${lo26_name:-none} ipsenav=${ipsenav_name:-none} harness=$HARNESS_ASSET ctx=$BUILD_CTX"
-echo "NEXT: docker build -f $BUILD_CTX/panel/Dockerfile.sm75-panel -t sm75-panel:v54 $BUILD_CTX"
+echo "NEXT: docker build -f $BUILD_CTX/panel/Dockerfile.sm75-panel -t sm75-panel:v54-src $BUILD_CTX"
+echo "NOTE: local source-baseline build tag is sm75-panel:v54-src (NOT sm75-panel:v58; for the prebuilt v58 image use panel/scripts/load-panel-image-v1.sh, Route B1)."
 echo "NOTE: B2 build still needs network for base image, apt python3/pip, pip installs and npm (see README B2 / panel/docs/panel-deploy.md)."

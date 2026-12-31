@@ -12,7 +12,7 @@ SM75（Turing）定制 vLLM 链：官方 `vllm/vllm-openai:v0.35.0` 基座 ＋ �
 | 推荐硬件 | 8×Tesla T10 16 GiB（TP8＋EP8＋DCP4 终态）；4×T10 兼容路径见 [docs/tp4-4card.md](docs/tp4-4card.md) |
 | 主机内存 | `--engram-config` 的 `cpu_offload` 需要约 251 GiB 主机内存硬门 |
 | 粘贴块 | args `sm75/gpustack/args-paste-v1.txt`（30 行）· env `sm75/gpustack/env-paste-v1.txt`（70 行）· 护栏 `bash sm75/gpustack/lint-paste-v1.sh` |
-| 面板栈 | 独立面板镜像 `sm75-panel:v54`（`sha256:e574058b36db…`，14 层；参考 Size 4,925,378,413 B，Docker 29 containerd 实测可能 4,925,357,933，以 Id 为准），为独立组件（可选；整仓 `panel/` 目录）；本目录 `bake/` 保存其构建期输入快照（v54，见 §八） |
+| 面板栈 | 独立面板镜像 `sm75-panel:v58`（`sha256:00c5d75364e4…`，14 层；参考 Size 4,992,705,471 B，Docker 29 的 containerd 镜像存储可能报压缩后的 Size，以 Id 为准），为独立组件（可选；整仓 `panel/` 目录）；本目录 `bake/` 保存其构建期输入快照（v54，见 §八） |
 | 探针 | 统一探针薄层 `vllm-sm75-rt:v0.2.1-clean-probe-r6c`（`sha256:886a37e466e6…`，约 2.16 GB；帧顶层 `host` 17 键、`engine.startup` 白名单；间隔钳制 [0.5,4] s；P8 监督器 metrics 读取兼容无 curl 容器；探针源码副本在整仓 `rt/` 目录的 `probe/`（可选），字段见其 `probe/README.md`） |
 
 ## 二、启动参数逐项（`args-paste-v1.txt`）
@@ -110,7 +110,7 @@ SM75（Turing）定制 vLLM 链：官方 `vllm/vllm-openai:v0.35.0` 基座 ＋ �
 5. **粘贴块手改后跑 `bash sm75/gpustack/lint-paste-v1.sh`**；改值/增删行要连护栏常量表一起改，只改一处必红——设计如此。
 6. **投机收益只在 1c 短档明显（+32% 冒烟，2026-12-22 窗口）**，接受率 ~24%；面板 ITL 按 chunk 计，与无投机行不可直接比较。
 7. **P8 链版本敏感**：`libnvidia-api.so.1` 须与宿主驱动版本对齐（面板合并层烘入，构建断言校验；驱动 580.178.04 实测通过，启用宿主级 P-State 时 NVAPI 件须与驱动同版）；容器内 supervisor 与宿主 `pstate-host` 常驻服务同写 P-state，切换前二选一（停宿主 unit 或行 env `SM75_PSTATE_DISABLE=1`）。
-8. **外部源构建者自取**：基座 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像不随仓提供；离线构建件（harness 0.3.0-rc.4 在 `panel-v54` Release 资产；duckdb 轮子已随仓 `bake/vendor/python/`，pnpm 与 node tar.xz 亦随仓）按 `bake/vendor/README.md` 放置并校验 sha256。境外构建覆盖 node 镜像为官方源（README 构建节有 digest）。
+8. **外部源构建者自取**：基座 `vllm/vllm-openai:v0.35.0`（36.4 GB）与 node 镜像不随仓提供；离线构建件（harness 0.3.0-rc.4 在 `panel-v58` Release 资产；duckdb 轮子已随仓 `bake/vendor/python/`，pnpm 与 node tar.xz 亦随仓）按 `bake/vendor/README.md` 放置并校验 sha256。境外构建覆盖 node 镜像为官方源（README 构建节有 digest）。
 9. **GPUStack 版本**：注册与路由行为在 v2.2.3／v2.3.0／v2.3.1 实测口径（后端注册卡引 v2.2.3 源码行号）。
 
 ## 五、性能摘要
@@ -155,7 +155,7 @@ SM75（Turing）定制 vLLM 链：官方 `vllm/vllm-openai:v0.35.0` 基座 ＋ �
 |---|---|---|---|---|
 | 引擎基座镜像 | `vllm/vllm-openai:v0.35.0`（构建脚本钉定 `BASE_ID`） | 约 36.4 GB | 自建 SM75 合并镜像时 | 公开 Docker Hub；Docker Hub 受限可用镜像源（如 daocloud）按同 digest 拉取 |
 | 自建面板层基础镜像 | `docker.m.daocloud.io/library/node:24-bookworm-slim`（或 `node:24-bookworm-slim`） | ~200 MB | 自建 SM75 合并镜像时（`Dockerfile.gpustack` 内的面板层构建） | Docker Hub / daocloud 镜像源 |
-| 离线构建物料 | `bake/vendor/{node,pnpm,python}` 已随仓；`harness` 取自 Release `panel-v54` 资产 `vendor-harness-0.3.0-rc.4.tar.gz` | 32 MB / 4.6 MB / 21.7 MB；harness 234 MB | 自建时 | 随仓 + Release 资产（不公开拉） |
+| 离线构建物料 | `bake/vendor/{node,pnpm,python}` 已随仓；`harness` 取自 Release `panel-v58` 资产 `vendor-harness-0.3.0-rc.4.tar.gz` | 32 MB / 4.6 MB / 21.7 MB；harness 234 MB | 自建时 | 随仓 + Release 资产（不公开拉） |
 | 已构好的合并镜像（推荐直接用） | `vllm-sm75-gpustack:v0.1.7-cn-rebuild-v1-panel-v5`（2026-12-26 真基线重建） | 约 38 GB | 直接部署 SM75 模型行 | 本仓 Release 引擎包资产（不公开 registry）；用已构好镜像时 **0 公开拉取** |
 | 探针 overlay 目标镜像 | 任意可叠加的引擎镜像 | — | 仅探针 overlay 模式 | 目标引擎镜像本身 |
 
