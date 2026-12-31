@@ -364,6 +364,7 @@ docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel
 ```
 
   成功指纹（日志尾）：`PANEL_VERSION_OK`、`SHAS_OK`、`NODE_CHECK_OK`、`PLUGIN_VERSION_OK`、`THREE_PLUGIN_SEED_OK`、`PRESET_DRIFT_CHECK_OK`、`VENV_IMPORTS_OK`。`prefetch` 的 harness 取自 Release `panel-v58` 的 `vendor-harness-0.3.0-rc.4.tar.gz`（脚本内钉定 sha256 `0cd7fb6d…`），自动改名放置为 `panel/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` 并解包到 `panel/.panel-build-ctx/harness/`。
+  > 提示：`prefetch` 默认保留下载缓存（`panel/.panel-assets/`，弱网重跑无需重下）；成功后如需清理加 `--prune-cache`。构建上下文拷贝排除 `.panel-build-ctx` 与 `.panel-assets`（默认 ctx 在 `panel/` 内也不会自嵌套）。
   > 说明：路线 B2 基于本仓 `panel/` 源树（公开基线；`Dockerfile.sm75-panel` 头注 `sm75-panel:v54`）与上列 vendor/harness 资产构建，产物使用本地标签 **`sm75-panel:v54-src`**（**勿占用 `sm75-panel:v58`**——该 tag 仅属 Release 预构建镜像）；按此源树构建的镜像与 `sm75-panel:v58` 预构建镜像不是同一镜像（Image Id 不同）。要用自建镜像部署，在 `.env` 设 `SM75_PANEL_IMAGE=sm75-panel:v54-src`；需要 `sm75-panel:v58` 请走路线 B1（载入本 Release 镜像分卷）。
 
 ## 十、升级、回退与备份

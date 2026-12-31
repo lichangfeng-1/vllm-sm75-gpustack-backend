@@ -92,12 +92,12 @@ bash panel/scripts/load-search-stack-v1.sh --clean-parts
 
 ```bash
 bash panel/scripts/prefetch-panel-assets-v1.sh --dry-run
-bash panel/scripts/prefetch-panel-assets-v1.sh                    # all
+bash panel/scripts/prefetch-panel-assets-v1.sh                    # all（默认保留下载缓存）
 bash panel/scripts/prefetch-panel-assets-v1.sh --only harness     # lo26|ipsenav|harness
-bash panel/scripts/prefetch-panel-assets-v1.sh --keep-cache
+bash panel/scripts/prefetch-panel-assets-v1.sh --prune-cache      # 成功后清理 .panel-assets 中的下载包
 ```
 
-成功指纹：`PREFETCH_LO26_OK`、`PREFETCH_IPSENAV_OK`、`PREFETCH_HARNESS_OK`、`PREFETCH_CTX_OK`、`PREFETCH_OK`。
+成功指纹：`PREFETCH_LO26_OK`、`PREFETCH_IPSENAV_OK`、`PREFETCH_HARNESS_OK`、`PREFETCH_CTX_OK ctx=… files=N nested=0`、`PREFETCH_OK`（任一步失败以非 0 退出、不打印 `PREFETCH_OK`）。构建上下文拷贝排除 `.panel-build-ctx` 与 `.panel-assets`（默认 ctx 在 `panel/` 内也不自嵌套；文件计数与源一致）。默认保留下载缓存（弱网重跑无需重下；`--prune-cache` 才在成功后清理）。
 依赖：`curl`、`tar`、`sha256sum`、`docker`；`vendor-*.tar.zst` 资产还需 `zstd`（缺失时以 `missing=zstd` 退出 2）。`--only lo26|ipsenav|harness` 仅处理所选件、不触发构建上下文组装（`assemble_ctx` 只在 `--only all` 时执行）——构建前请以默认 `--only all` 跑一次完成 `panel/.panel-build-ctx/` 组装。
 随后：
 

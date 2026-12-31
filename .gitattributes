@@ -28,3 +28,7 @@ README* text eol=lf
 # Preserve pinned benchmark pack bytes and SHA256 identities.
 panel/benchlocal-native/packs/** -text
 sm75/bake/benchlocal-native/packs/** -text
+
+# Preserve pinned SQL vendor bytes (FILES.sha256 pins raw-byte sha256; no text normalization).
+panel/extensions/sql/vendor/** -text
+sm75/bake/extensions/sql/vendor/** -text

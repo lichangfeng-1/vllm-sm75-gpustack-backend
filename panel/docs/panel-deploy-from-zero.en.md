@@ -364,6 +364,7 @@ docker build -f panel/.panel-build-ctx/panel/Dockerfile.sm75-panel -t sm75-panel
 ```
 
   Success markers (log tail): `PANEL_VERSION_OK`, `SHAS_OK`, `NODE_CHECK_OK`, `PLUGIN_VERSION_OK`, `THREE_PLUGIN_SEED_OK`, `PRESET_DRIFT_CHECK_OK`, `VENV_IMPORTS_OK`. The harness comes from Release `panel-v58`'s `vendor-harness-0.3.0-rc.4.tar.gz` (pinned sha256 `0cd7fb6d…` in the script), renamed to `panel/vendor/harness/dsh-node_modules-0.3.0-rc.4-linux-x64.tar.gz` and unpacked into `panel/.panel-build-ctx/harness/`.
+  > Tip: `prefetch` keeps downloaded archives in `panel/.panel-assets/` by default (reruns on weak networks do not re-download); pass `--prune-cache` to delete them after a successful run. The build-context copy excludes `.panel-build-ctx` and `.panel-assets` (the default in-panel ctx no longer nests itself).
   > Note: Route B2 builds from this repo's `panel/` source tree (public baseline; the `Dockerfile.sm75-panel` header is `sm75-panel:v54`) plus the vendor/harness assets above; tag the result locally as **`sm75-panel:v54-src`** (**do NOT tag it `sm75-panel:v58`** — that tag belongs to the prebuilt Release image). The resulting image is not the same image as the prebuilt `sm75-panel:v58` (different Image Id). To deploy the self-built image, set `SM75_PANEL_IMAGE=sm75-panel:v54-src` in `.env`; use Route B1 (load the image part from this Release) to run `sm75-panel:v58`.
 
 ## 10. Upgrade, rollback and backup

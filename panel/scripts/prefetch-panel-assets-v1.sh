@@ -6,7 +6,8 @@
 # (no credentials required), unpacks them into vendor/{lo26,ipsenav} (under the
 # panel/ folder), places the harness tarball under vendor/harness/ and unpacks it
 # into the build context (ctx/harness/node_modules), then assembles the build
-# context ($BUILD_CTX/{panel,vendor,harness}).
+# context ($BUILD_CTX/{panel,vendor,harness}); the ctx/panel copy excludes
+# .panel-build-ctx and .panel-assets so the default in-panel ctx never nests itself.
 #
 # Assets (checked against ASSETS-SHA256SUMS-v1.txt from the Release or --sums-file):
 #   vendor-lo26-v58.tar[.zst]     -> vendor/lo26      (inner SHA256SUMS verified)
@@ -17,7 +18,9 @@
 # Usage: panel/scripts/prefetch-panel-assets-v1.sh [options]
 #   --only lo26|ipsenav|harness|all   step selection (default: all)
 #   --dry-run                         print URLs/sha/targets only; touch nothing
-#   --keep-cache                      keep downloaded archives in ASSETS_DIR after use
+#   --prune-cache                     delete downloaded archives in ASSETS_DIR after a successful run
+#                                     (default: keep the cache so reruns do not re-download)
+#   --keep-cache                      keep downloaded archives (default; kept for backward compatibility)
 #   --sums-file FILE                  local ASSETS-SHA256SUMS-v1.txt
 #   --assets-dir DIR                  cache dir (default: <panel>/.panel-assets)
 #   --ctx-dir DIR                     build context dir (default: <panel>/.panel-build-ctx)
@@ -32,7 +35,7 @@ ASSETS_DIR="${ASSETS_DIR:-$ROOT/.panel-assets}"
 BUILD_CTX="${BUILD_CTX:-$ROOT/.panel-build-ctx}"
 SUMS_FILE=""
 ONLY="all"
-KEEP_CACHE=0
+KEEP_CACHE=1
 DRY_RUN=0
 
 HARNESS_TAG="panel-v58"
@@ -43,7 +46,7 @@ RELEASE_URL="https://github.com/$GH_REPO/releases/download/$ASSETS_TAG"
 HARNESS_URL="https://github.com/$GH_REPO/releases/download/$HARNESS_TAG/$HARNESS_ASSET"
 
 usage() {
-  sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  awk 'NR>1 && /^# Exit codes:/ {exit} NR>1 {sub(/^# ?/, ""); print}' "${BASH_SOURCE[0]}"
 }
 
 fail() { local code="$1"; shift; echo "PREFETCH_FAIL $*" >&2; exit "$code"; }
@@ -53,6 +56,7 @@ while [ $# -gt 0 ]; do
     --only) [ $# -ge 2 ] || fail 2 missing_value=--only; ONLY="$2"; shift 2 ;;
     --only=*) ONLY="${1#*=}"; shift ;;
     --keep-cache) KEEP_CACHE=1; shift ;;
+    --prune-cache) KEEP_CACHE=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --sums-file) [ $# -ge 2 ] || fail 2 missing_value=--sums-file; SUMS_FILE="$2"; shift 2 ;;
     --sums-file=*) SUMS_FILE="${1#*=}"; shift ;;
@@ -166,9 +170,9 @@ extract_vendor_asset() { # $1=lo26|ipsenav, $2=asset name
   if ! ( cd "$src" && sha256sum -c SHA256SUMS >/dev/null ); then
     rm -rf "$work"; fail 3 "inner_sha_mismatch=$sub"
   fi
-  mkdir -p "$(dirname "$dest")"
-  rm -rf "$dest"
-  mv "$src" "$dest"
+  mkdir -p "$(dirname "$dest")" || { rm -rf "$work"; fail 2 "dest_mkdir_failed=$dest"; }
+  rm -rf "$dest" || { rm -rf "$work"; fail 2 "dest_clean_failed=$dest"; }
+  mv "$src" "$dest" || { rm -rf "$work"; fail 2 "move_failed=$sub"; }
   rm -rf "$work"
   up="$(printf '%s' "$sub" | tr '[:lower:]' '[:upper:]')"
   echo "PREFETCH_${up}_OK dest=$dest"
@@ -191,7 +195,7 @@ prefetch_harness() {
     curl -fL --retry 3 --retry-delay 5 -C - -o "$tmp" "$HARNESS_URL" || fail 2 "download_failed=$HARNESS_ASSET"
   fi
   verify_sha_line "$tmp" "$HARNESS_SHA" "$HARNESS_ASSET"
-  cp -f "$tmp" "$dest"
+  cp -f "$tmp" "$dest" || fail 2 "copy_failed=$HARNESS_ASSET"
   rm -rf "$BUILD_CTX/harness"
   mkdir -p "$BUILD_CTX/harness"
   tar -xzf "$dest" -C "$BUILD_CTX/harness" || fail 2 "unpack_failed=$HARNESS_ASSET"
@@ -201,16 +205,33 @@ prefetch_harness() {
 
 assemble_ctx() {
   if [ "$DRY_RUN" = 1 ]; then
-    echo "CTX $BUILD_CTX/panel <- $ROOT"
+    echo "CTX $BUILD_CTX/panel <- $ROOT (excluding .panel-build-ctx/.panel-assets)"
     echo "CTX $BUILD_CTX/vendor <- $ROOT/vendor"
     return 0
   fi
-  mkdir -p "$BUILD_CTX"
-  rm -rf "$BUILD_CTX/panel" "$BUILD_CTX/vendor"
-  cp -a "$ROOT" "$BUILD_CTX/panel"
-  cp -a "$ROOT/vendor" "$BUILD_CTX/vendor"
+  local rel src_count ctx_count
+  local -a excl prune
+  excl=(--exclude=./.panel-build-ctx --exclude=./.panel-assets)
+  prune=( -path ./.panel-build-ctx -o -path ./.panel-assets )
+  case "$BUILD_CTX" in
+    "$ROOT"/*) rel="${BUILD_CTX#"$ROOT"/}"; excl+=("--exclude=./$rel"); prune+=( -o -path "./$rel" ) ;;
+  esac
+  case "$ASSETS_DIR" in
+    "$ROOT"/*) rel="${ASSETS_DIR#"$ROOT"/}"; if [ "$rel" != ".panel-assets" ]; then excl+=("--exclude=./$rel"); prune+=( -o -path "./$rel" ); fi ;;
+  esac
+  rm -rf "$BUILD_CTX/panel" "$BUILD_CTX/vendor" || fail 2 "ctx_clean_failed=$BUILD_CTX"
+  mkdir -p "$BUILD_CTX/panel" || fail 2 "ctx_mkdir_failed=$BUILD_CTX/panel"
+  ( set -o pipefail; tar -C "$ROOT" "${excl[@]}" -cf - . | tar -C "$BUILD_CTX/panel" -xf - ) \
+    || fail 2 "ctx_copy_panel_failed root=$ROOT ctx=$BUILD_CTX/panel"
+  cp -a "$ROOT/vendor" "$BUILD_CTX/vendor" || fail 2 "ctx_copy_vendor_failed=$ROOT/vendor"
   [ -d "$BUILD_CTX/panel" ] && [ -d "$BUILD_CTX/vendor" ] || fail 2 "ctx_assembly_failed"
-  echo "PREFETCH_CTX_OK ctx=$BUILD_CTX"
+  if [ -e "$BUILD_CTX/panel/.panel-build-ctx" ] || [ -e "$BUILD_CTX/panel/.panel-assets" ]; then
+    fail 2 "ctx_nested_dirs=1 ctx=$BUILD_CTX/panel"
+  fi
+  ctx_count="$( cd "$BUILD_CTX/panel" && find . -type f | wc -l | tr -d '[:space:]' )"
+  src_count="$( cd "$ROOT" && find . \( "${prune[@]}" \) -prune -o -type f -print | wc -l | tr -d '[:space:]' )"
+  [ "$src_count" = "$ctx_count" ] || fail 2 "ctx_file_count_mismatch src=$src_count ctx=$ctx_count"
+  echo "PREFETCH_CTX_OK ctx=$BUILD_CTX files=$ctx_count nested=0"
 }
 
 lo26_name=""
@@ -239,7 +260,9 @@ if [ "$ONLY" = "all" ]; then
 fi
 
 if [ "$KEEP_CACHE" = 0 ] && [ "$DRY_RUN" = 0 ] && [ -d "$ASSETS_DIR" ]; then
-  rm -f "$ASSETS_DIR"/vendor-lo26-v58.tar* "$ASSETS_DIR"/vendor-ipsenav-v58.tar* "$ASSETS_DIR/$HARNESS_ASSET"
+  rm -f "$ASSETS_DIR"/vendor-lo26-v58.tar* "$ASSETS_DIR"/vendor-ipsenav-v58.tar* "$ASSETS_DIR/$HARNESS_ASSET" \
+    || fail 2 "cache_prune_failed=$ASSETS_DIR"
+  echo "PREFETCH_CACHE_PRUNED dir=$ASSETS_DIR"
 fi
 
 echo "PREFETCH_OK only=$ONLY lo26=${lo26_name:-none} ipsenav=${ipsenav_name:-none} harness=$HARNESS_ASSET ctx=$BUILD_CTX"

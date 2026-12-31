@@ -485,6 +485,8 @@ RUN rm -rf /opt/sm75-workbench/extensions/speedtest/deps/limits /opt/sm75-workbe
     echo DSH_RUNTIME_VENV_OK
 
 # ---- PANEL-LAYERS v40 E3：ENV 前移＋原 385-403/408-414/417-421/424-431 四 RUN 合并 ----
+# B2 self-build: the Release harness tar has no local plugins — install them (sm75-brand etc.)
+# via install-native-plugins.mjs BEFORE the brand assertion below (idempotent; same step as the SM75 engine image).
 # auto 解析链 findChrome() 首选 env（chrome.js:115），插件 spawn 继承容器 env（index.js:330 仅覆写 IPSENAV_HOME） \
 ENV IPSENAV_CHROME=/opt/ipsenav/chromium/chrome-linux64/chrome
 COPY vendor/ipsenav /opt/ipsenav
@@ -508,6 +510,8 @@ RUN set -eux; \
     test -s /opt/ipsenav/NOTICE-ipsenav.md; \
     echo IPSENAV_ASSETS_OK \
  && set -e \
+ && node /opt/sm75-workbench/console/install-native-plugins.mjs /opt/harness/node_modules /opt/sm75-workbench/console \
+ && echo NATIVE_PLUGINS_OK \
  && test -f /opt/harness/node_modules/sm75-brand/lib/client.js \
  && cp /opt/sm75-workbench/console/plugins/sm75-brand/lib/client.js /opt/harness/node_modules/sm75-brand/lib/client.js \
  && BRAND_SHA=$(sha256sum /opt/harness/node_modules/sm75-brand/lib/client.js | cut -d' ' -f1) \
