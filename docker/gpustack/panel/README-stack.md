@@ -18,6 +18,33 @@
 
 ## 一键启动
 
+### 方式一：部署脚本（推荐）
+
+> 默认启动**全栈 10 容器**：需先备好面板镜像（路线 B1/B2）＋搜索栈 4 镜像＋BenchLocal 40.9GB 镜像；**仅起面板**请加 `--panel-only`（`--no-deps`，只需面板镜像）。
+
+```bash
+# 从仓库根目录执行；脚本会自动生成 .env、填 4 必填密钥、提示 SEARXNG_CONTACT_URL、建网络、up 并等健康
+bash docker/gpustack/scripts/deploy-panel-stack-v1.sh
+
+# 仅启动面板（--no-deps；需面板镜像；不拉起 firecrawl/searxng/bench）
+bash docker/gpustack/scripts/deploy-panel-stack-v1.sh --panel-only
+
+# 仅准备 .env（不建网络、不启动容器；先检查配置）：
+bash docker/gpustack/scripts/deploy-panel-stack-v1.sh --no-up
+
+# 非交互模式（CI/自动化；缺 contact_url 报错或用 --skip-contact-url）：
+bash docker/gpustack/scripts/deploy-panel-stack-v1.sh --non-interactive --skip-contact-url
+```
+
+部署脚本会：
+1. 从 `.env.stack.example` 复制生成 `.env`（权限 600）；已存在则备份后更新。
+2. 自动生成 4 项必填密钥（`FIRECRAWL_POSTGRES_PASSWORD`/`SEARXNG_SECRET`/`SM75_PROBE_TOKEN`/`SM75_BENCH_VERIFIER_KEY`），不回显值。
+3. **交互提示填写 `SEARXNG_CONTACT_URL`**（`mailto:you@example.com` 或 `https://example.com/contact`；Wikipedia/Wikidata/OSM API 强烈建议，留空三引擎注册失败）。
+4. 创建 bench 网络 `sm75-bench-verifiers`（若不存在；`--no-up`/`--dry-run` 跳过）。
+5. 默认 `docker compose up -d --no-build --pull never` 启动全栈并轮询等待面板 healthy（≤120s）；`--panel-only` 只起 `sm75-panel`（`--no-deps`）。
+
+### 方式二：手工步骤
+
 ```bash
 # 先建 external 共享网络（sm75-panel 固定 IP / bench 回连别名需要；子网须容纳 SM75_PANEL_BENCH_IP，默认 172.30.4.5）
 docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null || true
@@ -27,6 +54,7 @@ cp .env.stack.example .env
 #   SEARXNG_SECRET=$(openssl rand -hex 24)
 #   SM75_PROBE_TOKEN=$(openssl rand -hex 24)
 #   SM75_BENCH_VERIFIER_KEY=$(openssl rand -hex 24)   # 面板与 3 个 sm75-bench-* 容器共享
+#   SEARXNG_CONTACT_URL=mailto:you@example.com        # Wikipedia/Wikidata/OSM API 要求；留空三引擎不可用
 # 需先 docker load 4 个搜索栈镜像（或提供 vendor/{firecrawl,searxng} 源树）再 up（下列不构建）：
 docker compose -f docker-compose.stack.yml up -d --no-build --pull never
 # 或仅起面板（--no-deps：不拉起 firecrawl-api 等搜索栈依赖；未载入搜索栈镜像时 Firecrawl/SearXNG 相关功能不可用）：

@@ -265,6 +265,7 @@ services:
     restart: unless-stopped
     environment:
       SEARXNG_SECRET: "${SEARXNG_SECRET:?在 .env 设置 SEARXNG_SECRET（openssl rand -hex 24）}"
+      SEARXNG_CONTACT_URL: "${SEARXNG_CONTACT_URL:-}"
       TZ: Asia/Shanghai
     volumes:
       - ${SEARXNG_CONFIG_DIR:-./searxng}:/etc/searxng

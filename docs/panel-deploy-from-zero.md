@@ -35,6 +35,8 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 浏览器打开 `http://<宿主机>:1615/`，按页面提示完成访问密钥设置并登录。想接入引擎/探针 → §八；想用搜索栈、BenchLocal、自建镜像 → §九。
 
+> **统一部署脚本（推荐）**：镜像就绪后可在仓库根运行 `bash docker/gpustack/scripts/deploy-panel-stack-v1.sh` —— 自动生成 `.env` 与 4 项随机密钥（不回显）、**交互提示填写 `SEARXNG_CONTACT_URL`**、创建 bench 网络、`docker compose up -d --no-build --pull never` 并等面板健康；支持 `--dry-run`/`--no-up`/`--non-interactive`/`--skip-contact-url`（详见 [scripts/README.md](../docker/gpustack/scripts/README.md)）。默认启动**全栈 10 容器**，需先备好搜索栈 4 镜像＋BenchLocal 40.9GB 镜像；**仅起面板**请用 `bash docker/gpustack/scripts/deploy-panel-stack-v1.sh --panel-only`（只需已 load 的面板镜像，`--no-deps` 不拉起搜索栈）。
+
 > **⚠ 非洁净机注意（`-p` 项目名）**：编排文件顶层固定 `name: sm75-stack`；若主机上已有同名 compose 项目（例如另一套面板栈在跑），`up` 会撞项目名/网络/端口。请改用 `-p <自定义项目名>`（如 `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`）或换独立主机；同时确认 1615 端口与 external 网络 `sm75-bench-verifiers`（`172.30.4.0/24`）未被占用，端口被占时改 `.env` 的 `SM75_PANEL_PORT`。若同机旧栈仍在运行：其占用的共享 external 网络 `sm75-bench-verifiers` 与静态 IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` 会与新项目冲突 → 改 `.env` 的 `SM75_PANEL_BENCH_IP`（如 `172.30.4.6`）或改 `SM75_BENCH_NETWORK` 另建网络/停旧栈。
 
 ## 一、本版本是什么 · 部署拓扑
@@ -137,6 +139,8 @@ docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null ||
 
 **2) 复制样例并填 4 个必填项**（`.env` 已在 `.gitignore` 中，不要提交入库）：
 
+> 推荐直接用统一部署脚本（在**仓库根目录**执行）：`bash docker/gpustack/scripts/deploy-panel-stack-v1.sh`（默认全栈 10 容器，需搜索栈 4 镜像＋BenchLocal 40.9GB 镜像；**仅起面板**加 `--panel-only`）—— 自动生成 4 项随机密钥（不回显）并**交互提示填写 `SEARXNG_CONTACT_URL`**、建网络、up 并健康检查。以下为等价手工步骤：
+
 ```bash
 cd docker/gpustack/panel
 cp .env.stack.example .env
@@ -145,16 +149,19 @@ sed -i "s/^FIRECRAWL_POSTGRES_PASSWORD=.*/FIRECRAWL_POSTGRES_PASSWORD=$(openssl 
 sed -i "s/^SEARXNG_SECRET=.*/SEARXNG_SECRET=$(openssl rand -hex 24)/" .env
 sed -i "s/^SM75_PROBE_TOKEN=.*/SM75_PROBE_TOKEN=$(openssl rand -hex 24)/" .env
 sed -i "s/^SM75_BENCH_VERIFIER_KEY=.*/SM75_BENCH_VERIFIER_KEY=$(openssl rand -hex 24)/" .env
+# 联系邮箱/URL（Wikipedia/Wikidata/OSM API 强烈建议，公开展示；留空可启动但三引擎注册失败）
+# 填 .env: SEARXNG_CONTACT_URL=mailto:you@example.com 或 https://example.com/contact
 ```
 
-| 变量（必填） | 生成/取值 | 作用 |
+| 变量（前 4 项必填；`SEARXNG_CONTACT_URL` 强烈建议） | 生成/取值 | 作用 |
 |---|---|---|
 | `FIRECRAWL_POSTGRES_PASSWORD` | `openssl rand -hex 16` | Firecrawl Postgres 密码 |
 | `SEARXNG_SECRET` | `openssl rand -hex 24` | SearXNG 运行期 secret |
 | `SM75_PROBE_TOKEN` | `openssl rand -hex 24` | 面板侧探针上报 Bearer token；**须与引擎行 env `SM75_PANEL_TOKEN` 同值** |
 | `SM75_BENCH_VERIFIER_KEY` | `openssl rand -hex 24`（≥32 字符） | 面板与 3 个 `sm75-bench-*` 容器共享的验证器密钥（不是模型 API Key） |
+| `SEARXNG_CONTACT_URL` | `mailto:you@example.com` 或 `https://...`（真实联系邮箱/URL，公开展示） | Wikipedia/Wikidata/OpenStreetMap 强烈建议；留空可启动但三引擎注册失败（部署脚本会提示） |
 
-这四项由 compose 以 `${VAR:?...}` 在解析期强制，缺项即报错。常用可选变量（样例中均有注释）：`SM75_PANEL_IMAGE`（默认 `sm75-panel:v53`）、`SM75_PANEL_PORT`（默认 `1615`）、`SM75_EXTENSIONS`（首启扩展，compose 默认 `benchlocal`；可设 `benchlocal,sql,speedtest`）、`SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY`（面板回源引擎默认接入，可留空由行 env 填）、`MINERU_URL`/`MINERU_API_KEY`、`SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`、`FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`、`SM75_PANEL_DATA` 等。
+这四项由 compose 以 `${VAR:?...}` 在解析期强制，缺项即报错。`SEARXNG_CONTACT_URL` 不在 compose 强制项内，但强烈建议填写（部署脚本会提示；留空则 wikipedia/wikidata/openstreetmap 三引擎注册失败）。常用可选变量（样例中均有注释）：`SM75_PANEL_IMAGE`（默认 `sm75-panel:v53`）、`SM75_PANEL_PORT`（默认 `1615`）、`SM75_EXTENSIONS`（首启扩展，compose 默认 `benchlocal`；可设 `benchlocal,sql,speedtest`）、`SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY`（面板回源引擎默认接入，可留空由行 env 填）、`MINERU_URL`/`MINERU_API_KEY`、`SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`、`FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`、`SM75_PANEL_DATA` 等。
 
 ## 六、起面板
 

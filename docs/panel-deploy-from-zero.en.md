@@ -35,6 +35,8 @@ curl -fsS http://127.0.0.1:1615/ | head -c 200; echo
 
 Open `http://<host>:1615/` in a browser and follow the page prompt to set the access key and sign in. Engine/probe connection → §8; search stack, BenchLocal, self-build → §9.
 
+> **Unified deploy script (recommended)**: after the images are ready, run `bash docker/gpustack/scripts/deploy-panel-stack-v1.sh` from the repo root — it generates `.env` and the 4 random required secrets (never echoed), **prompts for `SEARXNG_CONTACT_URL`**, creates the bench network, runs `docker compose up -d --no-build --pull never` and waits for the panel to become healthy. Options: `--dry-run` / `--no-up` / `--non-interactive` / `--skip-contact-url` (see [scripts/README.md](../docker/gpustack/scripts/README.md)). It starts the **full 10-container stack** by default (requires the 4 search-stack images + the 40.9GB BenchLocal image); for **panel only**, run `bash docker/gpustack/scripts/deploy-panel-stack-v1.sh --panel-only` (`--no-deps`, only the loaded panel image needed).
+
 > **⚠ Shared-host note (`-p` project name)**: the compose file pins the top-level `name: sm75-stack`; if the host already runs a compose project with the same name (e.g. another panel stack), `up` conflicts on the project name / networks / ports. Add `-p <your-project-name>` (e.g. `docker compose -p sm75-panel2 -f docker-compose.stack.yml up -d --no-deps --no-build --pull never sm75-panel`) or use a clean host; also make sure port 1615 and the external network `sm75-bench-verifiers` (`172.30.4.0/24`) are free — if the port is taken, change `SM75_PANEL_PORT` in `.env`. If an older stack is still running on the same host, its shared external network `sm75-bench-verifiers` and static IP `${SM75_PANEL_BENCH_IP:-172.30.4.5}` will conflict with the new project — change `SM75_PANEL_BENCH_IP` in `.env` (e.g. `172.30.4.6`) or set `SM75_BENCH_NETWORK` to a new network / stop the old stack.
 
 ## 1. What this release is · topology
@@ -137,6 +139,8 @@ docker network create --subnet 172.30.4.0/24 sm75-bench-verifiers 2>/dev/null ||
 
 **2) Copy the template and fill the 4 required items** (`.env` is in `.gitignore`; never commit it):
 
+> Recommended: run the unified deploy script from the **repo root** — `bash docker/gpustack/scripts/deploy-panel-stack-v1.sh` (full 10-container stack by default, requiring the 4 search-stack images + the 40.9GB BenchLocal image; add `--panel-only` for panel only) — which generates the 4 random required secrets (never echoed), **prompts for `SEARXNG_CONTACT_URL`**, creates the bench network, starts the stack and waits for health. The manual steps below are equivalent:
+
 ```bash
 cd docker/gpustack/panel
 cp .env.stack.example .env
@@ -145,16 +149,19 @@ sed -i "s/^FIRECRAWL_POSTGRES_PASSWORD=.*/FIRECRAWL_POSTGRES_PASSWORD=$(openssl 
 sed -i "s/^SEARXNG_SECRET=.*/SEARXNG_SECRET=$(openssl rand -hex 24)/" .env
 sed -i "s/^SM75_PROBE_TOKEN=.*/SM75_PROBE_TOKEN=$(openssl rand -hex 24)/" .env
 sed -i "s/^SM75_BENCH_VERIFIER_KEY=.*/SM75_BENCH_VERIFIER_KEY=$(openssl rand -hex 24)/" .env
+# Contact email/URL (strongly recommended by Wikipedia/Wikidata/OSM APIs; shown publicly; blank starts the panel but disables those engines)
+# In .env: SEARXNG_CONTACT_URL=mailto:you@example.com or https://example.com/contact
 ```
 
-| Variable (required) | Generate / value | Purpose |
+| Variable (first 4 required; `SEARXNG_CONTACT_URL` strongly recommended) | Generate / value | Purpose |
 |---|---|---|
 | `FIRECRAWL_POSTGRES_PASSWORD` | `openssl rand -hex 16` | Firecrawl Postgres password |
 | `SEARXNG_SECRET` | `openssl rand -hex 24` | SearXNG runtime secret |
 | `SM75_PROBE_TOKEN` | `openssl rand -hex 24` | probe report Bearer token on the panel side; **must equal the engine-row env `SM75_PANEL_TOKEN`** |
 | `SM75_BENCH_VERIFIER_KEY` | `openssl rand -hex 24` (≥32 chars) | shared verifier key between the panel and the 3 `sm75-bench-*` containers (not a model API key) |
+| `SEARXNG_CONTACT_URL` | `mailto:you@example.com` or `https://...` (real contact email/URL, shown publicly) | strongly recommended by Wikipedia/Wikidata/OpenStreetMap engines; blank starts the panel but those three engines fail to register (the deploy script prompts for it) |
 
-compose enforces these with `${VAR:?...}` at parse time (missing → error). Common optional variables (annotated in the template): `SM75_PANEL_IMAGE` (default `sm75-panel:v53`), `SM75_PANEL_PORT` (default `1615`), `SM75_EXTENSIONS` (first-boot extensions; compose default `benchlocal`; e.g. `benchlocal,sql,speedtest`), `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` (default engine binding; may stay empty and be set via row env), `MINERU_URL`/`MINERU_API_KEY`, `SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`, `FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`, `SM75_PANEL_DATA`, etc.
+compose enforces these with `${VAR:?...}` at parse time (missing → error). `SEARXNG_CONTACT_URL` is not enforced by compose, but is strongly recommended (the deploy script prompts for it; if blank, the wikipedia/wikidata/openstreetmap engines fail to register). Common optional variables (annotated in the template): `SM75_PANEL_IMAGE` (default `sm75-panel:v53`), `SM75_PANEL_PORT` (default `1615`), `SM75_EXTENSIONS` (first-boot extensions; compose default `benchlocal`; e.g. `benchlocal,sql,speedtest`), `SM75_ENGINE_ID/RUNTIME/URL/MODEL/KEY` (default engine binding; may stay empty and be set via row env), `MINERU_URL`/`MINERU_API_KEY`, `SM75_BENCH_IMAGE`/`SM75_BENCH_VERIFIERS`, `FIRECRAWL_HOSTIP`/`FIRECRAWL_HOSTPORT`, `SM75_PANEL_DATA`, etc.
 
 ## 6. Start the panel
 
